@@ -6,7 +6,7 @@ The repositories were separated on November 29, 2026. Source inspection used `Ai
 
 - Public repository `AiHub-Ecosystem/AiHub-Landing` has default branch `dev`. Its initial migration commit is `bf481008dd41db7cdc6b68230c1a02b7e7b82b0e`, following the five retained commits from `apps/landing`.
 - Landing owns 93 copied homepage and stylesheet assets, its dependency lockfile, Dockerfile, unit tests and production-server browser tests.
-- Shared deployment automation was published in `AiHub-Frontend` commit `37163be6e868894772244c409d728cf1bcbae965`. Both callers pin this full SHA.
+- Shared deployment automation was first published in `AiHub-Frontend` commit `37163be6e868894772244c409d728cf1bcbae965`. Both callers pin corrected revision `8cc873a747e5063b10539a0d00643abe3e12b5fe`, which consumes the full Compose configuration output during deployment validation.
 - Customer Web cleanup is recorded in commit `1b474652933a63e49d1934a0ad0e8f3d8a4ae0c6`. The existing workspace layout and Turbo commands continue to serve Customer Web.
 - Each repository has its own production configuration. Landing uses a dedicated SSH key. The paired workflow's `TWO_APP_DEPLOYMENT_READY` guard was disabled before the ownership switch, and the resulting callers use `PRODUCTION_DEPLOYMENT_READY` for their independent release readiness.
 - The deployment test covers successful updates, failed updates, failed health checks and rollback for each service, plus concurrent attempts through the shared VPS lock and rejection of unsupported images.

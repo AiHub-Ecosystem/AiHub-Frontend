@@ -390,5 +390,5 @@ jobs:
     name: Deploy Customer Web
     if: ${{ vars.PRODUCTION_DEPLOYMENT_READY == 'true' && ((github.event_name == 'push' && github.ref == 'refs/heads/dev') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && !inputs.verify_image_cache)) }}
     needs: [fast-checks, browser-tests, production-image]
-    uses: AiHub-Ecosystem/AiHub-Frontend/.github/workflows/deploy-service.yml@37163be6e868894772244c409d728cf1bcbae965 # v1.0.0
+    uses: AiHub-Ecosystem/AiHub-Frontend/.github/workflows/deploy-service.yml@8cc873a747e5063b10539a0d00643abe3e12b5fe # v1.0.1
     secrets: inherit
