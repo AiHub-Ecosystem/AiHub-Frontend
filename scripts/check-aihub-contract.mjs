@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import path from "node:path";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const appData = path.join(root, "apps/customer-web/data");
+const appData = path.join(root, "data");
 const pinnedPath = path.join(appData, "aihub-contract/openapi.json");
 const limitsPath = path.join(appData, "aihub-contract/limits.json");
 const sourcePath = path.join(appData, "aihub-contract/source.json");

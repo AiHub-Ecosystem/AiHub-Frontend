@@ -1,24 +1,28 @@
 {
-  "name": "@aihub/monorepo",
+  "name": "@aihub/customer-web",
   "version": "0.1.0",
   "private": true,
   "packageManager": "npm@10.8.2",
-  "workspaces": [
-    "apps/*"
-  ],
   "scripts": {
-    "dev": "turbo run dev",
-    "build": "turbo run build --concurrency=1",
-    "dev:web": "npm run dev --workspace=@aihub/customer-web",
-    "build:web": "npm run build --workspace=@aihub/customer-web",
-    "start": "npm run start:web",
-    "start:web": "npm run start --workspace=@aihub/customer-web",
+    "dev": "next dev",
+    "dev:e2e": "next dev --hostname 127.0.0.1 --port 3100",
+    "dev:e2e:secondary": "next dev --hostname 127.0.0.1 --port 3105",
+    "build": "next build",
+    "start": "next start",
+    "typegen": "next typegen",
     "lint": "eslint",
     "test": "vitest run",
     "generate:aihub-contract": "node scripts/check-aihub-contract.mjs --write-limits",
     "check:aihub-contract": "node scripts/check-aihub-contract.mjs",
     "test:e2e": "playwright test",
     "prepare": "husky"
+  },
+  "dependencies": {
+    "@radix-ui/react-dialog": "^1.1.23",
+    "lucide-react": "^1.46.0",
+    "next": "16.4.6",
+    "react": "19.2.8",
+    "react-dom": "19.2.8"
   },
   "devDependencies": {
     "@playwright/test": "^1.63.0",
@@ -37,7 +41,6 @@
     "prettier": "^3.9.8",
     "tailwindcss": "^4",
     "typescript": "^5",
-    "turbo": "^2.11.10",
     "vitest": "^4.1.11"
   }
 }

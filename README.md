@@ -2,11 +2,11 @@
 
 ## Application repositories
 
-- `apps/customer-web` is the AIHUB application, served at `/app`.
+- This repository contains the AIHUB application at its root, served at `/app`.
 - `AiHub-Ecosystem/AiHub-Landing` owns the public homepage at `/` and its assets.
-- `npm run dev` and `npm run dev:web` run Customer Web.
-- `npm run build` and `npm run build:web` build Customer Web.
-- Build the Customer Web image with `docker build -f Dockerfile .`.
+- `npm run dev` runs Customer Web.
+- `npm run build` builds Customer Web, and `npm start` serves the production build.
+- GitHub Actions builds and checks the production image using the root `Dockerfile`.
 - Both repositories call the shared deployment workflow maintained here. Each has its own CI, image version, production deployment and rollback.
 
 Production routing and cutover requirements are in [the two-app deployment guide](docs/deployment/two-app-routing.md).
@@ -18,7 +18,7 @@ Phân hệ Frontend của AIHub xây dựng trên nền tảng **Next.js 16.3 (T
 ## 🗺️ 1. Cấu Trúc Routing (28 Routes Hoàn Hảo)
 
 ```
-apps/customer-web/app/
+app/
 ├── (Root)                      # / - Trang chủ AIHub
 ├── lab/                        # /lab - Phòng Lab Academic (Chấm điểm & Quản lý mẫu)
 ├── demo/                       # /demo - Danh mục Demo sản phẩm
@@ -43,7 +43,7 @@ apps/customer-web/app/
 
 ## 🧪 2. Tính Năng Trọng Tâm: Phòng Lab Academic (`/lab`)
 
-Giao diện phòng Lab được thiết kế đồng nhất 100% với phong cách hiện đại của trang Demo ([`aihub.css`](apps/customer-web/app/aihub.css)), gồm 2 phân hệ:
+Giao diện phòng Lab được thiết kế đồng nhất 100% với phong cách hiện đại của trang Demo ([`aihub.css`](app/aihub.css)), gồm 2 phân hệ:
 
 ### A. Tab "🧪 Phòng Lab Tạo & Chấm Điểm"
 

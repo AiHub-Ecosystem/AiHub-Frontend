@@ -6,7 +6,7 @@ const root = fileURLToPath(new URL(".", import.meta.url));
 export default defineConfig({
   resolve: {
     alias: {
-      "@": `${root}/apps/customer-web`,
+      "@": root,
       "@spikes": `${root}/spikes`,
     },
   },

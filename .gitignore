@@ -1,7 +1,6 @@
 node_modules/
 .next/
 .next-e2e-*/
-apps/**/.next/
 out/
 build/
 .env
@@ -14,5 +13,3 @@ test-results/*
 .superpowers/
 .serena/
 tsconfig.tsbuildinfo
-
-.turbo/

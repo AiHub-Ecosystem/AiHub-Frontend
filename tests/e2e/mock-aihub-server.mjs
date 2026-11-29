@@ -9,7 +9,7 @@ import { isIP } from "node:net";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 
-import { isPublicProofKey } from "../../apps/customer-web/lib/public-proof-key.mjs";
+import { isPublicProofKey } from "../../lib/public-proof-key.mjs";
 import { createContractValidator } from "./aihub-contract.mjs";
 
 const host = "127.0.0.1";
@@ -20,7 +20,7 @@ const contractPath =
   process.env.AIHUB_OPENAPI_PATH ??
   path.resolve(
     path.dirname(fileURLToPath(import.meta.url)),
-    "../../apps/customer-web/data/aihub-contract/openapi.json"
+    "../../data/aihub-contract/openapi.json"
   );
 const contractDocument = JSON.parse(readFileSync(contractPath, "utf8"));
 const validateContract = createContractValidator(contractDocument);
@@ -35,7 +35,7 @@ const aihubLimits = JSON.parse(
   readFileSync(
     path.resolve(
       path.dirname(fileURLToPath(import.meta.url)),
-      "../../apps/customer-web/data/aihub-contract/limits.json"
+      "../../data/aihub-contract/limits.json"
     ),
     "utf8"
   )

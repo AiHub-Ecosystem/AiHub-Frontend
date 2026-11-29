@@ -5,7 +5,7 @@ import {
   type Page,
 } from "@playwright/test";
 import { waitForHydration } from "./hydration";
-import { PROOF_KEY_COOKIE } from "../../apps/customer-web/lib/public-proof-key.mjs";
+import { PROOF_KEY_COOKIE } from "../../lib/public-proof-key.mjs";
 
 const appUrl = "http://127.0.0.1:3100";
 const mockUrl = "http://127.0.0.1:3101";
