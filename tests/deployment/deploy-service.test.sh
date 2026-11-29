@@ -22,6 +22,8 @@ if [ "$1" = compose ]; then
   if [ "$1" = config ]; then
     if [ "$2" = --services ]; then printf 'frontend\nlanding\n';
     else printf 'aihub-frontend\naihub-landing:latest\n'; fi
+    # Large output exposes consumers that close the pipe before Compose finishes.
+    printf 'extra-service-%s\n' {1..8192}
   else
     if [ "${FAIL_UPDATE:-0}" = 1 ] && [ ! -f "$STATE_DIR/failed" ]; then
       touch "$STATE_DIR/failed"
