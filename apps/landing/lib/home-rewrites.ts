@@ -162,7 +162,8 @@ export function rewriteHomeBody(html: string): string {
       "<em>AiHub</em></h1>" +
       '<p class="hero-description p1 align-center">AiHub cung cấp các giải pháp API AI chuyên sâu cho các tổ chức giáo dục & EdTech — ' +
       "từ sinh bài tập cá nhân hoá, chấm điểm tự động, đến trợ lý học tập AI thông minh.</p>" +
-      '<div class="hero-buttons"><a href="/demo" class="btn main-btn">Khám phá giải pháp</a></div>'
+      '<div class="hero-buttons"><a href="/demo" class="btn main-btn">Khám phá giải pháp</a>' +
+      '<a href="/demo/scoring#demo-steps" class="btn alt-blue-btn">Dùng thử API Writing</a></div>'
   );
 
   // Logo khách hàng (CitySprint, Little Bike, ...) — không có thật cho AIHub.

@@ -36,6 +36,21 @@ import {
 
 export type { DemoScope };
 
+export function subscribeToDemoVisitReset(forget: () => void) {
+  const onPageShow = (event: PageTransitionEvent) => {
+    if (event.persisted) forget();
+  };
+  const onStorage = (event: StorageEvent) => {
+    if (isLogoutSignal(event)) forget();
+  };
+  window.addEventListener("pageshow", onPageShow);
+  window.addEventListener("storage", onStorage);
+  return () => {
+    window.removeEventListener("pageshow", onPageShow);
+    window.removeEventListener("storage", onStorage);
+  };
+}
+
 type DemoSession = {
   state: DemoVisitState;
   grading: boolean;
@@ -179,18 +194,7 @@ export function DemoSessionProvider({ children }: { children: ReactNode }) {
       setMockUserIdentity("");
       update(clearDemoVisit(stateRef.current));
     };
-    const onPageShow = (event: PageTransitionEvent) => {
-      if (event.persisted) forget();
-    };
-    const onStorage = (event: StorageEvent) => {
-      if (isLogoutSignal(event)) forget();
-    };
-    window.addEventListener("pageshow", onPageShow);
-    window.addEventListener("storage", onStorage);
-    return () => {
-      window.removeEventListener("pageshow", onPageShow);
-      window.removeEventListener("storage", onStorage);
-    };
+    return subscribeToDemoVisitReset(forget);
   }, [clearAssertionState, update]);
   useEffect(() => () => cancelAssertionRequest(), [cancelAssertionRequest]);
 

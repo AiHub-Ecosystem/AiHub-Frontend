@@ -52,6 +52,13 @@ export type WritingGradingEnvelope = {
   };
 };
 
+export type WritingReport = {
+  data: Omit<WritingGradingData, "language" | "criteria"> & {
+    criteria: Omit<WritingCriterion, "name">[];
+  };
+  meta: WritingGradingEnvelope["meta"];
+};
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
@@ -186,4 +193,85 @@ export function isWritingGradingEnvelope(
   input: unknown
 ): input is WritingGradingEnvelope {
   return parseWritingGradingEnvelope(input) !== null;
+}
+
+/** Projects the v2 feedback fields onto the shared Writing report. */
+export function parseWritingV2Report(input: unknown): WritingReport | null {
+  if (!isRecord(input) || !isRecord(input.meta) || !isRecord(input.data))
+    return null;
+  const { request_id } = input.meta;
+  const { overall_band, criteria, overall_assessment } = input.data;
+  if (
+    typeof request_id !== "string" ||
+    !isBand(overall_band) ||
+    !Array.isArray(criteria) ||
+    criteria.length !== 4 ||
+    !isRecord(overall_assessment) ||
+    !isRecord(overall_assessment.summary)
+  )
+    return null;
+
+  const { overall, detail, cta } = overall_assessment.summary;
+  if (
+    typeof overall !== "string" ||
+    !isStringList(detail) ||
+    typeof cta !== "string"
+  )
+    return null;
+
+  const reportCriteria: WritingReport["data"]["criteria"] = [];
+  const annotations: WritingAnnotation[] = [];
+  const ids = new Set<string>();
+  for (const criterion of criteria) {
+    if (!isRecord(criterion)) return null;
+    const { id, band, band_reason, strengths, areas_for_improvement, errors } =
+      criterion;
+    if (
+      typeof id !== "string" ||
+      !CRITERION_IDS.has(id) ||
+      ids.has(id) ||
+      !isBand(band) ||
+      typeof band_reason !== "string" ||
+      !isStringList(strengths) ||
+      !isStringList(areas_for_improvement) ||
+      !Array.isArray(errors)
+    )
+      return null;
+    ids.add(id);
+    reportCriteria.push({
+      id,
+      band,
+      band_reason,
+      strengths,
+      improvements: areas_for_improvement,
+    });
+    for (const error of errors) {
+      if (!isRecord(error)) return null;
+      const { quote, explanation, error_name } = error;
+      if (
+        typeof quote !== "string" ||
+        typeof explanation !== "string" ||
+        typeof error_name !== "string"
+      )
+        return null;
+      annotations.push({
+        criterion: id,
+        issue: error_name,
+        quote,
+        explanation,
+      });
+    }
+  }
+
+  return {
+    data: {
+      overall_band,
+      criteria: reportCriteria,
+      summary: overall,
+      suggestions: detail,
+      next_steps: cta ? [cta] : [],
+      annotations,
+    },
+    meta: { request_id },
+  };
 }

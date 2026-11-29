@@ -43,9 +43,12 @@ function productionLike() {
  * the trusted ingress proxy; AIHUB uses that address for visitor-scoped abuse
  * counters instead of grouping all demo visitors under one BFF egress IP.
  */
-export function demoBffHeaders(request: Request): HeadersInit {
+export function demoBffHeaders(
+  request: Request,
+  requireTrustedVisitor = false
+): HeadersInit {
   const secret = process.env.AIHUB_WEB_SESSION_CLIENT_SECRET?.trim();
-  const required = productionLike();
+  const required = requireTrustedVisitor || productionLike();
   if (required && !secret) throw new DemoBoundaryError();
 
   const forwardedFor = request.headers.get("x-forwarded-for");
@@ -65,7 +68,10 @@ export function demoBffHeaders(request: Request): HeadersInit {
  * environment's host: silently switching tiers is what this boundary forbids
  * (ADR-0018).
  */
-export function resolveDemoBaseUrl(environment: DemoEnvironment) {
+export function resolveDemoBaseUrl(
+  environment: DemoEnvironment,
+  allowDevelopmentMock = true
+) {
   const rawBaseUrl = process.env[BASE_URL_VARIABLE[environment]]
     ?.trim()
     .replace(/\/+$/, "");
@@ -87,6 +93,7 @@ export function resolveDemoBaseUrl(environment: DemoEnvironment) {
     ?.trim()
     .replace(/\/+$/, "");
   const isConfiguredMock =
+    allowDevelopmentMock &&
     process.env.NODE_ENV === "development" &&
     rawBaseUrl === e2eMockBaseUrl &&
     baseUrl.protocol === "http:" &&

@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MOCK_WRITING_RESULTS } from "@/data/demo-grading-fixtures";
 import { WRITING_DEMO_PROMPTS } from "@/data/writing-demo-prompts";
 import {
   isWritingGradingEnvelope,
-  type WritingGradingEnvelope,
+  parseWritingV2Report,
+  type WritingReport,
 } from "@/data/scoring-response";
 import {
   isFetchableImageUrl,
@@ -20,7 +21,17 @@ import {
 import { buildDemoExports } from "@/lib/demo-export";
 import { isEndUserId } from "@/lib/end-user-id";
 import { isDemoIdentityMode, isDemoUserIdentity } from "@/lib/demo-identity";
-import { useDemoSession, type DemoScope } from "@/app/demo/demo-session";
+import {
+  readWritingTrialGrant,
+  type WritingTrialGrant,
+  WRITING_TRIAL_PATH,
+  WRITING_VERSION_HEADER,
+} from "@/lib/writing-trial";
+import {
+  subscribeToDemoVisitReset,
+  useDemoSession,
+  type DemoScope,
+} from "@/app/demo/demo-session";
 import { sandboxAllowanceFrom } from "@/app/demo/demo-session-state";
 import {
   DEMO_STEPS,
@@ -40,6 +51,11 @@ import { criterionLabel, GradeReport } from "./scoring-report";
 
 const SCOPE: DemoScope = "writing.grade";
 const TASKS = [1, 2] as const;
+const TRIAL_EXPIRED = "Mã API dùng thử đã hết hạn hoặc không còn hiệu lực.";
+const TRIAL_QUOTA = "Dùng thử Writing đã hết lượt chấm.";
+const TRIAL_PAUSED = "Dùng thử Writing đang tạm dừng.";
+const TRIAL_UNAVAILABLE =
+  "Hiện chưa thể cấp mã API dùng thử. Bạn có thể xem bài mẫu hoặc dùng mã API của mình.";
 const CHART_TYPE_LABELS: Record<
   (typeof WRITING_TASK1_CHART_TYPES)[number],
   string
@@ -55,7 +71,7 @@ const CHART_TYPE_LABELS: Record<
 type GradeResult = {
   task: 1 | 2;
   essay: string;
-  envelope: WritingGradingEnvelope;
+  envelope: WritingReport;
   mode: "mock" | "live";
 };
 type HttpTrace = {
@@ -363,7 +379,13 @@ export default function ScoringWorkbench() {
     setUserIdentityMode,
   } = useDemoSession();
   const apiKey = state.apiKey;
-  const environment = state.environment;
+  const [trial, setTrial] = useState<
+    (WritingTrialGrant & { generation: number }) | null
+  >(null);
+  const [requestingTrial, setRequestingTrial] = useState(false);
+  const [trialProblem, setTrialProblem] = useState<string | null>(null);
+  const [copiedTrialCurl, setCopiedTrialCurl] = useState(false);
+  const environment = trial ? "sandbox" : state.environment;
   const [task, setTask] = useState<1 | 2>(1);
   const [drafts, setDrafts] = useState<Record<1 | 2, Draft>>(SAMPLE_DRAFT);
   const [mockPromptIndexes, setMockPromptIndexes] = useState<
@@ -391,6 +413,7 @@ export default function ScoringWorkbench() {
 
   const draft = drafts[task];
   const setDraft = (patch: Partial<Draft>) => {
+    setCopiedTrialCurl(false);
     setIdempotencyKey(globalThis.crypto.randomUUID());
     setDrafts((current) => ({
       ...current,
@@ -403,20 +426,22 @@ export default function ScoringWorkbench() {
     setResult(null);
   };
   const liveReady =
-    apiKey.trim().length > 0 &&
-    isScopeValidated(SCOPE) &&
-    state.userIdentityMode !== null &&
-    !skipMock;
+    Boolean(trial) ||
+    (apiKey.trim().length > 0 &&
+      isScopeValidated(SCOPE) &&
+      state.userIdentityMode !== null &&
+      !skipMock);
   const userIdentityValid =
     state.userIdentityMode === "signed_assertion"
       ? isDemoUserIdentity(userIdentity) && !isUserIdentityExpired()
       : state.userIdentityMode === "declared_id" && isEndUserId(userIdentity);
   const identityTraceValue =
-    state.userIdentityMode === "signed_assertion"
+    trial?.user_id ??
+    (state.userIdentityMode === "signed_assertion"
       ? "<redacted signed user assertion>"
       : userIdentityValid
         ? userIdentity
-        : "<your end-user id>";
+        : "<your end-user id>");
   const handleUserIdentityChange = (value: string) => {
     setUserIdentity(value);
     setIdempotencyKey(globalThis.crypto.randomUUID());
@@ -464,43 +489,48 @@ export default function ScoringWorkbench() {
       ),
     [requestBody]
   );
+  const upstreamPath = trial
+    ? WRITING_TRIAL_PATH
+    : `/v1/ielts/writing/task${task}/grade`;
+  const exportRequest = useMemo(
+    () => ({
+      environment,
+      skill: "writing" as const,
+      title: `Writing Task ${task}`,
+      path: upstreamPath,
+      headers: [
+        { name: "X-User-Identity", value: identityTraceValue },
+        { name: "Content-Type", value: "application/json" },
+      ],
+      body: upstreamRequestBody,
+      idempotencyKey: idempotencyKey ?? undefined,
+    }),
+    [
+      environment,
+      task,
+      upstreamPath,
+      identityTraceValue,
+      upstreamRequestBody,
+      idempotencyKey,
+    ]
+  );
   /** Every copyable artifact describes the AIHUB call, so Mock offers it too. */
   const copyableExports = useMemo(
     () =>
-      step !== 4
+      step !== 4 || trial
         ? null
         : buildDemoExports({
-            environment,
-            skill: "writing",
-            title: `Writing Task ${task}`,
+            ...exportRequest,
             apiKey: liveReady ? apiKey.trim() : undefined,
-            path: `/v1/ielts/writing/task${task}/grade`,
-            headers: [
-              {
-                name: "X-User-Identity",
-                value: identityTraceValue,
-              },
-              { name: "Content-Type", value: "application/json" },
-            ],
-            body: upstreamRequestBody,
-            idempotencyKey: idempotencyKey ?? undefined,
           }),
-    [
-      apiKey,
-      environment,
-      idempotencyKey,
-      liveReady,
-      step,
-      task,
-      identityTraceValue,
-      upstreamRequestBody,
-    ]
+    [apiKey, exportRequest, liveReady, step, trial]
   );
   const activeResult = result?.task === task ? result : null;
   /** Informational only: every grade re-checks the allowance upstream. */
-  const allowance = isScopeValidated(SCOPE)
-    ? sandboxAllowanceFrom(keyCheckResponse)
-    : undefined;
+  const allowance =
+    !trial && isScopeValidated(SCOPE)
+      ? sandboxAllowanceFrom(keyCheckResponse)
+      : undefined;
   const chartProblem =
     task === 1 && !isFetchableImageUrl(activeDraft.imageUrl ?? "")
       ? "Ảnh biểu đồ chưa hợp lệ. Hãy tải lại ảnh."
@@ -524,6 +554,110 @@ export default function ScoringWorkbench() {
     );
     return () => window.clearInterval(timer);
   }, [gradeStatus]);
+
+  const exitTrial = useCallback(() => {
+    setTrial(null);
+    setTrialProblem(null);
+    setCopiedTrialCurl(false);
+    setGradeError(null);
+    setGradeResponse(null);
+    setGradeTrace(null);
+    setResult(null);
+    setStep(1);
+  }, []);
+
+  useEffect(() => {
+    if (!trial) return;
+    const delay = Date.parse(trial.expires_at) - Date.now();
+    const timer = window.setTimeout(
+      () => setTrialProblem(TRIAL_EXPIRED),
+      delay
+    );
+    const unsubscribe = subscribeToDemoVisitReset(exitTrial);
+    return () => {
+      window.clearTimeout(timer);
+      unsubscribe();
+    };
+  }, [exitTrial, trial]);
+
+  const requestTrial = async () => {
+    const generation = selectionGeneration();
+    setRequestingTrial(true);
+    setKeyError(null);
+    try {
+      const response = await fetch("/app/api/demo/key/trial", {
+        method: "POST",
+        cache: "no-store",
+      });
+      const payload: unknown = await response.json();
+      if (generation !== selectionGeneration()) return;
+      if (!response.ok) {
+        const error = errorFromPayload(payload);
+        setKeyError({
+          ...error,
+          message:
+            error.code === "RATE_LIMITED"
+              ? "Đã đạt giới hạn cấp mã dùng thử. Bạn có thể xem bài mẫu hoặc dùng mã API của mình."
+              : TRIAL_UNAVAILABLE,
+        });
+        return;
+      }
+      const grant = readWritingTrialGrant(payload);
+      if (response.status !== 201 || !grant) throw new Error();
+      if (Date.parse(grant.expires_at) <= Date.now()) {
+        setKeyError({ code: "UNAUTHORIZED", message: TRIAL_EXPIRED });
+        return;
+      }
+      setTrial({ ...grant, generation });
+      setTrialProblem(null);
+      setSkipMock(false);
+      setTask(2);
+      setIdempotencyKey(globalThis.crypto.randomUUID());
+      setGradeError(null);
+      setGradeResponse(null);
+      setGradeTrace(null);
+      setResult(null);
+      setStep(2);
+    } catch {
+      if (generation === selectionGeneration()) {
+        setKeyError({
+          code: "AI_SERVICE_UNAVAILABLE",
+          message: TRIAL_UNAVAILABLE,
+        });
+      }
+    } finally {
+      setRequestingTrial(false);
+    }
+  };
+
+  const copyTrialCurl = async () => {
+    if (
+      !trial ||
+      trial.generation !== selectionGeneration() ||
+      !idempotencyKey ||
+      trialProblem
+    )
+      return;
+    if (Date.parse(trial.expires_at) <= Date.now()) {
+      setTrialProblem(TRIAL_EXPIRED);
+      return;
+    }
+    const { curl } = buildDemoExports({
+      ...exportRequest,
+      apiKey: trial.api_key,
+    });
+    try {
+      await navigator.clipboard.writeText(curl);
+      if (trial.generation === selectionGeneration()) setCopiedTrialCurl(true);
+    } catch {
+      if (trial.generation !== selectionGeneration()) return;
+      setGradeError({
+        code: "CLIPBOARD_UNAVAILABLE",
+        message:
+          "Không sao chép được lệnh cURL. Hãy kiểm tra quyền truy cập clipboard.",
+      });
+    }
+  };
 
   const validateKey = async () => {
     const submittedKey = apiKey.trim();
@@ -644,6 +778,7 @@ export default function ScoringWorkbench() {
   };
 
   const useMock = () => {
+    if (trial) exitTrial();
     prepareMockUserIdentity();
     clearScopeValidation();
     setSkipMock(true);
@@ -664,6 +799,7 @@ export default function ScoringWorkbench() {
   };
 
   const grade = async () => {
+    if (trial && trial.generation !== selectionGeneration()) return;
     setGradeError(null);
     setResult(null);
     if (!liveReady) {
@@ -678,8 +814,12 @@ export default function ScoringWorkbench() {
       setGradeError({ code: "INVALID_REQUEST", message: chartProblem });
       return;
     }
-    const identityExpired = isUserIdentityExpired();
-    if (identityExpired || !userIdentityValid) {
+    if (trial && Date.parse(trial.expires_at) <= Date.now()) {
+      setTrialProblem(TRIAL_EXPIRED);
+      return;
+    }
+    const identityExpired = !trial && isUserIdentityExpired();
+    if (!trial && (identityExpired || !userIdentityValid)) {
       setGradeError({
         code: "INVALID_USER_IDENTITY",
         message: identityExpired
@@ -692,7 +832,7 @@ export default function ScoringWorkbench() {
     }
     // The first Production grade of a visit needs the billable acknowledgement;
     // it is not a spend cap, only a gate the backend still enforces afterwards.
-    if (requiresProductionAcknowledgement()) {
+    if (!trial && requiresProductionAcknowledgement()) {
       setGradeError({
         code: "PRODUCTION_ACKNOWLEDGEMENT_REQUIRED",
         message:
@@ -703,7 +843,7 @@ export default function ScoringWorkbench() {
     if (!beginGrading()) return;
 
     const submissionKey =
-      result?.mode === "live" || !idempotencyKey
+      (!trial && result?.mode === "live") || !idempotencyKey
         ? globalThis.crypto.randomUUID()
         : idempotencyKey;
     setIdempotencyKey(submissionKey);
@@ -713,43 +853,49 @@ export default function ScoringWorkbench() {
     setGradeTrace(null);
     setGradeResponse({
       state: "pending",
-      request: "POST /v1/ielts/writing/task" + task + "/grade",
+      request: `POST ${upstreamPath}`,
     });
     setElapsed(0);
     startedAt.current = Date.now();
     const controller = new AbortController();
-    const timeout = window.setTimeout(
-      () => controller.abort(),
-      CLIENT_BUDGET_SECONDS * 1000
-    );
+    const budget = trial ? 155 : CLIENT_BUDGET_SECONDS;
+    const timeout = window.setTimeout(() => controller.abort(), budget * 1000);
     let receivedTrace: HttpTrace | null = null;
     try {
       const response = await fetch("/app/api/demo/scoring/grade", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "X-Demo-API-Key": apiKey.trim(),
+          "X-Demo-API-Key": trial?.api_key ?? apiKey.trim(),
           "X-Demo-Environment": environment,
-          "X-Demo-User-Identity": userIdentity,
+          "X-Demo-User-Identity": trial?.user_id ?? userIdentity,
           "Idempotency-Key": submissionKey,
+          ...(trial ? { [WRITING_VERSION_HEADER]: "2" } : {}),
         },
         body: JSON.stringify(requestBody),
         signal: controller.signal,
         cache: "no-store",
       });
+      const payload: unknown = await response.json().catch(() => null);
+      if (trial && trial.generation !== selectionGeneration()) return;
       receivedTrace = httpTrace(response);
       setGradeTrace(receivedTrace);
-      const payload: unknown = await response.json().catch(() => null);
       setGradeResponse(payload);
       if (!response.ok) throw errorFromPayload(payload);
-      if (!isWritingGradingEnvelope(payload)) {
+      const envelope = trial
+        ? parseWritingV2Report(payload)
+        : isWritingGradingEnvelope(payload)
+          ? payload
+          : null;
+      if (!envelope) {
         throw {
           code: "AI_SERVICE_CONTRACT_VIOLATION",
           message: "Kết quả từ AIHUB không đúng định dạng.",
         } satisfies PublicError;
       }
-      setResult({ task, essay: draft.essay, envelope: payload, mode: "live" });
+      setResult({ task, essay: draft.essay, envelope, mode: "live" });
     } catch (caught) {
+      if (trial && trial.generation !== selectionGeneration()) return;
       const publicError =
         typeof caught === "object" &&
         caught !== null &&
@@ -759,14 +905,26 @@ export default function ScoringWorkbench() {
           : controller.signal.aborted
             ? {
                 code: "AI_SERVICE_TIMEOUT",
-                message: `Yêu cầu vượt ${CLIENT_BUDGET_SECONDS} giây.`,
+                message: `Yêu cầu vượt ${budget} giây.`,
               }
             : {
                 code: "AI_SERVICE_UNAVAILABLE",
                 message:
                   "Không gửi được yêu cầu. Kiểm tra kết nối rồi thử lại.",
               };
-      setGradeError(publicError);
+      if (trial && publicError.code === "UNAUTHORIZED") {
+        setTrialProblem(TRIAL_EXPIRED);
+      } else if (trial && publicError.code === "QUOTA_EXCEEDED") {
+        setTrialProblem(TRIAL_QUOTA);
+      } else if (
+        trial &&
+        (publicError.code === "FORBIDDEN" ||
+          publicError.code === "IDENTITY_PROVIDER_UNAVAILABLE")
+      ) {
+        setTrialProblem(TRIAL_PAUSED);
+      } else {
+        setGradeError(publicError);
+      }
       if (!receivedTrace)
         setGradeResponse({
           error: { code: publicError.code, message: publicError.message },
@@ -781,9 +939,13 @@ export default function ScoringWorkbench() {
 
   const scoringRequestPreview = {
     method: "POST",
-    url: `${demoEnvironmentHost(environment)}/v1/ielts/writing/task${task}/grade`,
+    url: `${demoEnvironmentHost(environment)}${upstreamPath}`,
     headers: {
-      "X-API-Key": liveReady ? apiKey.trim() : "[chưa có mã API hợp lệ]",
+      "X-API-Key": trial
+        ? "[REDACTED]"
+        : liveReady
+          ? apiKey.trim()
+          : "[chưa có mã API hợp lệ]",
       "X-User-Identity": identityTraceValue,
       "Content-Type": "application/json",
       "Idempotency-Key": idempotencyKey ?? "<generate UUID before submit>",
@@ -851,7 +1013,7 @@ export default function ScoringWorkbench() {
               browser_to_aihub_bff: "/app/api/demo/scoring/grade",
               bff_to_selected_environment: {
                 environment: demoEnvironmentName(environment),
-                path: `/v1/ielts/writing/task${task}/grade`,
+                path: upstreamPath,
               },
               headers: {
                 "X-Demo-API-Key": "[REDACTED]",
@@ -927,16 +1089,20 @@ export default function ScoringWorkbench() {
 
   const consoleRequest = requestForStep();
   const consoleResponse = responseForStep();
+  const canFallBack =
+    trial && (trialProblem || gradeError?.code === "AI_SERVICE_UNAVAILABLE");
 
   return (
     <DemoWorkbench
       skill="scoring"
       title="Chấm điểm IELTS Writing"
-      description="Thử chấm IELTS Writing Task 1 hoặc Task 2. Bạn có thể xem bài mẫu trước; nhập mã API để sửa nội dung và gửi bài chấm thật."
+      description="Dùng thử API chấm IELTS Writing Task 2 miễn phí trên Sandbox. Bạn cũng có thể xem bài mẫu hoặc dùng mã API của mình."
       step={step}
       steps={DEMO_STEPS}
       showTrace={step === 4}
-      showEnvironmentPicker={demoEnvironmentRequiresSelection(apiKey.trim())}
+      showEnvironmentPicker={
+        !trial && demoEnvironmentRequiresSelection(apiKey.trim())
+      }
       stepperDisabled={
         grading || gradeStatus === "submitting" || chartUploadBusy
       }
@@ -950,7 +1116,9 @@ export default function ScoringWorkbench() {
               : gradeTrace
                 ? `HTTP ${gradeTrace.status}`
                 : "Đã chấm thật"
-            : (gradeError?.code ?? (keyError ? "KEY INVALID" : "READY"))
+            : trialProblem
+              ? "TRIAL_UNAVAILABLE"
+              : (gradeError?.code ?? (keyError ? "KEY INVALID" : "READY"))
       }
       request={consoleRequest}
       response={consoleResponse}
@@ -970,17 +1138,47 @@ export default function ScoringWorkbench() {
       productionKeyValidated={isScopeValidated(SCOPE) && Boolean(apiKey)}
       exports={copyableExports}
       traceNote={
-        liveReady
-          ? state.userIdentityMode === "signed_assertion"
-            ? "Mã API xuất hiện trong thông tin gửi đi; Signed User Assertion được che trong trace và lệnh sao chép."
-            : "Mã API xuất hiện trong thông tin gửi đi và lệnh được sao chép. Hãy giữ kín ảnh chụp và nội dung đã sao chép."
-          : "Nút này chỉ hiển thị điểm và nhận xét mẫu có sẵn; bài của bạn không được gửi đi chấm."
+        trial
+          ? "Bạn có thể sao chép lệnh cURL chứa mã dùng thử ở bước chấm. Hãy giữ kín nội dung đã sao chép."
+          : liveReady
+            ? state.userIdentityMode === "signed_assertion"
+              ? "Mã API xuất hiện trong thông tin gửi đi; Signed User Assertion được che trong trace và lệnh sao chép."
+              : "Mã API xuất hiện trong thông tin gửi đi và lệnh được sao chép. Hãy giữ kín ảnh chụp và nội dung đã sao chép."
+            : "Nút này chỉ hiển thị điểm và nhận xét mẫu có sẵn; bài của bạn không được gửi đi chấm."
       }
-      exportsContainApiKey={liveReady}
+      exportsContainApiKey={liveReady && !trial}
     >
       <p className="demo-flow-eyebrow">
         BƯỚC {step} / {DEMO_STEPS.length} · {DEMO_STEPS[step - 1]}
       </p>
+
+      {canFallBack && (
+        <>
+          {trialProblem && (
+            <p className="demo-error" role="alert">
+              {trialProblem}
+            </p>
+          )}
+          <div className="demo-step-actions">
+            <button
+              className="demo-btn-secondary"
+              disabled={grading}
+              onClick={useMock}
+              type="button"
+            >
+              Xem bài mẫu
+            </button>
+            <button
+              className="demo-btn-secondary"
+              disabled={grading}
+              onClick={exitTrial}
+              type="button"
+            >
+              Dùng mã API của bạn
+            </button>
+          </div>
+        </>
+      )}
 
       {step === 1 && (
         <>
@@ -989,7 +1187,7 @@ export default function ScoringWorkbench() {
             <label htmlFor="writing-demo-key">Mã API (không bắt buộc)</label>
             <input
               autoComplete="off"
-              disabled={grading}
+              disabled={grading || requestingTrial}
               id="writing-demo-key"
               onChange={(event) => {
                 setApiKey(event.target.value);
@@ -1010,14 +1208,16 @@ export default function ScoringWorkbench() {
               value={apiKey}
             />
             <p className="demo-help">
-              Nhập mã API để sửa bài và gửi chấm thật. Bạn có thể bỏ qua bước
-              này để xem bài mẫu; mã dùng thử miễn phí, môi trường thật có thể
-              tính phí.
+              Mã dùng thử chấm Writing Task 2 trên Sandbox và có hạn sử dụng.
+              Dán mã API của bạn nếu muốn chấm thêm Task 1.
             </p>
           </div>
           {keyError && (
             <div className="demo-error" role="alert">
               {keyError.message}
+              {keyError.retry_after_ms
+                ? ` Thử lại sau ${Math.ceil(keyError.retry_after_ms / 1000)} giây.`
+                : ""}
             </div>
           )}
           {isScopeValidated(SCOPE) && apiKey && (
@@ -1029,7 +1229,19 @@ export default function ScoringWorkbench() {
           <div className="demo-step-actions">
             <button
               className="demo-btn-primary"
-              disabled={grading || checkingKey || !apiKey.trim()}
+              disabled={grading || checkingKey || requestingTrial}
+              onClick={requestTrial}
+              type="button"
+            >
+              {requestingTrial
+                ? "Đang cấp mã dùng thử…"
+                : "Lấy mã API dùng thử"}
+            </button>
+            <button
+              className="demo-btn-secondary"
+              disabled={
+                grading || checkingKey || requestingTrial || !apiKey.trim()
+              }
               onClick={validateKey}
               type="button"
             >
@@ -1037,7 +1249,7 @@ export default function ScoringWorkbench() {
             </button>
             <button
               className="demo-btn-secondary"
-              disabled={grading || checkingKey}
+              disabled={grading || checkingKey || requestingTrial}
               onClick={useMock}
               type="button"
             >
@@ -1049,7 +1261,7 @@ export default function ScoringWorkbench() {
 
       {step === 2 && (
         <>
-          {liveReady && state.userIdentityMode && (
+          {liveReady && !trial && state.userIdentityMode && (
             <DemoUserIdentityField
               key={state.userIdentityMode}
               disabled={checkingKey || grading}
@@ -1062,24 +1274,36 @@ export default function ScoringWorkbench() {
           {!liveReady && skipMock && <MockDemoUserIdentityField />}
           <h3>Chọn bài Writing</h3>
           <p>
-            {liveReady
-              ? state.userIdentityMode === "signed_assertion"
-                ? "Mã API đã được xác nhận. Lấy assertion từ endpoint của tổ chức hoặc nhập thủ công, rồi sửa đề và bài viết để chấm thật."
-                : "Mã API đã được xác nhận. Bạn có thể đổi Declared User ID ở trên, sửa đề và bài viết để chấm thật."
-              : "Bạn đang xem bài mẫu. Chọn Task và đề để xem trước; nhập mã API ở bước 1 nếu muốn tự sửa và gửi chấm thật."}
+            {trial
+              ? "Mã dùng thử dành cho Writing Task 2 trên Sandbox. Bạn có thể sửa đề và bài viết để chấm thật."
+              : liveReady
+                ? state.userIdentityMode === "signed_assertion"
+                  ? "Mã API đã được xác nhận. Lấy assertion từ endpoint của tổ chức hoặc nhập thủ công, rồi sửa đề và bài viết để chấm thật."
+                  : "Mã API đã được xác nhận. Bạn có thể đổi Declared User ID ở trên, sửa đề và bài viết để chấm thật."
+                : "Bạn đang xem bài mẫu. Chọn Task và đề để xem trước; nhập mã API ở bước 1 nếu muốn tự sửa và gửi chấm thật."}
           </p>
+          {trial && (
+            <p className="demo-help">
+              Mã có hiệu lực đến{" "}
+              <time dateTime={trial.expires_at}>
+                {new Date(trial.expires_at).toLocaleString("vi-VN")}
+              </time>
+              .
+            </p>
+          )}
           <div
             className="demo-inline-actions"
             role="tablist"
             aria-label="Writing task"
           >
-            {TASKS.map((value) => (
+            {(trial ? ([2] as const) : TASKS).map((value) => (
               <button
                 aria-selected={task === value}
                 className={`demo-btn-secondary ${task === value ? "active" : ""}`}
                 data-testid={`tab-task-${value}`}
                 key={value}
                 onClick={() => {
+                  if (trial) return;
                   setTask(value);
                   setIdempotencyKey(globalThis.crypto.randomUUID());
                   setResult(null);
@@ -1220,15 +1444,15 @@ export default function ScoringWorkbench() {
           <div className="demo-step-actions">
             <button
               className="demo-btn-secondary"
-              onClick={() => setStep(1)}
+              onClick={trial ? exitTrial : () => setStep(1)}
               type="button"
             >
-              Quay lại nhập mã API
+              {trial ? "Đổi cách thử" : "Quay lại nhập mã API"}
             </button>
             <button
               className="demo-btn-primary"
               onClick={() => {
-                setIdempotencyKey(globalThis.crypto.randomUUID());
+                if (!trial) setIdempotencyKey(globalThis.crypto.randomUUID());
                 setStep(3);
               }}
               type="button"
@@ -1285,9 +1509,11 @@ export default function ScoringWorkbench() {
         <>
           <h3>{liveReady ? "Gửi bài chấm thật" : "Xem kết quả mẫu"}</h3>
           <p>
-            {liveReady
-              ? "Bài làm sẽ được gửi bằng mã API đã xác nhận. Mỗi lần gửi, mã được kiểm tra lại."
-              : "Nút này chỉ hiển thị điểm và nhận xét mẫu có sẵn. Bài của bạn không được gửi đi chấm."}
+            {trial
+              ? "Bài làm sẽ được chấm bằng Writing Task 2 v2 trên Sandbox."
+              : liveReady
+                ? "Bài làm sẽ được gửi bằng mã API đã xác nhận. Mỗi lần gửi, mã được kiểm tra lại."
+                : "Nút này chỉ hiển thị điểm và nhận xét mẫu có sẵn. Bài của bạn không được gửi đi chấm."}
           </p>
           {gradeError && (
             <div className="demo-error" role="alert">
@@ -1305,6 +1531,7 @@ export default function ScoringWorkbench() {
                 grading ||
                 gradeStatus === "submitting" ||
                 chartUploadBusy ||
+                Boolean(trialProblem) ||
                 (liveReady && (!!chartProblem || !activeDraft.essay.trim()))
               }
               onClick={grade}
@@ -1325,6 +1552,22 @@ export default function ScoringWorkbench() {
               Sửa bài
             </button>
           </div>
+          {trial && !trialProblem && (
+            <div className="demo-step-actions">
+              <button
+                className="demo-btn-secondary"
+                onClick={copyTrialCurl}
+                type="button"
+              >
+                Sao chép lệnh cURL Sandbox
+              </button>
+              <p className="demo-help" role="status">
+                {copiedTrialCurl
+                  ? "Đã sao chép lệnh cURL. Lệnh chứa mã dùng thử; hãy giữ kín."
+                  : "Lệnh cURL chứa mã dùng thử. Hãy giữ kín nội dung đã sao chép."}
+              </p>
+            </div>
+          )}
           {activeResult && (
             <section
               className="demo-result-card"

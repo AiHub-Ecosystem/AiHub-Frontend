@@ -13,9 +13,8 @@ import {
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-// The client budget is at least 90s so the 60s server budget is ours to hit
-// rather than the transport's.
-export const maxDuration = 90;
+// Sandbox Writing v2 allows 125 seconds upstream.
+export const maxDuration = 150;
 
 const STATUS_BY_CODE: Record<WritingErrorCode, number> = {
   INVALID_REQUEST: 400,

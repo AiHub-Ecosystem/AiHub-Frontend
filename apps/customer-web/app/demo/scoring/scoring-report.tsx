@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { CircleCheck, Lightbulb } from "lucide-react";
 
-import type { WritingGradingEnvelope } from "@/data/scoring-response";
+import type { WritingReport } from "@/data/scoring-response";
 
 import { toneFor } from "./scoring-client";
 
@@ -23,7 +23,7 @@ export function GradeReport({
   task,
   mode,
 }: {
-  result: WritingGradingEnvelope;
+  result: WritingReport;
   essay: string;
   task: 1 | 2;
   mode: "mock" | "live";

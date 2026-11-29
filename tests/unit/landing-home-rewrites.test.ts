@@ -16,6 +16,7 @@ describe("landing home rewrites", () => {
     expect(REWRITTEN).not.toContain("Dependable data by");
     expect(REWRITTEN).not.toContain("Meltano is an ETL platform");
     expect(REWRITTEN).toContain("Khám phá giải pháp");
+    expect(REWRITTEN).toContain('href="/demo/scoring#demo-steps"');
   });
 
   it("removes the Meltano OPEN portal from the hero", () => {
