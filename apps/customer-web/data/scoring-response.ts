@@ -195,8 +195,8 @@ export function isWritingGradingEnvelope(
   return parseWritingGradingEnvelope(input) !== null;
 }
 
-/** Projects the v2 feedback fields onto the shared Writing report. */
-export function parseWritingV2Report(input: unknown): WritingReport | null {
+/** Keep the v2 feedback fields the Workbench displays. */
+export function parseWritingV2Feedback(input: unknown) {
   if (!isRecord(input) || !isRecord(input.meta) || !isRecord(input.data))
     return null;
   const { request_id } = input.meta;
@@ -219,10 +219,8 @@ export function parseWritingV2Report(input: unknown): WritingReport | null {
   )
     return null;
 
-  const reportCriteria: WritingReport["data"]["criteria"] = [];
-  const annotations: WritingAnnotation[] = [];
   const ids = new Set<string>();
-  for (const criterion of criteria) {
+  const feedback = criteria.map((criterion: unknown) => {
     if (!isRecord(criterion)) return null;
     const { id, band, band_reason, strengths, areas_for_improvement, errors } =
       criterion;
@@ -238,14 +236,7 @@ export function parseWritingV2Report(input: unknown): WritingReport | null {
     )
       return null;
     ids.add(id);
-    reportCriteria.push({
-      id,
-      band,
-      band_reason,
-      strengths,
-      improvements: areas_for_improvement,
-    });
-    for (const error of errors) {
+    const feedbackErrors = errors.map((error: unknown) => {
       if (!isRecord(error)) return null;
       const { quote, explanation, error_name } = error;
       if (
@@ -254,24 +245,58 @@ export function parseWritingV2Report(input: unknown): WritingReport | null {
         typeof error_name !== "string"
       )
         return null;
-      annotations.push({
-        criterion: id,
-        issue: error_name,
-        quote,
-        explanation,
-      });
-    }
-  }
-
+      return { quote, explanation, error_name };
+    });
+    if (feedbackErrors.some((error) => error === null)) return null;
+    return {
+      id,
+      band,
+      band_reason,
+      strengths,
+      areas_for_improvement,
+      errors: feedbackErrors.filter((error) => error !== null),
+    };
+  });
+  if (feedback.some((criterion) => criterion === null)) return null;
   return {
     data: {
       overall_band,
-      criteria: reportCriteria,
+      criteria: feedback.filter((criterion) => criterion !== null),
+      overall_assessment: { summary: { overall, detail, cta } },
+    },
+    meta: { request_id },
+  };
+}
+
+export function parseWritingV2Report(input: unknown): WritingReport | null {
+  const feedback = parseWritingV2Feedback(input);
+  if (!feedback) return null;
+  const { overall_band, criteria, overall_assessment } = feedback.data;
+  const { overall, detail, cta } = overall_assessment.summary;
+  return {
+    data: {
+      overall_band,
+      criteria: criteria.map(
+        ({ id, band, band_reason, strengths, areas_for_improvement }) => ({
+          id,
+          band,
+          band_reason,
+          strengths,
+          improvements: areas_for_improvement,
+        })
+      ),
       summary: overall,
       suggestions: detail,
       next_steps: cta ? [cta] : [],
-      annotations,
+      annotations: criteria.flatMap(({ id, errors }) =>
+        errors.map(({ quote, explanation, error_name }) => ({
+          criterion: id,
+          issue: error_name,
+          quote,
+          explanation,
+        }))
+      ),
     },
-    meta: { request_id },
+    meta: feedback.meta,
   };
 }

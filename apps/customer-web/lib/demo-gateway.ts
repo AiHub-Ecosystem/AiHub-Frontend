@@ -1,3 +1,4 @@
+import { createHmac } from "node:crypto";
 import { isIP } from "node:net";
 
 import { isDemoUserIdentity } from "@/lib/demo-identity";
@@ -45,19 +46,28 @@ function productionLike() {
  */
 export function demoBffHeaders(
   request: Request,
-  requireTrustedVisitor = false
+  purpose?: "trial-issuance" | "trusted-visitor"
 ): HeadersInit {
   const secret = process.env.AIHUB_WEB_SESSION_CLIENT_SECRET?.trim();
-  const required = requireTrustedVisitor || productionLike();
+  const required = purpose !== undefined || productionLike();
   if (required && !secret) throw new DemoBoundaryError();
 
-  const forwardedFor = request.headers.get("x-forwarded-for");
-  const forwardedIp = forwardedFor?.split(",").at(-1)?.trim();
+  const forwardedIp = (
+    purpose
+      ? request.headers.get("x-real-ip")
+      : request.headers.get("x-forwarded-for")?.split(",").at(-1)
+  )?.trim();
   const validIp = forwardedIp && isIP(forwardedIp) !== 0;
   if (!validIp && required) throw new DemoBoundaryError();
 
+  const clientSecret =
+    secret && purpose === "trial-issuance"
+      ? createHmac("sha256", secret)
+          .update("aihub-sandbox-trial-issuance:v1")
+          .digest("base64url")
+      : secret;
   return {
-    ...(secret ? { "X-AIHUB-Client-Secret": secret } : {}),
+    ...(clientSecret ? { "X-AIHUB-Client-Secret": clientSecret } : {}),
     "X-AIHUB-Visitor-IP": validIp ? forwardedIp : "127.0.0.1",
   };
 }

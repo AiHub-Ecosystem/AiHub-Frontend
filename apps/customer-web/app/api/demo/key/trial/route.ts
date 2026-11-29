@@ -41,7 +41,7 @@ export async function POST(request: Request) {
         Accept: "application/json",
         "Content-Type": "application/json",
         "X-Correlation-Id": requestId,
-        ...demoBffHeaders(request, true),
+        ...demoBffHeaders(request, "trial-issuance"),
       },
       body: "{}",
       cache: "no-store",

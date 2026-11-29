@@ -1,3 +1,4 @@
+import { createHmac } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST } from "@/app/api/demo/key/trial/route";
 
@@ -15,6 +16,7 @@ function request(init?: RequestInit) {
     headers: {
       Origin: "https://customer.test",
       "X-Forwarded-For": "203.0.113.7, 198.51.100.25",
+      "X-Real-IP": "198.51.100.25",
       "X-AIHUB-Visitor-IP": "192.0.2.4",
       "X-AIHUB-Client-Secret": "caller-secret",
     },
@@ -60,7 +62,11 @@ describe("Writing trial issuance BFF", () => {
     expect(init?.body).toBe("{}");
     const headers = new Headers(init?.headers);
     expect(headers.get("content-type")).toBe("application/json");
-    expect(headers.get("X-AIHUB-Client-Secret")).toBe("server-secret");
+    expect(headers.get("X-AIHUB-Client-Secret")).toBe(
+      createHmac("sha256", "server-secret")
+        .update("aihub-sandbox-trial-issuance:v1")
+        .digest("base64url")
+    );
     expect(headers.get("X-AIHUB-Visitor-IP")).toBe("198.51.100.25");
   });
 
@@ -77,7 +83,10 @@ describe("Writing trial issuance BFF", () => {
 
   it("requires the configured secret and trusted IP even on a development host", async () => {
     vi.stubEnv("NODE_ENV", "development");
-    expect((await POST(request({ headers: {} }))).status).toBe(503);
+    expect(
+      (await POST(request({ headers: { "X-Forwarded-For": "198.51.100.25" } })))
+        .status
+    ).toBe(503);
     vi.stubEnv("AIHUB_WEB_SESSION_CLIENT_SECRET", "");
     expect((await POST(request())).status).toBe(503);
     expect(upstream).not.toHaveBeenCalled();

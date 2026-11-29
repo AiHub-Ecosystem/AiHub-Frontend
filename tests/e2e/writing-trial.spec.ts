@@ -219,6 +219,18 @@ for (const outcome of [
     status: 503,
     message: "đang tạm dừng",
   },
+  {
+    code: "DATABASE_UNAVAILABLE",
+    status: 503,
+    message: "Yêu cầu bị AIHUB từ chối.",
+    allowRetry: true,
+  },
+  {
+    code: "AI_SERVICE_TIMEOUT",
+    status: 504,
+    message: "Yêu cầu mất quá lâu.",
+    allowRetry: true,
+  },
 ]) {
   test(`Writing trial offers alternatives after ${outcome.code}`, async ({
     page,
@@ -248,7 +260,11 @@ for (const outcome of [
     await page.getByRole("button", { name: "Xem bước chấm" }).click();
     await page.getByTestId("button-grade").click();
     await expect(page.locator(".demo-error")).toContainText(outcome.message);
-    await expect(page.getByTestId("button-grade")).toBeDisabled();
+    if (outcome.allowRetry) {
+      await expect(page.getByTestId("button-grade")).toBeEnabled();
+    } else {
+      await expect(page.getByTestId("button-grade")).toBeDisabled();
+    }
     await expect(
       page.getByRole("button", { name: "Xem bài mẫu" })
     ).toBeEnabled();

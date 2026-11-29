@@ -90,7 +90,7 @@ const TASK2_BODY = {
 describe("Sandbox Writing v2 grading", () => {
   const trialHeaders = {
     "X-Demo-Writing-Version": "2",
-    "X-Forwarded-For": "198.51.100.5",
+    "X-Real-IP": "198.51.100.5",
   };
   const grade = {
     overall_band: 6.5,
@@ -132,11 +132,12 @@ describe("Sandbox Writing v2 grading", () => {
   it("uses the bound identity and submission ID at the pinned Sandbox Task 2 endpoint", async () => {
     vi.stubEnv("AIHUB_SANDBOX_BASE_URL", "https://sandbox.aihubproduction.com");
     vi.stubEnv("AIHUB_WEB_SESSION_CLIENT_SECRET", "trusted-secret");
-    const fetchMock = vi
-      .fn<typeof fetch>()
-      .mockResolvedValue(
-        Response.json({ data: grade, meta: { request_id: "req_upstream" } })
-      );
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
+      Response.json({
+        data: { ...grade, unexpected: "internal feedback" },
+        meta: { request_id: "req_upstream" },
+      })
+    );
     vi.stubGlobal("fetch", fetchMock);
 
     const response = await postWritingGrade(
@@ -144,9 +145,19 @@ describe("Sandbox Writing v2 grading", () => {
     );
 
     expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({
-      data: grade,
+    const result = await response.json();
+    expect(result).toMatchObject({
+      data: {
+        overall_band: grade.overall_band,
+        overall_assessment: { summary: grade.overall_assessment.summary },
+      },
       meta: { operation: "writing.v2.task2.grade" },
+    });
+    expect(result.data).not.toHaveProperty("unexpected");
+    expect(result.data.criteria[0].errors[0]).toEqual({
+      quote: "Universities have",
+      error_name: "Word choice",
+      explanation: "Use a precise verb.",
     });
     const [url, init] = fetchMock.mock.calls[0]!;
     expect(url).toBe(

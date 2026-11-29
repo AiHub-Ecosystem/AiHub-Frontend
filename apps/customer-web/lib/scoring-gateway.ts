@@ -4,7 +4,7 @@ import {
 } from "@/data/writing-task1-request";
 import {
   parseWritingGradingEnvelope,
-  parseWritingV2Report,
+  parseWritingV2Feedback,
 } from "@/data/scoring-response";
 import {
   DemoBoundaryError,
@@ -301,7 +301,7 @@ export async function gradeWriting(request: Request, requestId: string) {
         "X-User-Identity": userIdentity,
         "X-Correlation-Id": requestId,
         "Idempotency-Key": idempotencyKey,
-        ...demoBffHeaders(request, trial),
+        ...demoBffHeaders(request, trial ? "trusted-visitor" : undefined),
       },
       body: JSON.stringify(toUpstreamBody(input)),
       cache: "no-store",
@@ -328,10 +328,11 @@ export async function gradeWriting(request: Request, requestId: string) {
   if (!response.ok) throw readUpstreamError(payload, response.status);
 
   if (trial) {
-    if (!isRecord(payload) || !parseWritingV2Report(payload))
+    const feedback = parseWritingV2Feedback(payload);
+    if (!feedback)
       throw new ScoringBoundaryError("AI_SERVICE_CONTRACT_VIOLATION");
     return {
-      data: payload.data,
+      data: feedback.data,
       meta: {
         request_id: requestId,
         correlation_id: requestId,

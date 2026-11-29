@@ -1089,8 +1089,7 @@ export default function ScoringWorkbench() {
 
   const consoleRequest = requestForStep();
   const consoleResponse = responseForStep();
-  const canFallBack =
-    trial && (trialProblem || gradeError?.code === "AI_SERVICE_UNAVAILABLE");
+  const canFallBack = trial && (trialProblem || gradeError);
 
   return (
     <DemoWorkbench
