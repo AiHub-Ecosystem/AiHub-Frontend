@@ -1,12 +1,13 @@
 # 🎨 AIHub Frontend — Giao Diện Người Dùng & Phòng Lab Academic
 
-## Monorepo applications
+## Application repositories
 
 - `apps/customer-web` is the AIHUB application, served at `/app`.
-- `apps/landing` is the public landing site, served at `/`.
-- `npm run dev` runs both apps through Turborepo; `npm run dev:web` and `npm run dev --workspace=@aihub/landing` run one app.
-- `npm run build` builds both apps in sequence. `npm run build:web` builds only the AIHUB application.
-- Build images with `docker build -f Dockerfile .` and `docker build -f Dockerfile.landing .`.
+- `AiHub-Ecosystem/AiHub-Landing` owns the public homepage at `/` and its assets.
+- `npm run dev` and `npm run dev:web` run Customer Web.
+- `npm run build` and `npm run build:web` build Customer Web.
+- Build the Customer Web image with `docker build -f Dockerfile .`.
+- Both repositories call the shared deployment workflow maintained here. Each has its own CI, image version, production deployment and rollback.
 
 Production routing and cutover requirements are in [the two-app deployment guide](docs/deployment/two-app-routing.md).
 

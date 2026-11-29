@@ -5,7 +5,7 @@ import nextTs from "eslint-config-next/typescript";
 const eslintConfig = defineConfig([
   ...nextVitals,
   ...nextTs,
-  { settings: { next: { rootDir: ["apps/customer-web/", "apps/landing/"] } } },
+  { settings: { next: { rootDir: ["apps/customer-web/"] } } },
   // Override default ignores of eslint-config-next.
   globalIgnores([
     // Default ignores of eslint-config-next:

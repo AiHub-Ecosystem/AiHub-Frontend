@@ -23,7 +23,6 @@ concurrency:
 env:
   NODE_VERSION: "20"
   IMAGE_NAME: aihub-frontend
-  LANDING_IMAGE_NAME: aihub-landing
   PUBLIC_API_URL: https://api.aihubproduction.com
 
 jobs:
@@ -115,7 +114,7 @@ jobs:
 
   production-image:
     name: Production image
-    if: github.event_name == 'pull_request'
+    if: ${{ github.event_name != 'workflow_dispatch' || !inputs.verify_image_cache }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -138,9 +137,6 @@ jobs:
           build-args: |
             NEXT_PUBLIC_API_URL=${{ env.PUBLIC_API_URL }}
             NEXT_BUILD_ID=${{ github.sha }}
-
-      - name: Build Landing image
-        run: docker build -f Dockerfile.landing -t "$LANDING_IMAGE_NAME:ci" .
 
       - name: Report and bound the payload the VPS transfer sends
         run: |
@@ -195,24 +191,6 @@ jobs:
           curl -fsSI --max-time 15 http://127.0.0.1:3000/app/verify-email | grep -qi '^cache-control: no-store'
           curl -fsSI --max-time 15 http://127.0.0.1:3000/app/reset-password | grep -qi '^referrer-policy: no-referrer'
           echo "Customer Web routes and special response headers intact"
-
-      - name: Smoke test Landing image
-        run: |
-          set -euo pipefail
-          docker run -d --name aihub-landing-ci -p 3101:3000 "$LANDING_IMAGE_NAME:ci"
-          for attempt in $(seq 1 30); do
-            if curl -fsS --max-time 5 http://127.0.0.1:3101/ >/dev/null; then
-              break
-            fi
-            if [ "$attempt" -eq 30 ]; then
-              docker logs aihub-landing-ci
-              exit 1
-            fi
-            sleep 2
-          done
-          curl -fsSI --max-time 15 http://127.0.0.1:3101/verify-email | grep -Eqi '^location: .*\/app\/verify-email'
-          curl -fsSI --max-time 15 http://127.0.0.1:3101/specs | grep -qi '^location: /app/product'
-          echo "Landing root and compatibility redirects respond"
 
   image-cache-validation:
     name: Validate Docker image cache (manual)
@@ -409,202 +387,8 @@ jobs:
           exit "$failed"
 
   deploy:
-    name: Deploy production
-    if: ${{ vars.TWO_APP_DEPLOYMENT_READY == 'true' && ((github.event_name == 'push' && github.ref == 'refs/heads/dev') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && !inputs.verify_image_cache)) }}
-    needs: [fast-checks, browser-tests]
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    environment:
-      name: production
-      url: https://aihubproduction.com
-    # The host, its account and the compose path live in the production
-    # environment, not in this public file.
-    env:
-      VPS_HOST: ${{ secrets.VPS_HOST }}
-      VPS_USER: ${{ secrets.VPS_USER }}
-      VPS_COMPOSE_FILE: ${{ secrets.VPS_COMPOSE_FILE }}
-    steps:
-      - name: Check out source
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          persist-credentials: false
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
-
-      - name: Build production image with cache
-        id: cached-build
-        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
-        continue-on-error: true
-        with:
-          context: .
-          outputs: type=docker,compression=zstd
-          tags: ${{ env.IMAGE_NAME }}:${{ github.sha }}
-          cache-from: type=gha,scope=aihub-frontend-prod
-          cache-to: type=gha,mode=min,scope=aihub-frontend-prod,ignore-error=true
-          build-args: |
-            NEXT_PUBLIC_API_URL=${{ env.PUBLIC_API_URL }}
-            NEXT_BUILD_ID=${{ github.sha }}
-
-      - name: Build production image without cache (fallback)
-        if: steps.cached-build.outcome == 'failure'
-        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
-        with:
-          context: .
-          outputs: type=docker,compression=zstd
-          tags: ${{ env.IMAGE_NAME }}:${{ github.sha }}
-          build-args: |
-            NEXT_PUBLIC_API_URL=${{ env.PUBLIC_API_URL }}
-            NEXT_BUILD_ID=${{ github.sha }}
-
-      - name: Build Landing image
-        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
-        with:
-          context: .
-          file: Dockerfile.landing
-          outputs: type=docker,compression=zstd
-          tags: ${{ env.LANDING_IMAGE_NAME }}:${{ github.sha }}
-          cache-from: type=gha,scope=aihub-landing-prod
-          cache-to: type=gha,mode=min,scope=aihub-landing-prod,ignore-error=true
-
-      - name: Assert the image ships exactly the production dependency tree
-        env:
-          IMAGE_TAG: ${{ github.sha }}
-        run: |
-          set -euo pipefail
-          expected="$(node scripts/prod-dependencies.mjs --list)"
-          actual="$(docker run --rm --entrypoint sh "${IMAGE_NAME}:${IMAGE_TAG}" -c 'ls -1 /app/node_modules' | sort)"
-          if [ "$actual" != "$expected" ]; then
-            echo "::error::Image about to be deployed differs from the lockfile production set"
-            echo "--- expected (<) and actual (>):"
-            diff <(printf '%s\n' "$expected") <(printf '%s\n' "$actual") || true
-            exit 1
-          fi
-          echo "Image node_modules match the lockfile production set"
-
-          actual_landing="$(docker run --rm --entrypoint sh "${LANDING_IMAGE_NAME}:${IMAGE_TAG}" -c 'ls -1 /repo/node_modules' | sort)"
-          if [ "$actual_landing" != "$expected" ]; then
-            echo "::error::Landing image production dependencies differ from the lockfile"
-            diff <(printf '%s\n' "$expected") <(printf '%s\n' "$actual_landing") || true
-            exit 1
-          fi
-
-      - name: Configure SSH
-        env:
-          SSH_PRIVATE_KEY: ${{ secrets.VPS_SSH_PRIVATE_KEY }}
-          SSH_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
-        run: |
-          set -euo pipefail
-          test -n "${SSH_PRIVATE_KEY:-}" || { echo "::error::Missing VPS_SSH_PRIVATE_KEY"; exit 1; }
-          test -n "${SSH_KNOWN_HOSTS:-}" || { echo "::error::Missing VPS_KNOWN_HOSTS"; exit 1; }
-          for name in VPS_HOST VPS_USER VPS_COMPOSE_FILE; do
-            test -n "${!name:-}" || { echo "::error::Missing $name"; exit 1; }
-          done
-          install -m 700 -d "$HOME/.ssh"
-          printf '%s\n' "$SSH_PRIVATE_KEY" > "$HOME/.ssh/aihub_deploy_key"
-          chmod 600 "$HOME/.ssh/aihub_deploy_key"
-          printf '%s\n' "$SSH_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
-
-      - name: Transfer image to VPS
-        env:
-          IMAGE_TAG: ${{ github.sha }}
-        run: |
-          set -euo pipefail
-          image_bytes="$(docker image inspect --format '{{.Size}}' "${IMAGE_NAME}:${IMAGE_TAG}")"
-          transfer_started=$SECONDS
-          # ponytail: stream the image over SSH; move to a registry if transfer time becomes a bottleneck.
-          docker save "${IMAGE_NAME}:${IMAGE_TAG}" "${LANDING_IMAGE_NAME}:${IMAGE_TAG}" | gzip -1 | \
-            ssh -i "$HOME/.ssh/aihub_deploy_key" \
-              -o BatchMode=yes \
-              -o IdentitiesOnly=yes \
-              -o StrictHostKeyChecking=yes \
-              "${VPS_USER}@${VPS_HOST}" "sudo -n docker load"
-          echo "Transferred ${image_bytes} bytes in $((SECONDS - transfer_started))s (issue #48 baseline: ~70s)"
-
-      - name: Deploy, smoke test, and roll back on failure
-        env:
-          IMAGE_TAG: ${{ github.sha }}
-        run: |
-          set -euo pipefail
-          ssh -i "$HOME/.ssh/aihub_deploy_key" \
-            -o BatchMode=yes \
-            -o IdentitiesOnly=yes \
-            -o StrictHostKeyChecking=yes \
-            "${VPS_USER}@${VPS_HOST}" \
-            "IMAGE_TAG='${IMAGE_TAG}' COMPOSE_FILE='${VPS_COMPOSE_FILE}' bash -s" <<'REMOTE'
-          set -euo pipefail
-
-          app_image="aihub-frontend:${IMAGE_TAG}"
-          landing_image="aihub-landing:${IMAGE_TAG}"
-          rollback_tag="aihub-frontend:rollback-${IMAGE_TAG}"
-          landing_rollback_tag="aihub-landing:rollback-${IMAGE_TAG}"
-          previous_image="$(sudo -n docker inspect -f '{{.Image}}' aihub-frontend)"
-          # The VPS compose file may not define a landing service yet.
-          compose_services="$(sudo -n docker compose -f "$COMPOSE_FILE" config --services 2>/dev/null || true)"
-          landing_service=""
-          if printf '%s\n' "$compose_services" | grep -qx landing; then
-            landing_service="landing"
-          fi
-          previous_landing=""
-          if [ -n "$landing_service" ]; then
-            previous_landing="$(sudo -n docker inspect -f '{{.Image}}' aihub-landing 2>/dev/null || true)"
-          fi
-          services="frontend"
-          if [ -n "$landing_service" ]; then
-            services="$services landing"
-          fi
-          sudo -n docker tag "$previous_image" "$rollback_tag"
-          if [ -n "$previous_landing" ]; then
-            sudo -n docker tag "$previous_landing" "$landing_rollback_tag"
-          fi
-
-          rollback() {
-            echo "Deployment failed; restoring the previous image" >&2
-            sudo -n docker tag "$rollback_tag" aihub-frontend:latest || true
-            if [ -n "$previous_landing" ]; then
-              sudo -n docker tag "$landing_rollback_tag" aihub-landing:latest || true
-            fi
-            sudo -n docker compose -f "$COMPOSE_FILE" up -d --no-build --no-deps --force-recreate $services || true
-          }
-          trap rollback ERR
-
-          sudo -n docker tag "$app_image" aihub-frontend:latest
-          if [ -n "$landing_service" ]; then
-            sudo -n docker tag "$landing_image" aihub-landing:latest
-          fi
-          sudo -n docker compose -f "$COMPOSE_FILE" up -d --no-build --no-deps --force-recreate $services
-
-          for attempt in $(seq 1 30); do
-            if curl -fsS --max-time 5 http://127.0.0.1:3000/app >/dev/null; then
-              break
-            fi
-            if [ "$attempt" -eq 30 ]; then
-              echo "Local frontend health check failed" >&2
-              exit 1
-            fi
-            sleep 2
-          done
-
-          if [ -n "$landing_service" ]; then
-            for attempt in $(seq 1 30); do
-              if curl -fsS --max-time 5 http://127.0.0.1:3101/ >/dev/null; then
-                break
-              fi
-              if [ "$attempt" -eq 30 ]; then
-                echo "Local Landing health check failed" >&2
-                exit 1
-              fi
-              sleep 2
-            done
-          fi
-
-          curl -fsS --max-time 15 https://aihubproduction.com/ >/dev/null
-          curl -fsS --max-time 15 https://aihubproduction.com/app/login >/dev/null
-
-          trap - ERR
-          sudo -n docker image rm "$rollback_tag" >/dev/null 2>&1 || true
-          sudo -n docker image rm "$landing_rollback_tag" >/dev/null 2>&1 || true
-          sudo -n docker image rm "$app_image" >/dev/null 2>&1 || true
-          sudo -n docker image rm "$landing_image" >/dev/null 2>&1 || true
-          sudo -n docker image prune -f --filter "until=168h" >/dev/null
-          REMOTE
+    name: Deploy Customer Web
+    if: ${{ vars.PRODUCTION_DEPLOYMENT_READY == 'true' && ((github.event_name == 'push' && github.ref == 'refs/heads/dev') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && !inputs.verify_image_cache)) }}
+    needs: [fast-checks, browser-tests, production-image]
+    uses: AiHub-Ecosystem/AiHub-Frontend/.github/workflows/deploy-service.yml@8cc873a747e5063b10539a0d00643abe3e12b5fe # v1.0.1
+    secrets: inherit

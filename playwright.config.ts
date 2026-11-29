@@ -63,12 +63,5 @@ export default defineConfig({
       reuseExistingServer: false,
       timeout: 120_000,
     },
-    {
-      name: "Landing Next.js app",
-      command: "npm run dev --workspace=@aihub/landing",
-      url: "http://127.0.0.1:3102",
-      reuseExistingServer: false,
-      timeout: 120_000,
-    },
   ],
 });
