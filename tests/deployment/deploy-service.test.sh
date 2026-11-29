@@ -27,14 +27,16 @@ if [ "$1" = compose ]; then
       touch "$STATE_DIR/failed"
       exit 1
     fi
-    cp "$STATE_DIR/latest" "$STATE_DIR/$IMAGE_NAME"
+    if [ "${SLOW_UPDATE:-0}" = 1 ]; then /bin/sleep 0.2; fi
+    cp "$STATE_DIR/$IMAGE_NAME-latest" "$STATE_DIR/$IMAGE_NAME"
+    if [ "${SLOW_UPDATE:-0}" = 1 ]; then /bin/sleep 0.2; fi
   fi
 elif [ "$1" = inspect ]; then
   cat "$STATE_DIR/${!#}"
 elif [ "$1" = image ]; then
   echo target-image
 elif [ "$1" = tag ] && [[ "$3" = *:latest ]]; then
-  printf '%s\n' "$2" > "$STATE_DIR/latest"
+  printf '%s\n' "$2" > "$STATE_DIR/$IMAGE_NAME-latest"
 fi
 MOCK
 cat > "$workspace/bin/curl" <<'MOCK'
@@ -76,6 +78,20 @@ for image in aihub-frontend aihub-landing; do
     echo "PASS $image $scenario"
   done
 done
+
+export STATE_DIR="$workspace/concurrent" FAIL_UPDATE=0 FAIL_HEALTH=0 SLOW_UPDATE=1
+mkdir -p "$STATE_DIR"
+printf 'previous-frontend\n' > "$STATE_DIR/aihub-frontend"
+printf 'previous-landing\n' > "$STATE_DIR/aihub-landing"
+IMAGE_NAME=aihub-frontend bash "$workspace/deploy.sh" > "$STATE_DIR/frontend-output" 2>&1 &
+frontend_pid=$!
+IMAGE_NAME=aihub-landing bash "$workspace/deploy.sh" > "$STATE_DIR/landing-output" 2>&1 &
+landing_pid=$!
+wait "$frontend_pid"
+wait "$landing_pid"
+grep -qx target-image "$STATE_DIR/aihub-frontend"
+grep -qx target-image "$STATE_DIR/aihub-landing"
+echo 'PASS concurrent releases serialize on the shared lock'
 
 export IMAGE_NAME=unsupported
 if bash "$workspace/deploy.sh" >/dev/null 2>&1; then

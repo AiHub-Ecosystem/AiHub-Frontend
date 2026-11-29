@@ -18,8 +18,7 @@
     "generate:aihub-contract": "node scripts/check-aihub-contract.mjs --write-limits",
     "check:aihub-contract": "node scripts/check-aihub-contract.mjs",
     "test:e2e": "playwright test",
-    "prepare": "husky",
-    "start:landing": "npm run start --workspace=@aihub/landing"
+    "prepare": "husky"
   },
   "devDependencies": {
     "@playwright/test": "^1.63.0",

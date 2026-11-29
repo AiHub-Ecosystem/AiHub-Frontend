@@ -18,7 +18,6 @@ WORKDIR /app
 
 COPY package.json package-lock.json ./
 COPY apps/customer-web/package.json apps/customer-web/package.json
-COPY apps/landing/package.json apps/landing/package.json
 COPY scripts/prod-dependencies.mjs ./scripts/
 
 RUN npm ci --omit=dev --ignore-scripts --libc=glibc; \
