@@ -1,0 +1,209 @@
+name: Deploy web service
+
+on:
+  workflow_call:
+    secrets:
+      VPS_HOST:
+        required: false
+      VPS_USER:
+        required: false
+      VPS_COMPOSE_FILE:
+        required: false
+      VPS_SSH_PRIVATE_KEY:
+        required: false
+      VPS_KNOWN_HOSTS:
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-${{ github.repository }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy production service
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment:
+      name: production
+      url: https://aihubproduction.com
+    env:
+      VPS_HOST: ${{ secrets.VPS_HOST }}
+      VPS_USER: ${{ secrets.VPS_USER }}
+      VPS_COMPOSE_FILE: ${{ secrets.VPS_COMPOSE_FILE }}
+      IMAGE_TAG: ${{ github.sha }}
+    steps:
+      - name: Resolve caller service
+        id: service
+        env:
+          CALLER_REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/dev
+          case "$CALLER_REPOSITORY" in
+            AiHub-Ecosystem/AiHub-Frontend) image=aihub-frontend ;;
+            AiHub-Ecosystem/AiHub-Landing) image=aihub-landing ;;
+            *) echo "::error::Unsupported deployment repository"; exit 1 ;;
+          esac
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+
+      - name: Check out caller source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+
+      - name: Build production image with cache
+        id: cached-build
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        continue-on-error: true
+        with:
+          context: .
+          outputs: type=docker,compression=zstd
+          tags: ${{ steps.service.outputs.image }}:${{ github.sha }}
+          cache-from: type=gha,scope=${{ steps.service.outputs.image }}-prod
+          cache-to: type=gha,mode=min,scope=${{ steps.service.outputs.image }}-prod,ignore-error=true
+          build-args: |
+            NEXT_PUBLIC_API_URL=https://api.aihubproduction.com
+            NEXT_BUILD_ID=${{ github.sha }}
+
+      - name: Build production image without cache (fallback)
+        if: steps.cached-build.outcome == 'failure'
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        with:
+          context: .
+          outputs: type=docker,compression=zstd
+          tags: ${{ steps.service.outputs.image }}:${{ github.sha }}
+          build-args: |
+            NEXT_PUBLIC_API_URL=https://api.aihubproduction.com
+            NEXT_BUILD_ID=${{ github.sha }}
+
+      - name: Verify production dependencies and runtime
+        env:
+          IMAGE_NAME: ${{ steps.service.outputs.image }}
+        run: |
+          set -euo pipefail
+          expected="$(node scripts/prod-dependencies.mjs --list)"
+          actual="$(docker run --rm --entrypoint sh "$IMAGE_NAME:$IMAGE_TAG" -c 'ls -1 /app/node_modules' | sort)"
+          if [ "$actual" != "$expected" ]; then
+            echo "::error::Runtime dependencies differ from the lockfile production set"
+            diff <(printf '%s\n' "$expected") <(printf '%s\n' "$actual") || true
+            exit 1
+          fi
+          docker run -d --name runtime-check -p 3900:3000 "$IMAGE_NAME:$IMAGE_TAG"
+          trap 'docker rm -f runtime-check >/dev/null' EXIT
+          path=/app
+          if [ "$IMAGE_NAME" = aihub-landing ]; then path=/; fi
+          for attempt in $(seq 1 30); do
+            if curl -fsS --max-time 5 "http://127.0.0.1:3900$path" >/dev/null; then break; fi
+            if [ "$attempt" -eq 30 ]; then docker logs runtime-check; exit 1; fi
+            sleep 2
+          done
+
+      - name: Check release is current
+        id: current
+        run: |
+          set -euo pipefail
+          head_sha="$(git ls-remote origin refs/heads/dev | cut -f1)"
+          test -n "$head_sha"
+          echo "release=$([ "$head_sha" = "$IMAGE_TAG" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+      - name: Configure SSH
+        if: steps.current.outputs.release == 'true'
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.VPS_SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          for name in VPS_HOST VPS_USER VPS_COMPOSE_FILE SSH_PRIVATE_KEY SSH_KNOWN_HOSTS; do
+            test -n "${!name:-}" || { echo "::error::Missing $name"; exit 1; }
+          done
+          [[ "$VPS_HOST" =~ ^[a-zA-Z0-9.-]+$ ]]
+          [[ "$VPS_USER" =~ ^[a-zA-Z0-9_-]+$ ]]
+          install -m 700 -d "$HOME/.ssh"
+          umask 077
+          printf '%s\n' "$SSH_PRIVATE_KEY" > "$HOME/.ssh/aihub_deploy_key"
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+
+      - name: Transfer selected image
+        if: steps.current.outputs.release == 'true'
+        env:
+          IMAGE_NAME: ${{ steps.service.outputs.image }}
+        run: |
+          set -euo pipefail
+          # shortcut: SSH image streaming, use a registry when transfer time becomes a bottleneck.
+          docker save "$IMAGE_NAME:$IMAGE_TAG" | gzip -1 | ssh \
+            -i "$HOME/.ssh/aihub_deploy_key" -o BatchMode=yes -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes "$VPS_USER@$VPS_HOST" 'sudo -n docker load'
+
+      - name: Deploy selected service and verify recovery
+        if: steps.current.outputs.release == 'true'
+        env:
+          IMAGE_NAME: ${{ steps.service.outputs.image }}
+        run: |
+          set -euo pipefail
+          compose_b64="$(printf '%s' "$VPS_COMPOSE_FILE" | base64 -w0)"
+          ssh -i "$HOME/.ssh/aihub_deploy_key" -o BatchMode=yes -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes "$VPS_USER@$VPS_HOST" \
+            "IMAGE_NAME='$IMAGE_NAME' IMAGE_TAG='$IMAGE_TAG' COMPOSE_FILE_B64='$compose_b64' bash -s" <<'REMOTE'
+          set -euo pipefail
+          COMPOSE_FILE="$(printf '%s' "$COMPOSE_FILE_B64" | base64 -d)"
+          [[ "$IMAGE_TAG" =~ ^[0-9a-f]{40}$ ]]
+          case "$IMAGE_NAME" in
+            aihub-frontend) service=frontend; other=aihub-landing; health_url=http://127.0.0.1:3000/app ;;
+            aihub-landing) service=landing; other=aihub-frontend; health_url=http://127.0.0.1:3101/ ;;
+            *) echo 'Unsupported image' >&2; exit 1 ;;
+          esac
+
+          # Both caller repositories hold this lock through verification and rollback.
+          exec 9>/tmp/aihub-web-deploy.lock
+          flock -x -w 1200 9
+          sudo -n docker compose -f "$COMPOSE_FILE" config --services | grep -qx "$service"
+          sudo -n docker compose -f "$COMPOSE_FILE" config --images | grep -Eq "^${IMAGE_NAME}(:latest)?$"
+          previous="$(sudo -n docker inspect -f '{{.Image}}' "$IMAGE_NAME")"
+          other_before="$(sudo -n docker inspect -f '{{.Image}}' "$other")"
+          target="$(sudo -n docker image inspect -f '{{.Id}}' "$IMAGE_NAME:$IMAGE_TAG")"
+          sudo -n docker tag "$previous" "$IMAGE_NAME:rollback"
+
+          health() {
+            for attempt in $(seq 1 30); do
+              if curl -fsS --max-time 5 "$health_url" >/dev/null; then return 0; fi
+              sleep 2
+            done
+            return 1
+          }
+
+          recover() {
+            status=$?
+            trap - EXIT HUP INT TERM
+            if [ "$status" -ne 0 ]; then
+              echo 'Deployment failed, restoring previous image' >&2
+              if sudo -n docker tag "$previous" "$IMAGE_NAME:latest" && \
+                sudo -n docker compose -f "$COMPOSE_FILE" up -d --no-build --no-deps --force-recreate "$service" && \
+                health && \
+                [ "$(sudo -n docker inspect -f '{{.Image}}' "$IMAGE_NAME")" = "$previous" ] && \
+                [ "$(sudo -n docker inspect -f '{{.Image}}' "$other")" = "$other_before" ]; then
+                echo 'Previous image restored and verified' >&2
+              else
+                echo '::error::Rollback verification failed' >&2
+              fi
+            fi
+            exit "$status"
+          }
+          trap recover EXIT
+          trap 'exit 1' HUP INT TERM
+
+          sudo -n docker tag "$target" "$IMAGE_NAME:latest"
+          sudo -n docker compose -f "$COMPOSE_FILE" up -d --no-build --no-deps --force-recreate "$service"
+          health
+          test "$(sudo -n docker inspect -f '{{.Image}}' "$IMAGE_NAME")" = "$target"
+          test "$(sudo -n docker inspect -f '{{.Image}}' "$other")" = "$other_before"
+          curl -fsS --max-time 15 https://aihubproduction.com/ >/dev/null
+          curl -fsS --max-time 15 https://aihubproduction.com/app/login >/dev/null
+          echo "Deployed $IMAGE_NAME source=$IMAGE_TAG image=$target other=$other_before"
+          REMOTE
