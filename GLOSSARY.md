@@ -7,7 +7,7 @@ Terms for the public AIHUB site and signed-in Console, where User Accounts manag
 ### Site experiences
 
 **Landing site**:
-The public-facing AIHUB experience visitors reach at the site's root URL.
+The public AIHUB homepage that introduces the product and directs visitors into the **AIHUB application**.
 
 **AIHUB application**:
 The AIHUB product experience for authentication, demos, and signed-in organization management.
