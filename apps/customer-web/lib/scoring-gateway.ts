@@ -4,7 +4,7 @@ import {
 } from "@/data/writing-task1-request";
 import {
   parseWritingGradingEnvelope,
-  type WritingGradingEnvelope,
+  parseWritingV2Feedback,
 } from "@/data/scoring-response";
 import {
   DemoBoundaryError,
@@ -21,6 +21,10 @@ import {
   readBoundedRequestBody,
   RequestBodyTooLargeError,
 } from "@/lib/bounded-request-body";
+import {
+  WRITING_TRIAL_PATH,
+  WRITING_VERSION_HEADER,
+} from "@/lib/writing-trial";
 
 /**
  * Gateway for the public Writing grading demo.
@@ -110,11 +114,11 @@ function invalidRequest() {
 }
 
 /** Only the pinned host of the tier the demo selected, or nothing at all. */
-function getDemoBaseUrl(environment: string) {
+function getDemoBaseUrl(environment: string, allowDevelopmentMock: boolean) {
   if (!isDemoEnvironment(environment))
     throw new ScoringBoundaryError("INVALID_REQUEST");
   try {
-    return resolveDemoBaseUrl(environment);
+    return resolveDemoBaseUrl(environment, allowDevelopmentMock);
   } catch (error) {
     if (error instanceof DemoBoundaryError) {
       throw new ScoringBoundaryError("AI_SERVICE_UNAVAILABLE");
@@ -247,10 +251,7 @@ function readUpstreamError(payload: unknown, status: number) {
   );
 }
 
-export async function gradeWriting(
-  request: Request,
-  requestId: string
-): Promise<WritingGradingEnvelope> {
+export async function gradeWriting(request: Request, requestId: string) {
   const input = await parseWritingRequest(request);
   let apiKey: string;
   let userIdentity: string;
@@ -263,41 +264,50 @@ export async function gradeWriting(
     }
     throw error;
   }
-  const baseUrl = getDemoBaseUrl(readDemoEnvironment(request));
+  const environment = readDemoEnvironment(request);
+  const version = request.headers.get(WRITING_VERSION_HEADER);
+  if (
+    version !== null &&
+    (version !== "2" || environment !== "sandbox" || input.task !== 2)
+  ) {
+    throw invalidRequest();
+  }
+  const trial = version === "2";
+  const baseUrl = getDemoBaseUrl(environment, !trial);
+  const path = trial
+    ? WRITING_TRIAL_PATH
+    : `/v1/ielts/writing/task${input.task}/grade`;
 
   // The browser retains this key for retries of the same logical submission.
   const idempotencyKey = readIdempotencyKey(request);
 
   const controller = new AbortController();
-  // The upstream budget is 60s and this route's maxDuration is 90s, so abort
-  // upstream well inside that: a transport that stalls must leave enough
-  // budget for the AI_SERVICE_TIMEOUT response to be written back, rather than
-  // racing the platform that enforces maxDuration.
-  const timeout = setTimeout(() => controller.abort("scoring-timeout"), 65_000);
+  // Leave time for the upstream error to reach the browser after its 60s/125s budget.
+  const timeout = setTimeout(
+    () => controller.abort("scoring-timeout"),
+    trial ? 135_000 : 65_000
+  );
   const abortRequest = () => controller.abort("request-aborted");
   request.signal.addEventListener("abort", abortRequest, { once: true });
 
   let response: Response;
   try {
-    response = await fetch(
-      `${baseUrl}/v1/ielts/writing/task${input.task}/grade`,
-      {
-        method: "POST",
-        headers: {
-          Accept: "application/json",
-          "Content-Type": "application/json",
-          "X-API-Key": apiKey,
-          "X-User-Identity": userIdentity,
-          "X-Correlation-Id": requestId,
-          "Idempotency-Key": idempotencyKey,
-          ...demoBffHeaders(request),
-        },
-        body: JSON.stringify(toUpstreamBody(input)),
-        cache: "no-store",
-        redirect: "error",
-        signal: controller.signal,
-      }
-    );
+    response = await fetch(`${baseUrl}${path}`, {
+      method: "POST",
+      headers: {
+        Accept: "application/json",
+        "Content-Type": "application/json",
+        "X-API-Key": apiKey,
+        "X-User-Identity": userIdentity,
+        "X-Correlation-Id": requestId,
+        "Idempotency-Key": idempotencyKey,
+        ...demoBffHeaders(request, trial ? "trusted-visitor" : undefined),
+      },
+      body: JSON.stringify(toUpstreamBody(input)),
+      cache: "no-store",
+      redirect: "error",
+      signal: controller.signal,
+    });
   } catch {
     if (controller.signal.reason === "scoring-timeout") {
       throw new ScoringBoundaryError("AI_SERVICE_TIMEOUT");
@@ -316,6 +326,21 @@ export async function gradeWriting(
     throw new ScoringBoundaryError("AI_SERVICE_CONTRACT_VIOLATION");
   }
   if (!response.ok) throw readUpstreamError(payload, response.status);
+
+  if (trial) {
+    const feedback = parseWritingV2Feedback(payload);
+    if (!feedback)
+      throw new ScoringBoundaryError("AI_SERVICE_CONTRACT_VIOLATION");
+    return {
+      data: feedback.data,
+      meta: {
+        request_id: requestId,
+        correlation_id: requestId,
+        service: "writing",
+        operation: "writing.v2.task2.grade",
+      },
+    };
+  }
 
   const parsed = parseWritingGradingEnvelope(payload);
   if (!parsed) throw new ScoringBoundaryError("AI_SERVICE_CONTRACT_VIOLATION");

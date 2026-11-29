@@ -87,6 +87,117 @@ const TASK2_BODY = {
   topic: "education",
 };
 
+describe("Sandbox Writing v2 grading", () => {
+  const trialHeaders = {
+    "X-Demo-Writing-Version": "2",
+    "X-Real-IP": "198.51.100.5",
+  };
+  const grade = {
+    overall_band: 6.5,
+    criteria: [
+      "task_response",
+      "coherence_cohesion",
+      "lexical_resource",
+      "grammatical_range_accuracy",
+    ].map((id) => ({
+      id,
+      band: 6.5,
+      band_reason: "Clear position.",
+      strengths: [],
+      areas_for_improvement: ["Add evidence."],
+      errors: [
+        {
+          quote: "Universities have",
+          error_codes: "LR03",
+          error_name: "Word choice",
+          explanation: "Use a precise verb.",
+          improved_version: "Universities traditionally offer",
+        },
+      ],
+      suggestions: [],
+      feedback_detail: [],
+    })),
+    overall_assessment: {
+      summary: {
+        overall: "Clear position.",
+        detail: ["Add evidence."],
+        cta: "Revise paragraph 2.",
+      },
+      progress: { status: "", error_recur: [], error_impro: [], error_new: [] },
+    },
+    error_priority: [],
+    data_micro: {},
+  };
+
+  it("uses the bound identity and submission ID at the pinned Sandbox Task 2 endpoint", async () => {
+    vi.stubEnv("AIHUB_SANDBOX_BASE_URL", "https://sandbox.aihubproduction.com");
+    vi.stubEnv("AIHUB_WEB_SESSION_CLIENT_SECRET", "trusted-secret");
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
+      Response.json({
+        data: { ...grade, unexpected: "internal feedback" },
+        meta: { request_id: "req_upstream" },
+      })
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const response = await postWritingGrade(
+      jsonRequest(TASK2_BODY, trialHeaders)
+    );
+
+    expect(response.status).toBe(200);
+    const result = await response.json();
+    expect(result).toMatchObject({
+      data: {
+        overall_band: grade.overall_band,
+        overall_assessment: { summary: grade.overall_assessment.summary },
+      },
+      meta: { operation: "writing.v2.task2.grade" },
+    });
+    expect(result.data).not.toHaveProperty("unexpected");
+    expect(result.data.criteria[0].errors[0]).toEqual({
+      quote: "Universities have",
+      error_name: "Word choice",
+      explanation: "Use a precise verb.",
+    });
+    const [url, init] = fetchMock.mock.calls[0]!;
+    expect(url).toBe(
+      "https://sandbox.aihubproduction.com/v2/ielts/writing/task2/grade"
+    );
+    const headers = new Headers(init?.headers);
+    expect(headers.get("X-User-Identity")).toBe(
+      "00000000-0000-4000-8000-000000000001"
+    );
+    expect(headers.get("Idempotency-Key")).toBe(
+      "11111111-2222-4333-8444-555555555555"
+    );
+    expect(JSON.parse(String(init?.body))).toEqual({
+      question: TASK2_BODY.question,
+      essay: TASK2_BODY.essay,
+      topic: TASK2_BODY.topic,
+    });
+  });
+
+  it("rejects Task 1 and Production with the v2 marker before forwarding", async () => {
+    const fetchMock = vi.fn<typeof fetch>();
+    vi.stubGlobal("fetch", fetchMock);
+
+    expect(
+      (await postWritingGrade(jsonRequest(TASK1_BODY, trialHeaders))).status
+    ).toBe(400);
+    expect(
+      (
+        await postWritingGrade(
+          jsonRequest(TASK2_BODY, {
+            ...trialHeaders,
+            "X-Demo-Environment": "production",
+          })
+        )
+      ).status
+    ).toBe(400);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
 describe("parseWritingRequest", () => {
   it("parses a Task 1 body into camelCase fields", async () => {
     const parsed = await parseWritingRequest(jsonRequest(TASK1_BODY));

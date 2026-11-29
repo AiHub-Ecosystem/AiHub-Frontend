@@ -13,9 +13,8 @@ import {
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-// The client budget is at least 90s so the 60s server budget is ours to hit
-// rather than the transport's.
-export const maxDuration = 90;
+// Sandbox Writing v2 allows 125 seconds upstream.
+export const maxDuration = 150;
 
 const STATUS_BY_CODE: Record<WritingErrorCode, number> = {
   INVALID_REQUEST: 400,
@@ -45,8 +44,7 @@ const MESSAGE_BY_CODE: Record<WritingErrorCode, string> = {
     "Kết quả chấm bài không đúng định dạng. Thử lại sau.",
   AI_SERVICE_THROTTLED: "Yêu cầu chấm bài đang quá tải. Vui lòng thử lại sau.",
   AI_SERVICE_UNAVAILABLE: "Hiện chưa thể chấm bài. Vui lòng thử lại sau.",
-  AI_SERVICE_TIMEOUT:
-    "Chấm bài mất quá lâu. Bấm lại nút chấm để thử lại bằng một lần chấm mới.",
+  AI_SERVICE_TIMEOUT: "Chấm bài mất quá lâu. Bạn có thể thử gửi lại.",
 };
 
 /**
@@ -54,8 +52,7 @@ const MESSAGE_BY_CODE: Record<WritingErrorCode, string> = {
  * infrastructure faults.
  */
 const UPSTREAM_MESSAGES: Record<string, string> = {
-  RATE_LIMITED:
-    "Bạn gửi hơi nhanh. Chờ một chút rồi bấm lại — mỗi lần bấm là một lần chấm.",
+  RATE_LIMITED: "Bạn gửi hơi nhanh. Chờ một chút rồi thử gửi lại.",
   CONCURRENCY_LIMIT: "AIHUB đang xử lý một bài khác. Chờ xong rồi thử lại.",
   QUOTA_EXCEEDED:
     "Demo đã hết hạn mức chấm trong tháng. Hạn mức hồi lại lúc 00:00 UTC ngày 1 tháng sau.",
@@ -70,7 +67,7 @@ const UPSTREAM_MESSAGES: Record<string, string> = {
     "Idempotency-Key này đã được dùng cho nội dung khác. Hãy sửa bài để tạo lượt gửi mới.",
   AI_SERVICE_THROTTLED: "Yêu cầu chấm bài đang quá tải. Vui lòng thử lại sau.",
   AI_SERVICE_TIMEOUT:
-    "Chấm bài vượt ngân sách 60 giây. Bấm lại nút chấm để thử lại.",
+    "Chấm bài vượt thời gian cho phép. Bạn có thể thử gửi lại.",
   AI_SERVICE_UNAVAILABLE: "Hiện chưa thể chấm bài. Vui lòng thử lại sau.",
   AI_SERVICE_ERROR: "Không thể hoàn tất yêu cầu chấm bài. Thử lại sau.",
   INTERNAL_ERROR:
