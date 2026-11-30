@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { aihubFetch } from "@/lib/aihub-fetch";
 import { NextResponse } from "next/server";
 import { isFetchableImageUrl } from "@/data/writing-task1-request";
 import {
@@ -228,7 +229,8 @@ export async function handleWritingChartUpload(
     request.signal.addEventListener("abort", abortRequest, { once: true });
     let response: Response;
     try {
-      response = await fetch(
+      response = await aihubFetch(
+        request.headers,
         `${baseUrl}/v1/ielts/writing/task1/chart-uploads${suffix}`,
         {
           method: "POST",

@@ -29,7 +29,8 @@ export async function POST(request: Request) {
       !(await getCurrentWebSession(
         token,
         endUserIpFromHeaders(request.headers),
-        clientProofKeyFromHeaders(request.headers)
+        clientProofKeyFromHeaders(request.headers),
+        request.headers
       ))
     )
       return new Response(null, {

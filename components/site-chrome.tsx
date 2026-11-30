@@ -303,7 +303,12 @@ export async function SiteHeader() {
   let signedIn = false;
   if (sessionId) {
     try {
-      signedIn = !!(await getCurrentWebSession(sessionId, endUserIp, proofKey));
+      signedIn = !!(await getCurrentWebSession(
+        sessionId,
+        endUserIp,
+        proofKey,
+        requestHeaders
+      ));
     } catch {
       // AIHUB trouble should not make public pages unavailable.
     }

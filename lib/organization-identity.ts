@@ -120,3 +120,9 @@ export function identityValidationMessage(code: string): string {
       return "Không thể lưu identity configuration. Hãy kiểm tra issuer và public JWKS rồi thử lại.";
   }
 }
+
+export function identityErrorMessage(code: string) {
+  return code === "PRIVATE_JWK_NOT_ALLOWED"
+    ? "Không gửi private JWK. Hãy xóa các trường private như d, p, q, dp, dq, qi, oth hoặc k."
+    : identityValidationMessage(code);
+}

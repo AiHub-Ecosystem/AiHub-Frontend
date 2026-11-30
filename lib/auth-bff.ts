@@ -1,10 +1,15 @@
 import { aihubUrl } from "@/lib/auth-session";
+import { aihubFetch, type BffRequestHeaders } from "@/lib/aihub-fetch";
 
 export const AUTH_NO_STORE = { "Cache-Control": "no-store" };
 
-export async function postAihubAuth(path: string, body: unknown) {
+export async function postAihubAuth(
+  path: string,
+  body: unknown,
+  requestHeaders: BffRequestHeaders
+) {
   try {
-    return await fetch(aihubUrl(path), {
+    return await aihubFetch(requestHeaders, aihubUrl(path), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),

@@ -17,7 +17,12 @@ export async function requirePageWebSession(next: string) {
   if (!sessionId) redirect(`/login?next=${encodedNext}`);
   let active: boolean;
   try {
-    active = !!(await getCurrentWebSession(sessionId, endUserIp, proofKey));
+    active = !!(await getCurrentWebSession(
+      sessionId,
+      endUserIp,
+      proofKey,
+      requestHeaders
+    ));
   } catch {
     redirect(`/login?error=unavailable&next=${encodedNext}`);
   }

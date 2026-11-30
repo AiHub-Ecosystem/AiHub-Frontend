@@ -31,10 +31,11 @@ export async function POST(request: Request) {
     );
 
   const browserBinding = newSignupBinding();
-  const upstream = await postAihubAuth("/v1/auth/resend-verification", {
-    email,
-    browser_binding: browserBinding,
-  });
+  const upstream = await postAihubAuth(
+    "/v1/auth/resend-verification",
+    { email, browser_binding: browserBinding },
+    request.headers
+  );
   if (!upstream)
     return Response.json(
       { error: { code: "UNAVAILABLE" } },

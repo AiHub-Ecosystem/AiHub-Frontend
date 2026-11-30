@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { aihubFetch } from "@/lib/aihub-fetch";
 import {
   MAX_SPEAKING_BYTES,
   MAX_SPEAKING_REQUEST_BYTES,
@@ -389,7 +390,8 @@ async function callSpeakingGrading(
 
   let response: Response;
   try {
-    response = await fetch(
+    response = await aihubFetch(
+      request.headers,
       `${baseUrl}/v1/ielts/speaking/${operation === "speaking.grading" ? "grading" : "grading-json"}`,
       {
         method: "POST",

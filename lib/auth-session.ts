@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { aihubFetch, type BffRequestHeaders } from "@/lib/aihub-fetch";
 import aihubLimits from "@/data/aihub-contract/limits.json";
 import {
   appendExpiredWebSessionCookies,
@@ -125,10 +126,11 @@ function clientSecret() {
 export async function postAihubWebSession(
   path: string,
   body: unknown,
-  endUserIp: string | undefined
+  endUserIp: string | undefined,
+  requestHeaders?: BffRequestHeaders
 ) {
   const secret = clientSecret();
-  return fetch(aihubUrl(path), {
+  return aihubFetch(requestHeaders, aihubUrl(path), {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -161,7 +163,8 @@ export async function readCreatedWebSession(response: Response) {
 async function exchangeWebSession(
   token: string,
   endUserIp: string | undefined,
-  proofKey: PublicProofKey | null
+  proofKey: PublicProofKey | null,
+  requestHeaders?: BffRequestHeaders
 ): Promise<WebSession | null> {
   if (!isWebSessionId(token)) return null;
   let response: Response;
@@ -172,7 +175,8 @@ async function exchangeWebSession(
         web_session_token: token,
         ...(proofKey ? { client_proof_key: proofKey } : {}),
       },
-      endUserIp
+      endUserIp,
+      requestHeaders
     );
   } catch {
     throw new Error("AIHUB Web Session exchange failed");
@@ -184,7 +188,8 @@ async function exchangeWebSession(
       response = await postAihubWebSession(
         "/v1/auth/web-sessions/exchange",
         { web_session_token: token },
-        endUserIp
+        endUserIp,
+        requestHeaders
       );
     } catch {
       throw new Error("AIHUB Web Session exchange failed");
@@ -249,7 +254,8 @@ export function cachedWebSessionCount() {
 export async function getCurrentWebSession(
   token: string,
   endUserIp: string | undefined,
-  proofKey: PublicProofKey | null = null
+  proofKey: PublicProofKey | null = null,
+  requestHeaders?: BffRequestHeaders
 ) {
   if (!isWebSessionId(token)) return null;
   if (rejectedProofKeys.has(token)) return null;
@@ -277,9 +283,12 @@ export async function getCurrentWebSession(
 
   let exchange = exchanges.get(token);
   if (!exchange) {
-    exchange = exchangeWebSession(token, endUserIp, proofKey).finally(() =>
-      exchanges.delete(token)
-    );
+    exchange = exchangeWebSession(
+      token,
+      endUserIp,
+      proofKey,
+      requestHeaders
+    ).finally(() => exchanges.delete(token));
     exchanges.set(token, exchange);
   }
   return exchange;
@@ -304,7 +313,8 @@ export async function requireWebSession(request: Request) {
       await getCurrentWebSession(
         token,
         endUserIpFromHeaders(request.headers),
-        clientProofKeyFromHeaders(request.headers)
+        clientProofKeyFromHeaders(request.headers),
+        request.headers
       )
     )
       return null;
@@ -394,7 +404,12 @@ export async function authenticatedAihubFetch(
   const htu = `${destination.origin}${destination.pathname}`;
   const endUserIp = endUserIpFromHeaders(request.headers);
   const proofKey = clientProofKeyFromHeaders(request.headers);
-  let session = await getCurrentWebSession(token, endUserIp, proofKey);
+  let session = await getCurrentWebSession(
+    token,
+    endUserIp,
+    proofKey,
+    request.headers
+  );
   if (!session)
     return authRequired({
       "Cache-Control": "no-store",
@@ -452,7 +467,7 @@ export async function authenticatedAihubFetch(
     } else {
       headers.set("Authorization", `Bearer ${accessToken}`);
     }
-    return fetch(destination, {
+    return aihubFetch(request.headers, destination, {
       ...init,
       headers,
       cache: "no-store",
@@ -464,7 +479,12 @@ export async function authenticatedAihubFetch(
   if (response.status !== 401) return response;
 
   sessions.delete(token);
-  session = await getCurrentWebSession(token, endUserIp, proofKey);
+  session = await getCurrentWebSession(
+    token,
+    endUserIp,
+    proofKey,
+    request.headers
+  );
   if (!session)
     return authRequired({
       "Cache-Control": "no-store",
@@ -479,7 +499,8 @@ export async function authenticatedAihubFetch(
 
 export async function logoutFromAihubBestEffort(
   token: string,
-  endUserIp: string | undefined
+  endUserIp: string | undefined,
+  requestHeaders?: BffRequestHeaders
 ) {
   if (!isWebSessionId(token)) return;
   clearWebSessionCache(token);
@@ -489,7 +510,8 @@ export async function logoutFromAihubBestEffort(
       {
         web_session_token: token,
       },
-      endUserIp
+      endUserIp,
+      requestHeaders
     );
     if (!response.ok) console.warn("[auth] AIHUB logout returned non-success");
   } catch {

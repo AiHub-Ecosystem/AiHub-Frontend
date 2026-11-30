@@ -1,3 +1,4 @@
+import { aihubFetch } from "@/lib/aihub-fetch";
 import {
   isFetchableImageUrl,
   WRITING_TASK1_CHART_TYPES,
@@ -292,7 +293,7 @@ export async function gradeWriting(request: Request, requestId: string) {
 
   let response: Response;
   try {
-    response = await fetch(`${baseUrl}${path}`, {
+    response = await aihubFetch(request.headers, `${baseUrl}${path}`, {
       method: "POST",
       headers: {
         Accept: "application/json",

@@ -1,9 +1,9 @@
 import {
   containsPrivateJwk,
-  identityValidationMessage,
   parseOrganizationIdentityConfig,
   parseOrganizationIdentityInput,
 } from "@/lib/organization-identity";
+export { identityErrorMessage } from "@/lib/organization-identity";
 import {
   rejectedWebSessionCookie,
   webSessionClearHeaders,
@@ -107,10 +107,4 @@ export async function readIdentityInput(request: Request) {
     return { error: "PRIVATE_JWK_NOT_ALLOWED" as const };
   const input = parseOrganizationIdentityInput(value);
   return input ? { input } : { error: "INVALID_REQUEST" as const };
-}
-
-export function identityErrorMessage(code: string) {
-  return code === "PRIVATE_JWK_NOT_ALLOWED"
-    ? "Không gửi private JWK. Hãy xóa các trường private như d, p, q, dp, dq, qi, oth hoặc k."
-    : identityValidationMessage(code);
 }

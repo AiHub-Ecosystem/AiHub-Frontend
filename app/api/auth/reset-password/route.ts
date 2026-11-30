@@ -41,10 +41,11 @@ export async function POST(request: Request) {
       { status: 400, headers: AUTH_NO_STORE }
     );
 
-  const upstream = await postAihubAuth("/v1/auth/reset-password", {
-    token: body!.token,
-    password: body!.password,
-  });
+  const upstream = await postAihubAuth(
+    "/v1/auth/reset-password",
+    { token: body!.token, password: body!.password },
+    request.headers
+  );
   if (!upstream)
     return Response.json(
       { error: { code: "UNAVAILABLE" } },

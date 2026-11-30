@@ -46,7 +46,8 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
       hasActiveSession = !!(await getCurrentWebSession(
         sessionId,
         endUserIp,
-        proofKey
+        proofKey,
+        requestHeaders
       ));
       clearStaleCookie = !hasActiveSession;
     } catch {

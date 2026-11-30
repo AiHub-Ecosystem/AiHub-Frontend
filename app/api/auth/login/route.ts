@@ -79,7 +79,8 @@ export async function POST(request: Request) {
         email,
         password,
       },
-      endUserIpFromHeaders(request.headers)
+      endUserIpFromHeaders(request.headers),
+      request.headers
     );
   } catch {
     return redirectToLogin("unavailable", undefined, next, returnTo);

@@ -23,7 +23,8 @@ export async function POST(request: Request) {
   if (isWebSessionId(token))
     void logoutFromAihubBestEffort(
       token,
-      endUserIpFromHeaders(request.headers)
+      endUserIpFromHeaders(request.headers),
+      request.headers
     );
 
   const headers = appendExpiredWebSessionCookies(

@@ -15,3 +15,6 @@ Each caller pins `.github/workflows/deploy-service.yml` in `AiHub-Frontend` to a
 The shared workflow maps each caller to its image and Compose service, transfers the selected image, then holds `/tmp/aihub-web-deploy.lock` on the VPS through the update, smoke checks and rollback. The containers are named `aihub-frontend` and `aihub-landing`. The Compose image references resolve to `aihub-frontend:latest` and `aihub-landing:latest`. Each release records the source SHA and image ID, keeps the previous image under its `rollback` tag and verifies the other service's image ID throughout the transaction.
 
 The extraction sequence and verification checklist are recorded in [the repository extraction plan](landing-repository-extraction.md).
+
+Customer Web's BFF request-ID mapping, trusted-ingress requirements and
+operator-only log retention are documented in [the request correlation procedure](request-correlation.md).

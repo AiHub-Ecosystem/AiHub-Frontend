@@ -26,7 +26,11 @@ export async function POST(request: Request) {
       { status: 400, headers: AUTH_NO_STORE }
     );
 
-  const upstream = await postAihubAuth("/v1/auth/forgot-password", { email });
+  const upstream = await postAihubAuth(
+    "/v1/auth/forgot-password",
+    { email },
+    request.headers
+  );
   if (!upstream)
     return Response.json(
       { error: { code: "UNAVAILABLE" } },

@@ -7,9 +7,9 @@ import { useRef, useState } from "react";
 import { ConfirmationDialog } from "@/components/ui/confirmation-dialog";
 import {
   containsPrivateJwk,
+  identityErrorMessage,
   type OrganizationIdentityConfig,
 } from "@/lib/organization-identity";
-import { identityErrorMessage } from "@/lib/organization-identity-bff";
 
 type Source = "url" | "inline";
 

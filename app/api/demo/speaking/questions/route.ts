@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { aihubFetch } from "@/lib/aihub-fetch";
 import { NextResponse } from "next/server";
 import { readDemoEnvironment } from "@/lib/demo-gateway";
 import { getDemoBaseUrl, SpeakingBoundaryError } from "@/lib/speaking-gateway";
@@ -72,7 +73,7 @@ export async function GET(request: Request) {
       `${getDemoBaseUrl(readDemoEnvironment(request))}/`
     );
     upstreamUrl.searchParams.set("part", String(part));
-    const response = await fetch(upstreamUrl, {
+    const response = await aihubFetch(request.headers, upstreamUrl, {
       cache: "no-store",
       redirect: "error",
       signal: AbortSignal.timeout(10_000),

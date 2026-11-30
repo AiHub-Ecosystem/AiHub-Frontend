@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { aihubFetch } from "@/lib/aihub-fetch";
 import { NextResponse } from "next/server";
 
 import type { DemoEnvironment } from "@/lib/demo-environments";
@@ -157,20 +158,24 @@ export async function POST(request: Request) {
 
   let response: Response;
   try {
-    response = await fetch(`${baseUrl}/v1/sandbox/demo/api-keys/validate`, {
-      method: "POST",
-      headers: {
-        Accept: "application/json",
-        "Content-Type": "application/json",
-        "X-API-Key": apiKey,
-        "X-Correlation-Id": requestId,
-        ...demoBffHeaders(request),
-      },
-      body: JSON.stringify({ environment, scope }),
-      cache: "no-store",
-      redirect: "error",
-      signal: AbortSignal.timeout(10_000),
-    });
+    response = await aihubFetch(
+      request.headers,
+      `${baseUrl}/v1/sandbox/demo/api-keys/validate`,
+      {
+        method: "POST",
+        headers: {
+          Accept: "application/json",
+          "Content-Type": "application/json",
+          "X-API-Key": apiKey,
+          "X-Correlation-Id": requestId,
+          ...demoBffHeaders(request),
+        },
+        body: JSON.stringify({ environment, scope }),
+        cache: "no-store",
+        redirect: "error",
+        signal: AbortSignal.timeout(10_000),
+      }
+    );
   } catch {
     return noStore(
       {

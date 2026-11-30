@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { aihubFetch } from "@/lib/aihub-fetch";
 import { aihubErrorMessage } from "@/data/aihub-contract/error-code-policy";
 import { readBoundedRequestBody } from "@/lib/bounded-request-body";
 import {
@@ -35,19 +36,23 @@ export async function POST(request: Request) {
 
   try {
     const baseUrl = resolveDemoBaseUrl("production", false);
-    const response = await fetch(`${baseUrl}/v1/sandbox/demo/api-keys/trial`, {
-      method: "POST",
-      headers: {
-        Accept: "application/json",
-        "Content-Type": "application/json",
-        "X-Correlation-Id": requestId,
-        ...demoBffHeaders(request, "trial-issuance"),
-      },
-      body: "{}",
-      cache: "no-store",
-      redirect: "error",
-      signal: AbortSignal.timeout(10_000),
-    });
+    const response = await aihubFetch(
+      request.headers,
+      `${baseUrl}/v1/sandbox/demo/api-keys/trial`,
+      {
+        method: "POST",
+        headers: {
+          Accept: "application/json",
+          "Content-Type": "application/json",
+          "X-Correlation-Id": requestId,
+          ...demoBffHeaders(request, "trial-issuance"),
+        },
+        body: "{}",
+        cache: "no-store",
+        redirect: "error",
+        signal: AbortSignal.timeout(10_000),
+      }
+    );
     const payload = await response.json().catch(() => null);
     const upstreamId: unknown = payload?.meta?.request_id;
     const responseMeta =

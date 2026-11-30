@@ -67,7 +67,8 @@ async function verifyOnly(request: Request) {
         await getCurrentWebSession(
           oldToken,
           endUserIpFromHeaders(request.headers),
-          clientProofKeyFromHeaders(request.headers)
+          clientProofKeyFromHeaders(request.headers),
+          request.headers
         )
       )
         return redirectTo("/app/console", cookies);
@@ -91,7 +92,8 @@ async function verificationSignIn(request: Request, upstream: Response) {
   if (isWebSessionId(oldToken))
     void logoutFromAihubBestEffort(
       oldToken,
-      endUserIpFromHeaders(request.headers)
+      endUserIpFromHeaders(request.headers),
+      request.headers
     );
 
   return redirectTo("/app/console", [
@@ -143,7 +145,8 @@ export async function POST(request: Request) {
         token,
         ...(browserBinding ? { browser_binding: browserBinding } : {}),
       },
-      endUserIpFromHeaders(request.headers)
+      endUserIpFromHeaders(request.headers),
+      request.headers
     );
   } catch {
     return unavailable();
