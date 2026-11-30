@@ -1,6 +1,6 @@
 # BFF request correlation for visitor investigations
 
-- Status: Accepted for implementation, deployment verification pending
+- Status: Accepted, deployment verified on 2026-11-30
 - Date: 2026-11-30
 - Related: [AIHUB evaluation #2088](https://github.com/AiHub-Ecosystem/aihub-be/issues/2088), [ADR-0016](0016-aihub-owned-web-sessions.md)
 
@@ -48,6 +48,14 @@ managed outside this repository. Deployment must configure and verify its
 retention separately. Any central collector change needs its own explicit
 source selection and access/retention configuration. Backend ADR-0190's
 existing AIHUB-only collection boundary remains applicable to its pipeline.
+
+The 2026-11-30 deployment uses a dedicated loopback rsyslog receiver and
+`/var/log/aihub-customer-web.log`, readable by root and host `adm` operators.
+Docker's disk cache is disabled. Daily rotation, including empty files,
+combines a 28-day archive age limit with two rotated generations and size
+bounds. The versioned configuration and sanitized deployment evidence are in
+the operator procedure. Customer Web remains outside the existing Alloy
+sources.
 
 ## Operational consequences
 

@@ -1,0 +1,12 @@
+# Merge frontend.logging into the externally managed deployment Compose service.
+services:
+  frontend:
+    logging:
+      driver: syslog
+      options:
+        syslog-address: tcp://127.0.0.1:1515
+        syslog-format: rfc5424micro
+        tag: aihub-customer-web
+        cache-disabled: "true"
+        mode: non-blocking
+        max-buffer-size: 16m
