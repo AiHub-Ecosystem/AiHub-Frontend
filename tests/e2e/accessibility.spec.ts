@@ -97,12 +97,24 @@ test("the signed-in Console has no WCAG A or AA violations axe can detect", asyn
     `/app/console/orgs/${organizationId}/identity`,
   ]) {
     await page.goto(path);
+    // Owners leave the legacy identity page for the Organization dialog.
+    // Hydration alone can still be the empty page before that redirect.
+    if (path.endsWith("/identity")) {
+      await expect(page).toHaveURL(
+        `/app/console/orgs/${organizationId}?identity=open`
+      );
+      await expect(
+        page.getByRole("dialog", {
+          name: "Cấu hình identity · Accessibility Org",
+        })
+      ).toBeVisible();
+      await expect(
+        page.getByRole("button", { name: "Lưu identity configuration" })
+      ).toBeVisible();
+    }
     await waitForHydration(page);
-    await page.waitForTimeout(500);
-    const pageViolations = await violations(page).catch(async () => {
-      await page.waitForTimeout(500);
-      return violations(page);
-    });
+    await expect(page.getByRole("main", { includeHidden: true })).toBeVisible();
+    const pageViolations = await violations(page);
     if (pageViolations.length > 0) found[path] = pageViolations;
   }
   expect(found).toEqual({});
