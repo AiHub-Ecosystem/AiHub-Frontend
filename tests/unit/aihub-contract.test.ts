@@ -83,6 +83,14 @@ describe("AIHUB pinned response contract", () => {
     expect(unhandledErrorCodes(pinnedContract, handled)).toEqual([]);
   });
 
+  it("localizes AUTH_MFA_UNAVAILABLE as a retryable sign-in problem", () => {
+    expect(policy.messages.AUTH_MFA_UNAVAILABLE).toContain("thử lại");
+    expect(policy.messages.AUTH_MFA_UNAVAILABLE).not.toMatch(
+      /mã (bạn nhập|đã nhập).*(sai|không đúng)/i
+    );
+    expect(policy.safeGenericCodes).not.toContain("AUTH_MFA_UNAVAILABLE");
+  });
+
   it("finds inline response codes and codes behind local refs", () => {
     const contract = {
       paths: {

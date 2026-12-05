@@ -9,6 +9,7 @@ import {
   webSessionCookie,
   expiredLegacyWebSessionCookie,
 } from "@/lib/auth-session";
+import { readAihubAuthError } from "@/lib/auth-bff";
 import { proofScopeCookie } from "@/lib/public-proof-key.mjs";
 
 const noStore = { "Cache-Control": "no-store" };
@@ -95,6 +96,11 @@ export async function POST(request: Request) {
       next,
       returnTo
     );
+  }
+  if (upstream.status === 503) {
+    const { code } = await readAihubAuthError(upstream);
+    if (code === "AUTH_MFA_UNAVAILABLE")
+      return redirectToLogin("mfa-unavailable", undefined, next, returnTo);
   }
   if (!upstream.ok)
     return redirectToLogin("unavailable", undefined, next, returnTo);

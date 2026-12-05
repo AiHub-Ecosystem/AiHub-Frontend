@@ -81,6 +81,36 @@ describe("Customer Web sign-in BFF", () => {
     expect(location.searchParams.get("retry")).toBe("30");
   });
 
+  it("keeps the sign-in step when the MFA seed cannot be read", async () => {
+    process.env.CUSTOMER_WEB_ORIGIN = "http://localhost:3100";
+    process.env.AIHUB_BASE_URL = "http://127.0.0.1:3101";
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      Response.json(
+        { error: { code: "AUTH_MFA_UNAVAILABLE", retryable: true } },
+        { status: 503 }
+      )
+    );
+
+    const sessionId = "b".repeat(43);
+    const response = await POST(
+      request(
+        {
+          email: "user@example.com",
+          password: "secret",
+          return_to: "/app/login",
+        },
+        "http://localhost:3100",
+        { Cookie: `__Secure-aihub_web_session=${sessionId}` }
+      )
+    );
+    const location = new URL(response.headers.get("location")!);
+
+    expect(response.status).toBe(303);
+    expect(location.pathname).toBe("/app/login");
+    expect(location.searchParams.get("error")).toBe("mfa-unavailable");
+    expect(response.headers.get("set-cookie")).toBeNull();
+  });
+
   it.each([
     ["/console?tab=keys", "http://localhost:3100/app/console?tab=keys"],
     ["https://attacker.test/collect", "http://localhost:3100/app/console"],
