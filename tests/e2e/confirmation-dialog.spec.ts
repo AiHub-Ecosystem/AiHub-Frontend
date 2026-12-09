@@ -59,9 +59,12 @@ test("Escape closes only the idle nested confirmation", async ({ page }) => {
   await expect(
     confirmation.getByRole("button", { name: "Cancel" })
   ).toBeFocused();
-  await page.keyboard.press("Escape");
-
-  await expect(confirmation).toHaveCount(0);
+  // Radix attaches its Escape listener a tick after the dialog mounts, so an
+  // immediate Escape can land before it exists.
+  await expect(async () => {
+    await page.keyboard.press("Escape");
+    await expect(confirmation).toHaveCount(0, { timeout: 500 });
+  }).toPass();
   await expect(
     page.getByRole("dialog", { name: "Parent dialog" })
   ).toBeVisible();
