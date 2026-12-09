@@ -534,7 +534,9 @@ test("a logout in another tab clears the key the demo is holding", async ({
   await expect(page.locator(".demo-env-picker")).toHaveCount(0);
 
   const otherTab = await page.context().newPage();
-  await otherTab.goto("/app/console/orgs/org-keys-12345678");
+  await otherTab.goto("/app/console/orgs/org-keys-12345678", {
+    waitUntil: "domcontentloaded",
+  });
   await waitForHydration(otherTab);
   await otherTab.locator("details.account-menu > summary").click();
   await otherTab.getByRole("button", { name: "Đăng xuất" }).first().click();
