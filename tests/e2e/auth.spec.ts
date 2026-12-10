@@ -950,7 +950,7 @@ test("credential failures share one message and rate limits show a retry delay",
     await page.getByLabel("Email").fill(email);
     await page.getByLabel("Mật khẩu").fill(validPassword);
     await page.getByRole("button", { name: "Đăng nhập", exact: true }).click();
-    const alert = page.getByRole("alert");
+    const alert = page.getByRole("main").getByRole("alert");
     await expect(alert).toHaveText(/\S/);
     messages.push(await alert.innerText());
   }
@@ -962,7 +962,7 @@ test("credential failures share one message and rate limits show a retry delay",
   await page.getByLabel("Email").fill("rate-limit@example.test");
   await page.getByLabel("Mật khẩu").fill(validPassword);
   await page.getByRole("button", { name: "Đăng nhập", exact: true }).click();
-  await expect(page.getByRole("alert")).toHaveText(
+  await expect(page.getByRole("main").getByRole("alert")).toHaveText(
     "Bạn đã thử đăng nhập quá nhiều lần. Vui lòng thử lại sau 17 giây."
   );
 });
