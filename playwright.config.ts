@@ -16,11 +16,17 @@ export default defineConfig({
   fullyParallel: false,
   // ponytail: mock state is global; add per-worker mock instances before raising workers.
   workers: 1,
+  // 60s + one retry absorb CI runner load; the production-built servers
+  // below remove dev-compile jitter, which is what used to eat the budget.
+  timeout: 60_000,
+  retries: 1,
   reporter: "list",
   globalTeardown: "./tests/e2e/contract-teardown.ts",
   use: {
     baseURL: appUrl,
     browserName: "chromium",
+    trace: "retain-on-failure",
+    screenshot: "only-on-failure",
   },
   expect: { timeout: 15_000 },
   webServer: [
@@ -33,7 +39,9 @@ export default defineConfig({
     },
     {
       name: "Next.js app",
-      command: "npm run dev:e2e",
+      // Production build, not `next dev`: on-demand dev compilation made
+      // whole tests time out under CI load (see timeout above).
+      command: "npm run build:e2e && npm run start:e2e",
       url: `${appUrl}/app/login`,
       env: {
         API_BASE_URL: mockUrl,
@@ -45,11 +53,11 @@ export default defineConfig({
         ...speakingEnv,
       },
       reuseExistingServer: false,
-      timeout: 120_000,
+      timeout: 600_000,
     },
     {
       name: "Second Next.js app instance",
-      command: "npm run dev:e2e:secondary",
+      command: "npm run build:e2e && npm run start:e2e:secondary",
       url: `${secondAppUrl}/app/login`,
       env: {
         API_BASE_URL: mockUrl,
@@ -61,7 +69,7 @@ export default defineConfig({
         ...speakingEnv,
       },
       reuseExistingServer: false,
-      timeout: 120_000,
+      timeout: 600_000,
     },
   ],
 });
