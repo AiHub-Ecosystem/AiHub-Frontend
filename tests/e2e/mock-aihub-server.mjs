@@ -806,6 +806,9 @@ const server = createServer(async (request, response) => {
           api_keys: (organizationConfig.apiKeys ?? []).filter(
             (key) => key.status !== "revoked"
           ),
+          // Contract 1.27.0 (aihub-be ADR-0248): the inventory is paginated
+          // and next_cursor is required, null at the end of the traversal.
+          next_cursor: null,
         },
         meta: { request_id: "req_01M3B7FRTFBA7ZEN6YJP8KCBEY" },
       });
