@@ -61,6 +61,20 @@ describe("The pinned host per environment", () => {
     expect(resolveDemoBaseUrl("sandbox")).toBe(mockUrl);
     expect(resolveDemoBaseUrl("production")).toBe(mockUrl);
   });
+
+  it("accepts the configured local mock in production only under E2E testing", () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("AIHUB_SANDBOX_BASE_URL", mockUrl);
+    vi.stubEnv("AIHUB_SANDBOX_E2E_MOCK_BASE_URL", mockUrl);
+    vi.stubEnv("AIHUB_PRODUCTION_BASE_URL", mockUrl);
+    vi.stubEnv("AIHUB_PRODUCTION_E2E_MOCK_BASE_URL", mockUrl);
+
+    expect(() => resolveDemoBaseUrl("sandbox")).toThrow(DemoBoundaryError);
+
+    vi.stubEnv("E2E_TESTING", "1");
+    expect(resolveDemoBaseUrl("sandbox")).toBe(mockUrl);
+    expect(resolveDemoBaseUrl("production")).toBe(mockUrl);
+  });
 });
 
 describe("server-to-server demo headers", () => {
@@ -101,6 +115,19 @@ describe("server-to-server demo headers", () => {
     expect(
       demoBffHeaders(new Request("http://localhost:3100/api/demo"))
     ).toEqual({ "X-AIHUB-Visitor-IP": "127.0.0.1" });
+  });
+
+  it("does not require the ingress IP under E2E testing in production", () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("E2E_TESTING", "1");
+    vi.stubEnv("AIHUB_WEB_SESSION_CLIENT_SECRET", "server-only-secret");
+
+    expect(
+      demoBffHeaders(new Request("http://127.0.0.1:3100/api/demo"))
+    ).toEqual({
+      "X-AIHUB-Client-Secret": "server-only-secret",
+      "X-AIHUB-Visitor-IP": "127.0.0.1",
+    });
   });
 });
 

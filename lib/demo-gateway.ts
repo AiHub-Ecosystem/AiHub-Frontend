@@ -32,10 +32,20 @@ const MOCK_URL_VARIABLE: Record<DemoEnvironment, string> = {
   production: "AIHUB_PRODUCTION_E2E_MOCK_BASE_URL",
 };
 
+function e2eTesting() {
+  return process.env.E2E_TESTING === "1";
+}
+
 function productionLike() {
+  // The e2e servers run a production build; E2E_TESTING marks that context
+  // (real deployments never set it), so the fail-closed production demands
+  // in demoBffHeaders do not apply there.
   return (
-    process.env.NODE_ENV === "production" ||
-    ["production", "staging"].includes(process.env.APP_ENV?.toLowerCase() ?? "")
+    !e2eTesting() &&
+    (process.env.NODE_ENV === "production" ||
+      ["production", "staging"].includes(
+        process.env.APP_ENV?.toLowerCase() ?? ""
+      ))
   );
 }
 
@@ -104,7 +114,7 @@ export function resolveDemoBaseUrl(
     .replace(/\/+$/, "");
   const isConfiguredMock =
     allowDevelopmentMock &&
-    process.env.NODE_ENV === "development" &&
+    (process.env.NODE_ENV === "development" || e2eTesting()) &&
     rawBaseUrl === e2eMockBaseUrl &&
     baseUrl.protocol === "http:" &&
     baseUrl.hostname === "127.0.0.1" &&
