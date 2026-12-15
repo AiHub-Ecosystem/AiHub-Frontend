@@ -37,8 +37,6 @@ export interface Snapshot {
 
 /** ADR-0254 decision 11: AIHUB's own limit, because Writing sets none. */
 export const SHORT_WRITING_MAX_LENGTH = 1500;
-/** Keeps one answer far below the 256 KiB outbound cap. */
-export const GAP_FILLING_MAX_LENGTH = 500;
 
 export interface AnnotationSpan {
   start: number;

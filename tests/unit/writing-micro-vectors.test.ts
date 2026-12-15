@@ -123,8 +123,7 @@ describe("answer length limits keep a message far below 256 KiB", () => {
     expect(validateAnswers(snapshot, { "1": "x".repeat(1501) }).ok).toBe(false);
   });
 
-  it("caps a gap_filling answer", () => {
-    expect(validateAnswers(gap, { "1": "x".repeat(500) }).ok).toBe(true);
-    expect(validateAnswers(gap, { "1": "x".repeat(501) }).ok).toBe(false);
+  it("leaves gap_filling to the 256 KiB envelope cap", () => {
+    expect(validateAnswers(gap, { "1": "x".repeat(5000) }).ok).toBe(true);
   });
 });

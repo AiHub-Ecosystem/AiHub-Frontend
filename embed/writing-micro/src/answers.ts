@@ -5,7 +5,6 @@
  */
 import { isPlainObject } from "./protocol.js";
 import {
-  GAP_FILLING_MAX_LENGTH,
   SHORT_WRITING_MAX_LENGTH,
   lettersForCount,
   type AnnotationSpan,
@@ -112,8 +111,8 @@ const RULES: Record<ExerciseType, ExerciseRules> = {
   },
   gap_filling: {
     control: "text",
-    valid: (question, value) =>
-      typeof value === "string" && value.length <= GAP_FILLING_MAX_LENGTH,
+    // ADR-0254 decision 11 sets no gap_filling limit; the 256 KiB cap guards size.
+    valid: (question, value) => typeof value === "string",
   },
   annotation: {
     control: "spans",
