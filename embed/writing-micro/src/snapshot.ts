@@ -47,8 +47,8 @@ function optionsAreRenderable(
   type: ExerciseType,
   questions: SnapshotQuestion[]
 ): boolean {
-  const { hasUsableOptions } = rulesFor(type);
-  return questions.every((question) => hasUsableOptions?.(question) ?? true);
+  const { canRender } = rulesFor(type);
+  return questions.every((question) => canRender?.(question) ?? true);
 }
 
 export function extractSnapshot(

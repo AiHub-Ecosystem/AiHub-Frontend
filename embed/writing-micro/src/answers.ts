@@ -22,8 +22,8 @@ export type Validation = { ok: true } | { ok: false; pointer: string };
 export interface ExerciseRules {
   /** Short control label used by the renderer and the review tests. */
   control: "radio" | "checkbox" | "list" | "text" | "spans" | "order" | "area";
-  /** True when the options record/list must hold at least one renderable item. */
-  hasUsableOptions?(question: SnapshotQuestion): boolean;
+  /** True when the question has everything its control needs to render. */
+  canRender?(question: SnapshotQuestion): boolean;
   valid(question: SnapshotQuestion, value: unknown): boolean;
 }
 
@@ -97,19 +97,19 @@ function hasListOptions(question: SnapshotQuestion): boolean {
 const RULES: Record<ExerciseType, ExerciseRules> = {
   multiple_choice_single: {
     control: "radio",
-    hasUsableOptions: hasRecordOptions,
+    canRender: hasRecordOptions,
     valid: (question, value) =>
       typeof value === "string" && optionLetters(question).includes(value),
   },
   multiple_choice_multiple: {
     control: "checkbox",
-    hasUsableOptions: hasRecordOptions,
+    canRender: hasRecordOptions,
     valid: (question, value) =>
       isLetters(value, optionLetters(question)) && value.length >= 1,
   },
   choose_from_list: {
     control: "list",
-    hasUsableOptions: hasListOptions,
+    canRender: hasListOptions,
     // Same list the renderer shows, so a dropped option cannot be answered.
     valid: (question, value) =>
       typeof value === "string" && listOptions(question).includes(value),
@@ -121,14 +121,13 @@ const RULES: Record<ExerciseType, ExerciseRules> = {
   },
   annotation: {
     control: "spans",
-    hasUsableOptions: (question) =>
-      typeof question.text_for_annotation === "string",
+    canRender: (question) => typeof question.text_for_annotation === "string",
     valid: (question, value) =>
       validSpans(question.text_for_annotation ?? "", value),
   },
   reorder: {
     control: "order",
-    hasUsableOptions: hasListOptions,
+    canRender: hasListOptions,
     valid: (question, value) => {
       const expected = lettersForCount(listOptions(question).length);
       return (
