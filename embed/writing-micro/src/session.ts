@@ -34,11 +34,13 @@ export class Session {
   }
 
   answer(questionNo: number, value: unknown): void {
-    // A cleared text answer is unanswered: the grade schema needs minLength 1.
-    if (
-      value === undefined ||
-      (typeof value === "string" && value.trim() === "")
-    ) {
+    // Only short_writing treats a blank string as unanswered: the grade
+    // schema needs minLength 1 for it, while a gap_filling "" is answered.
+    const blankIsUnanswered =
+      this.snapshot?.meta.type === "short_writing" &&
+      typeof value === "string" &&
+      value.trim() === "";
+    if (value === undefined || blankIsUnanswered) {
       this.collected.delete(questionNo);
     } else {
       this.collected.set(questionNo, value);

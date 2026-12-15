@@ -120,6 +120,31 @@ describe("cleared short_writing answer", () => {
   });
 });
 
+describe("blank gap_filling answer", () => {
+  const gap: Snapshot = {
+    meta: { type: "gap_filling", instruction: "Fill." },
+    exercise: [{ questions_no: 1, question_text: "Fill." }],
+  };
+
+  it("is answered, so it is submitted and can be graded", () => {
+    const payloads: Record<string, unknown>[] = [];
+    const session = new Session(
+      (type, payload) => {
+        payloads.push({ type, ...payload });
+        return "message-id";
+      },
+      { render: () => {}, notice: () => {} }
+    );
+    session.accept("init", 1, { data: gap });
+    session.answer(1, "");
+    session.grade(1);
+    session.submit();
+    expect(payloads).toHaveLength(2);
+    expect(payloads[0]).toMatchObject({ user_answer: "" });
+    expect(payloads[1]).toMatchObject({ answers: { "1": "" } });
+  });
+});
+
 describe("question images", () => {
   const base = "https://embed.example/writing-micro/v1/";
 
