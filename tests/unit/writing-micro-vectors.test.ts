@@ -97,6 +97,7 @@ describe("annotation answer building (UTF-16 offsets)", () => {
       words
         .map((token, index) => ({ token, index }))
         .filter(({ token }) => token.text === "was" || token.text === "rising")
+        .slice(0, 2)
         .map(({ index }) => index)
     );
     expect(spansFromSelectedWords(tokens, selected)).toEqual([
