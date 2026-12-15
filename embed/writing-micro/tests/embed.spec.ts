@@ -96,6 +96,24 @@ const foreignMessage = {
   },
 };
 
+/** The hidden #child posts this; it must never render, proving the source check. */
+const childMessage = {
+  ...initMessage,
+  message_id: "66666666-6666-4666-8666-666666666666",
+  payload: {
+    data: {
+      meta: { type: "multiple_choice_single", instruction: "CHILD" },
+      exercise: [
+        {
+          questions_no: 1,
+          question_text: "CHILD",
+          options: { A: "CHILD", B: "CHILD" },
+        },
+      ],
+    },
+  },
+};
+
 const hintsMessage = {
   protocol: "wispace-micro",
   version: 1,
@@ -130,7 +148,7 @@ const posterHtml = (message: unknown) => `<!doctype html>
   window.parent.postMessage({ marker: true }, "${parentOrigin}");
 <\/script>`;
 
-const childHtml = posterHtml(initMessage);
+const childHtml = posterHtml(childMessage);
 const foreignHtml = posterHtml(foreignMessage);
 
 let bundleServer: Server;
@@ -197,20 +215,21 @@ async function openBundle(
   return page.frameLocator("#frame");
 }
 
+function postToBundle(
+  page: import("@playwright/test").Page,
+  message: unknown
+): Promise<void> {
+  return page.evaluate(
+    ([data, origin]) => {
+      const frame = document.getElementById("frame") as HTMLIFrameElement;
+      frame.contentWindow?.postMessage(data, origin!);
+    },
+    [message, bundleOrigin] as const
+  );
+}
+
 test("is ready only to the allowlisted parent origin", async ({ page }) => {
-  await page.goto(parentOrigin);
-  const src = `${bundleOrigin}/?parent=${encodeURIComponent(parentOrigin)}`;
-  await page.evaluate((url) => {
-    const frame = document.getElementById("frame") as HTMLIFrameElement;
-    frame.src = url;
-  }, src);
-  await expect
-    .poll(() =>
-      received(page).then(
-        (items) => items.filter((item) => item.data.type === "ready").length
-      )
-    )
-    .toBe(1);
+  await openBundle(page);
   const [ready] = (await received(page)).filter(
     (item) => item.data.type === "ready"
   );
@@ -225,13 +244,7 @@ test("is ready only to the allowlisted parent origin", async ({ page }) => {
 test("ignores messages from another origin or another window", async ({
   page,
 }) => {
-  await page.goto(parentOrigin);
-  const src = `${bundleOrigin}/?parent=${encodeURIComponent(parentOrigin)}`;
-  await page.evaluate((url) => {
-    const frame = document.getElementById("frame") as HTMLIFrameElement;
-    frame.src = url;
-  }, src);
-  const view = page.frameLocator("#frame");
+  const view = await openBundle(page);
   // The parent page starts #child and #other only after the bundle's ready,
   // so both foreign init posts reach an iframe that already listens.
   await expect
@@ -242,45 +255,32 @@ test("ignores messages from another origin or another window", async ({
     )
     .toBe(2);
   // Both foreign inits are already posted; neither may have rendered.
-  await page.evaluate(
-    ([message, origin]) => {
-      const frame = document.getElementById("frame") as HTMLIFrameElement;
-      frame.contentWindow?.postMessage(message, origin!);
-    },
-    [initMessage, bundleOrigin] as const
-  );
+  // #child has the right origin but the wrong source, #other the reverse.
+  await postToBundle(page, initMessage);
   await expect(view.locator("#app")).toContainText("Choose.");
   await expect(view.locator("#app")).not.toContainText("FOREIGN");
+  await expect(view.locator("#app")).not.toContainText("CHILD");
 });
 
 test("a second click on the same word selects that word", async ({ page }) => {
   const view = await openBundle(page);
   const text = "Sales was rising";
-  await page.evaluate(
-    ([message, origin]) => {
-      const frame = document.getElementById("frame") as HTMLIFrameElement;
-      frame.contentWindow?.postMessage(message, origin!);
-    },
-    [
-      {
-        ...initMessage,
-        message_id: "33333333-3333-4333-8333-333333333333",
-        payload: {
-          data: {
-            meta: { type: "annotation", instruction: "Mark the error." },
-            exercise: [
-              {
-                questions_no: 1,
-                question_text: "Mark.",
-                text_for_annotation: text,
-              },
-            ],
+  await postToBundle(page, {
+    ...initMessage,
+    message_id: "33333333-3333-4333-8333-333333333333",
+    payload: {
+      data: {
+        meta: { type: "annotation", instruction: "Mark the error." },
+        exercise: [
+          {
+            questions_no: 1,
+            question_text: "Mark.",
+            text_for_annotation: text,
           },
-        },
+        ],
       },
-      bundleOrigin,
-    ] as const
-  );
+    },
+  });
   const words = view.locator("button.word");
   await expect(words).toHaveCount(3);
   await words.nth(1).click();
@@ -306,15 +306,98 @@ test("a second click on the same word selects that word", async ({ page }) => {
 
 test("renders string-list and string hints", async ({ page }) => {
   const view = await openBundle(page);
-  await page.evaluate(
-    ([message, origin]) => {
-      const frame = document.getElementById("frame") as HTMLIFrameElement;
-      frame.contentWindow?.postMessage(message, origin!);
-    },
-    [hintsMessage, bundleOrigin] as const
-  );
+  await postToBundle(page, hintsMessage);
   await expect(view.locator("#app")).toContainText("Write.");
   await expect(view.locator("#app")).toContainText("Use 80 words.");
   await expect(view.locator("#app")).toContainText("Mention one example.");
   await expect(view.locator("#app")).toContainText("Legacy string hint.");
+});
+
+test("annotation clicks send the pinned vector's spans", async ({ page }) => {
+  const view = await openBundle(page);
+  const text = "Sales 📈 was rising and profits was stable.";
+  await postToBundle(page, {
+    ...initMessage,
+    message_id: "77777777-7777-4777-8777-777777777777",
+    payload: {
+      data: {
+        meta: { type: "annotation", instruction: "Mark the errors." },
+        exercise: [
+          {
+            questions_no: 1,
+            question_text: "Mark.",
+            text_for_annotation: text,
+          },
+        ],
+      },
+    },
+  });
+  const words = view.locator("button.word");
+  // The emoji and the final "." are plain text, so only real words are buttons.
+  await expect(words).toHaveCount(7);
+  await expect(view.locator(".annotation-text")).toHaveText(text);
+
+  // Vector spans {9,19} "was rising" and {32,42} "was stable".
+  await words.filter({ hasText: /^was$/ }).first().click();
+  await words.filter({ hasText: /^rising$/ }).click();
+  await words.filter({ hasText: /^was$/ }).last().click();
+  await words.filter({ hasText: /^stable$/ }).click();
+  await view.getByRole("button", { name: "Submit attempt" }).click();
+  await expect
+    .poll(async () =>
+      (await received(page)).find(
+        (item) => item.data.type === "attempt.submit.request"
+      )
+    )
+    .toBeDefined();
+  const submit = (await received(page)).find(
+    (item) => item.data.type === "attempt.submit.request"
+  )!.data as { payload: { answers: Record<string, unknown> } };
+  expect(submit.payload.answers).toEqual({
+    "1": [
+      { start: 9, end: 19 },
+      { start: 32, end: 42 },
+    ],
+  });
+});
+
+test("a one-word annotation span is sent", async ({ page }) => {
+  const view = await openBundle(page);
+  const text = "Sales 📈 was rising and profits was stable.";
+  await postToBundle(page, {
+    ...initMessage,
+    message_id: "88888888-8888-4888-8888-888888888888",
+    payload: {
+      data: {
+        meta: { type: "annotation", instruction: "Mark the errors." },
+        exercise: [
+          {
+            questions_no: 1,
+            question_text: "Mark.",
+            text_for_annotation: text,
+          },
+        ],
+      },
+    },
+  });
+  const words = view.locator("button.word");
+  await expect(words).toHaveCount(7);
+  await words.filter({ hasText: /^was$/ }).last().click();
+  await words.filter({ hasText: /^was$/ }).last().click();
+  await expect(words.filter({ hasText: /^was$/ }).last()).toHaveAttribute(
+    "aria-pressed",
+    "true"
+  );
+  await view.getByRole("button", { name: "Submit attempt" }).click();
+  await expect
+    .poll(async () =>
+      (await received(page)).find(
+        (item) => item.data.type === "attempt.submit.request"
+      )
+    )
+    .toBeDefined();
+  const submit = (await received(page)).find(
+    (item) => item.data.type === "attempt.submit.request"
+  )!.data as { payload: { answers: Record<string, unknown> } };
+  expect(submit.payload.answers).toEqual({ "1": [{ start: 32, end: 35 }] });
 });

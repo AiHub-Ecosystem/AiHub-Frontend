@@ -10,6 +10,7 @@ import {
 } from "./types.js";
 import {
   coveredWords,
+  isWordToken,
   rulesFor,
   spanForWordRange,
   tokenizeAnnotationText,
@@ -179,14 +180,14 @@ function annotationControl(
       )
     );
   };
-  let wordIndex = -1;
   for (const token of tokens) {
-    if (token.text.trim() === "") {
+    if (!isWordToken(token)) {
       box.append(document.createTextNode(token.text));
       continue;
     }
-    wordIndex += 1;
-    const index = wordIndex;
+    // Button order is words() order, the same index space spanForWordRange
+    // and coveredWords use.
+    const index = buttons.length;
     const word = element("button", token.text);
     word.type = "button";
     word.className = "word";
