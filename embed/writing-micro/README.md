@@ -48,15 +48,19 @@ Within version 1, message types are only added. A breaking change moves to
 ## Tests
 
 ```sh
-npx vitest run tests/unit/writing-micro-vectors.test.ts tests/unit/writing-micro-protocol.test.ts
-npx playwright test tests/e2e/writing-micro-embed.spec.ts
+npx vitest run tests/unit/writing-micro-*.test.ts
+npm run test:embed
 ```
 
-The unit suite runs answer validation and the local scoring display against
+The unit suite drives answer validation and the annotation span builder against
 `fixtures/practice-grading-vectors.v1.json`, a copy pinned by source commit in
-`fixtures/SOURCE.md`. The browser test serves the built bundle from a local
-static origin, embeds it in an allowlisted parent page, and shows that messages
-from another origin or another window are ignored.
+`fixtures/SOURCE.md`. Correctness scoring belongs to AIHUB, so a vector's
+expected wrong-answer status is not asserted here; its rejection cases are.
+The browser test serves the built bundle from a local
+static origin under the ADR-0254 CSP, embeds it in an allowlisted parent page,
+and shows that messages from another origin or another window are ignored
+before a valid `init` from the real parent renders. `npm run test:embed` builds
+and runs it; CI runs that script in the browser-tests job.
 
 ## Publishing a version
 
@@ -76,6 +80,15 @@ A bundle version is immutable once published.
 and restart/reload the serving process; no rebuild and no re-upload is needed.
 The previous directory stays on SeaweedFS. Bundle rollback never changes the
 protocol version: every bundle in rotation speaks `version: 1`.
+
+## Contract conflict: outbound `error`
+
+ADR-0254 decision 31 lists `error` only as a parent→iframe message, while the
+AiHub-Frontend#135 acceptance criteria also require the iframe to send it. The
+bundle sends `error` only to answer a `version` other than 1, carrying the
+unsupported message's `message_id` as `correlation_id`, `retryable: false`, and
+`retry_after_ms: null`. This is additive within version 1 and should be raised
+on aihub-be so the ADR names the direction.
 
 ## Not in this bundle
 

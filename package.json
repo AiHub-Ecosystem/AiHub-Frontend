@@ -17,6 +17,7 @@
     "test": "vitest run",
     "generate:aihub-contract": "node scripts/check-aihub-contract.mjs --write-limits",
     "build:embed": "node embed/writing-micro/scripts/build.mjs",
+    "test:embed": "npm run build:embed && playwright test -c embed/writing-micro/playwright.config.ts",
     "check:aihub-contract": "node scripts/check-aihub-contract.mjs",
     "test:e2e": "playwright test",
     "prepare": "husky"

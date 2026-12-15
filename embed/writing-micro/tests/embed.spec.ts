@@ -3,7 +3,13 @@ import { createServer, type Server } from "node:http";
 import { extname, join, resolve } from "node:path";
 import { expect, test } from "@playwright/test";
 
-const bundleDir = resolve(__dirname, "..", "1.0.0");
+const version = readFileSync(
+  resolve(__dirname, "..", "VERSION"),
+  "utf8"
+).trim();
+const bundleDir = resolve(__dirname, "..", version);
+// ADR-0254 decision 29: the bundle only works if served under this policy.
+const csp = `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; frame-ancestors http://127.0.0.1:43151; base-uri 'none'; form-action 'none'`;
 const contentTypes: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
@@ -19,6 +25,7 @@ function serve(port: number): Promise<Server> {
       response.writeHead(200, {
         "Content-Type":
           contentTypes[extname(file)] ?? "application/octet-stream",
+        "Content-Security-Policy": csp,
       });
       response.end(body);
     } catch {
@@ -33,12 +40,17 @@ function serve(port: number): Promise<Server> {
 const parentHtml = `<!doctype html>
 <body style="margin:0">
   <iframe id="frame" style="width:600px;height:400px"></iframe>
-  <iframe id="child" src="/child" style="display:none"></iframe>
-  <iframe id="other" src="http://127.0.0.1:43152/" style="display:none"></iframe>
+  <iframe id="child" style="display:none"></iframe>
+  <iframe id="other" style="display:none"></iframe>
   <script>
     window.received = [];
     window.addEventListener("message", (event) => {
       window.received.push({ origin: event.origin, data: event.data });
+      // Foreign posters start only after the bundle registered its listener.
+      if (event.data && event.data.type === "ready") {
+        document.getElementById("child").src = "/child";
+        document.getElementById("other").src = "http://127.0.0.1:43152/";
+      }
     });
   <\/script>
 </body>`;
@@ -155,9 +167,9 @@ test("ignores messages from another origin or another window", async ({
     const frame = document.getElementById("frame") as HTMLIFrameElement;
     frame.src = url;
   }, src);
-  const frame = page.frameLocator("#frame");
-  // #child is the allowlisted origin but a sibling window; #other is a
-  // different origin. Both post a valid init to the bundle frame.
+  const view = page.frameLocator("#frame");
+  // The parent page starts #child and #other only after the bundle's ready,
+  // so both foreign init posts reach an iframe that already listens.
   await expect
     .poll(() =>
       received(page).then(
@@ -165,6 +177,24 @@ test("ignores messages from another origin or another window", async ({
       )
     )
     .toBe(2);
-  await page.waitForTimeout(200);
-  await expect(frame.locator("#app")).toContainText("Waiting");
+  const bundle = page
+    .frames()
+    .find((candidate) => candidate.url().startsWith(bundleOrigin));
+  expect(bundle).toBeDefined();
+  await expect
+    .poll(() =>
+      bundle!.evaluate(
+        () =>
+          (window as unknown as { __wispaceMicro: { ignored: number } })
+            .__wispaceMicro.ignored
+      )
+    )
+    .toBeGreaterThanOrEqual(2);
+  await expect(view.locator("#app")).toContainText("Waiting");
+
+  await page.evaluate((message) => {
+    const frame = document.getElementById("frame") as HTMLIFrameElement;
+    frame.contentWindow?.postMessage(message, "http://127.0.0.1:43150");
+  }, initMessage);
+  await expect(view.locator("#app")).toContainText("Choose.");
 });

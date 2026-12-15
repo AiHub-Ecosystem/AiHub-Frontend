@@ -39,6 +39,9 @@ const html = readFileSync(join(outDir, "index.html"), "utf8");
 if (/<style|\sstyle=|[\s"]on[a-z]+\s*=|javascript:/i.test(html)) {
   throw new Error("index.html has inline script/style/event attributes");
 }
+if (/<script(?![^>]*\bsrc=)/i.test(html)) {
+  throw new Error("index.html has an inline script without src");
+}
 for (const file of readdirSync(outDir)) {
   if (!file.endsWith(".js")) continue;
   const source = readFileSync(join(outDir, file), "utf8");
