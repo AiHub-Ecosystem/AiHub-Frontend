@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { extname, join, resolve } from "node:path";
-import { expect, test } from "@playwright/test";
+import { expect, test, type FrameLocator, type Page } from "@playwright/test";
 
 const version = readFileSync(
   resolve(__dirname, "..", "VERSION"),
@@ -154,16 +154,16 @@ interface Received {
   data: Record<string, unknown> & { type?: string; marker?: boolean };
 }
 
-function received(page: import("@playwright/test").Page): Promise<Received[]> {
+function received(page: Page): Promise<Received[]> {
   return page.evaluate(
     () => (window as unknown as { received: Received[] }).received
   );
 }
 
 async function openBundle(
-  page: import("@playwright/test").Page,
+  page: Page,
   declaredParent: string = parentOrigin
-): Promise<import("@playwright/test").FrameLocator> {
+): Promise<FrameLocator> {
   await page.goto(parentOrigin);
   const src = `${bundleOrigin}/?parent=${encodeURIComponent(declaredParent)}`;
   await page.evaluate(
@@ -177,7 +177,7 @@ async function openBundle(
 }
 
 function postToBundle(
-  page: import("@playwright/test").Page,
+  page: Page,
   message: unknown,
   origin: string = bundleOrigin
 ): Promise<void> {
@@ -195,7 +195,7 @@ function postToBundle(
  * so a non-zero count means the guards let the message through.
  */
 async function recordBundleMessages(
-  view: import("@playwright/test").FrameLocator
+  view: FrameLocator
 ): Promise<() => Promise<number>> {
   await view.locator("body").evaluate(() => {
     (window as unknown as { delivered: number }).delivered = 0;
@@ -211,20 +211,18 @@ async function recordBundleMessages(
 
 /** Clicks Submit and returns the answers of the attempt.submit.request sent. */
 async function submittedAnswers(
-  page: import("@playwright/test").Page,
-  view: import("@playwright/test").FrameLocator
+  page: Page,
+  view: FrameLocator
 ): Promise<Record<string, unknown>> {
   await view.getByRole("button", { name: "Submit attempt" }).click();
+  const submitted = (item: Received) =>
+    item.data.type === "attempt.submit.request";
   await expect
-    .poll(async () =>
-      (await received(page)).find(
-        (item) => item.data.type === "attempt.submit.request"
-      )
-    )
+    .poll(async () => (await received(page)).find(submitted))
     .toBeDefined();
-  const submit = (await received(page)).find(
-    (item) => item.data.type === "attempt.submit.request"
-  )!.data as { payload: { answers: Record<string, unknown> } };
+  const submit = (await received(page)).find(submitted)!.data as {
+    payload: { answers: Record<string, unknown> };
+  };
   return submit.payload.answers;
 }
 
