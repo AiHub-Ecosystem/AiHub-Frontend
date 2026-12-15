@@ -233,10 +233,8 @@ function renderQuestion(question: Snapshot["exercise"][number]): HTMLElement {
     section.append(element("p", question.hint));
   }
   const image = question.question_image;
-  if (
-    typeof image === "string" &&
-    /^(data:image\/|\.?\/|https?:\/\/)/i.test(image)
-  ) {
+  // CSP allows only same-origin and data: images; a remote URL would not load.
+  if (typeof image === "string" && /^(data:image\/|\.{0,2}\/)/i.test(image)) {
     const img = element("img");
     img.src = image;
     img.alt = "";
