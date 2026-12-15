@@ -30,7 +30,11 @@ export class Session {
   }
 
   answer(questionNo: number, value: unknown): void {
-    if (value === undefined) {
+    // A cleared text answer is unanswered: the grade schema needs minLength 1.
+    if (
+      value === undefined ||
+      (typeof value === "string" && value.trim() === "")
+    ) {
       this.collected.delete(questionNo);
     } else {
       this.collected.set(questionNo, value);

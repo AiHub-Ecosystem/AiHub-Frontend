@@ -81,6 +81,45 @@ describe("outbound 256 KiB cap", () => {
   });
 });
 
+describe("cleared short_writing answer", () => {
+  const writing: Snapshot = {
+    meta: { type: "short_writing", instruction: "Write." },
+    exercise: [
+      { questions_no: 1, question_text: "Write." },
+      { questions_no: 2, question_text: "Write again." },
+    ],
+  };
+
+  it("drops text typed then deleted, and refuses to grade it", () => {
+    const notices: string[] = [];
+    const payloads: Record<string, unknown>[] = [];
+    const session = new Session(
+      (type, payload) => {
+        payloads.push({ type, ...payload });
+        return "message-id";
+      },
+      { render: () => {}, notice: (text) => notices.push(text) }
+    );
+    session.accept("init", 1, { data: writing });
+    session.answer(1, "Draft");
+    session.answer(1, "   ");
+    session.answer(2, "Kept");
+    session.grade(1);
+    session.submit();
+    expect(payloads).toHaveLength(1);
+    expect(payloads[0]).toMatchObject({ answers: { "2": "Kept" } });
+    expect(notices).toContain("Write an answer for question 1 first.");
+  });
+
+  it("still submits text once it has content", () => {
+    const { session, sent } = setup();
+    session.accept("init", 1, { data: writing });
+    session.answer(1, "  Draft  ");
+    session.submit();
+    expect(sent).toEqual(["attempt.submit.request"]);
+  });
+});
+
 describe("question images", () => {
   it("accepts data: images and same-origin relative paths", () => {
     expect(allowedImageSource("data:image/png;base64,AA")).toBe(
