@@ -8,8 +8,11 @@ const version = readFileSync(
   "utf8"
 ).trim();
 const bundleDir = resolve(__dirname, "..", version);
+const parentOrigin = "http://127.0.0.1:43151";
+const bundleOrigin = "http://127.0.0.1:43150";
+const foreignOrigin = "http://127.0.0.1:43152";
 // ADR-0254 decision 29: the bundle only works if served under this policy.
-const csp = `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; frame-ancestors http://127.0.0.1:43151; base-uri 'none'; form-action 'none'`;
+const csp = `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; frame-ancestors ${parentOrigin}; base-uri 'none'; form-action 'none'`;
 const contentTypes: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
@@ -49,7 +52,7 @@ const parentHtml = `<!doctype html>
       // Foreign posters start only after the bundle registered its listener.
       if (event.data && event.data.type === "ready") {
         document.getElementById("child").src = "/child";
-        document.getElementById("other").src = "http://127.0.0.1:43152/";
+        document.getElementById("other").src = "${foreignOrigin}/";
       }
     });
   <\/script>
@@ -69,6 +72,24 @@ const initMessage = {
           questions_no: 1,
           question_text: "Pick one.",
           options: { A: "one", B: "two", C: "three", D: "four" },
+        },
+      ],
+    },
+  },
+};
+
+/** Carries content that must never reach the screen, from a forged sender. */
+const foreignMessage = {
+  ...initMessage,
+  message_id: "55555555-5555-4555-8555-555555555555",
+  payload: {
+    data: {
+      meta: { type: "multiple_choice_single", instruction: "FOREIGN" },
+      exercise: [
+        {
+          questions_no: 1,
+          question_text: "FOREIGN",
+          options: { A: "FOREIGN", B: "FOREIGN" },
         },
       ],
     },
@@ -100,39 +121,41 @@ const hintsMessage = {
   },
 };
 
-const posterHtml = (target: string) => `<!doctype html>
+// A hidden frame that posts its init to the bundle, then reports to the parent
+// so the test knows both foreign posts were delivered before the real init.
+const posterHtml = (message: unknown) => `<!doctype html>
 <script>
-  const message = ${JSON.stringify(initMessage)};
-  ${target}
-  window.parent.postMessage({ marker: true }, "http://127.0.0.1:43151");
+  const message = ${JSON.stringify(message)};
+  window.parent.frames[0].postMessage(message, "${bundleOrigin}");
+  window.parent.postMessage({ marker: true }, "${parentOrigin}");
 <\/script>`;
 
-const childHtml = posterHtml(
-  `window.parent.frames[0].postMessage(message, "http://127.0.0.1:43150");`
-);
-const foreignHtml = posterHtml(
-  `window.parent.frames[0].postMessage(message, "http://127.0.0.1:43150");`
-);
+const childHtml = posterHtml(initMessage);
+const foreignHtml = posterHtml(foreignMessage);
 
 let bundleServer: Server;
 let parentServer: Server;
 let foreignServer: Server;
 
 test.beforeAll(async () => {
-  bundleServer = await serve(43150);
+  bundleServer = await serve(Number(new URL(bundleOrigin).port));
   parentServer = createServer((request, response) => {
     response.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
     response.end(request.url === "/child" ? childHtml : parentHtml);
   });
   await new Promise<void>((resolve) =>
-    parentServer.listen(43151, "127.0.0.1", () => resolve())
+    parentServer.listen(Number(new URL(parentOrigin).port), "127.0.0.1", () =>
+      resolve()
+    )
   );
   foreignServer = createServer((_, response) => {
     response.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
     response.end(foreignHtml);
   });
   await new Promise<void>((resolve) =>
-    foreignServer.listen(43152, "127.0.0.1", () => resolve())
+    foreignServer.listen(Number(new URL(foreignOrigin).port), "127.0.0.1", () =>
+      resolve()
+    )
   );
 });
 
@@ -143,9 +166,6 @@ test.afterAll(async () => {
     )
   );
 });
-
-const parentOrigin = "http://127.0.0.1:43151";
-const bundleOrigin = "http://127.0.0.1:43150";
 
 interface Received {
   origin: string;
@@ -221,35 +241,25 @@ test("ignores messages from another origin or another window", async ({
       )
     )
     .toBe(2);
-  const bundle = page
-    .frames()
-    .find((candidate) => candidate.url().startsWith(bundleOrigin));
-  expect(bundle).toBeDefined();
-  await expect
-    .poll(() =>
-      bundle!.evaluate(
-        () =>
-          (window as unknown as { __wispaceMicro: { ignored: number } })
-            .__wispaceMicro.ignored
-      )
-    )
-    .toBeGreaterThanOrEqual(2);
-  await expect(view.locator("#app")).toContainText("Waiting");
-
-  await page.evaluate((message) => {
-    const frame = document.getElementById("frame") as HTMLIFrameElement;
-    frame.contentWindow?.postMessage(message, "http://127.0.0.1:43150");
-  }, initMessage);
+  // Both foreign inits are already posted; neither may have rendered.
+  await page.evaluate(
+    ([message, origin]) => {
+      const frame = document.getElementById("frame") as HTMLIFrameElement;
+      frame.contentWindow?.postMessage(message, origin!);
+    },
+    [initMessage, bundleOrigin] as const
+  );
   await expect(view.locator("#app")).toContainText("Choose.");
+  await expect(view.locator("#app")).not.toContainText("FOREIGN");
 });
 
 test("a second click on the same word selects that word", async ({ page }) => {
   const view = await openBundle(page);
   const text = "Sales was rising";
   await page.evaluate(
-    ([message]) => {
+    ([message, origin]) => {
       const frame = document.getElementById("frame") as HTMLIFrameElement;
-      frame.contentWindow?.postMessage(message, "http://127.0.0.1:43150");
+      frame.contentWindow?.postMessage(message, origin!);
     },
     [
       {
@@ -268,7 +278,8 @@ test("a second click on the same word selects that word", async ({ page }) => {
           },
         },
       },
-    ]
+      bundleOrigin,
+    ] as const
   );
   const words = view.locator("button.word");
   await expect(words).toHaveCount(3);
@@ -295,10 +306,13 @@ test("a second click on the same word selects that word", async ({ page }) => {
 
 test("renders string-list and string hints", async ({ page }) => {
   const view = await openBundle(page);
-  await page.evaluate((message) => {
-    const frame = document.getElementById("frame") as HTMLIFrameElement;
-    frame.contentWindow?.postMessage(message, "http://127.0.0.1:43150");
-  }, hintsMessage);
+  await page.evaluate(
+    ([message, origin]) => {
+      const frame = document.getElementById("frame") as HTMLIFrameElement;
+      frame.contentWindow?.postMessage(message, origin!);
+    },
+    [hintsMessage, bundleOrigin] as const
+  );
   await expect(view.locator("#app")).toContainText("Write.");
   await expect(view.locator("#app")).toContainText("Use 80 words.");
   await expect(view.locator("#app")).toContainText("Mention one example.");

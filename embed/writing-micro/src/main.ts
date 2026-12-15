@@ -23,10 +23,6 @@ function validParentOrigin(): string | null {
 }
 
 const parentOrigin = validParentOrigin();
-// Lets the browser test prove a foreign message was seen and ignored.
-const diagnostics = { ignored: 0 };
-(window as unknown as { __wispaceMicro: typeof diagnostics }).__wispaceMicro =
-  diagnostics;
 
 function showNotice(text: string): void {
   if (!notice) {
@@ -71,11 +67,9 @@ function sendResize(): void {
 
 window.addEventListener("message", (event: MessageEvent) => {
   if (!parentOrigin || event.origin !== parentOrigin) {
-    diagnostics.ignored += 1;
     return;
   }
   if (event.source !== window.parent) {
-    diagnostics.ignored += 1;
     return;
   }
   const parsed = parseEnvelope(event.data);
