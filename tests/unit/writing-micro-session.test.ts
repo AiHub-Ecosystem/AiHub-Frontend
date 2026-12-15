@@ -121,17 +121,31 @@ describe("cleared short_writing answer", () => {
 });
 
 describe("question images", () => {
+  const base = "https://embed.example/writing-micro/v1/";
+
   it("accepts data: images and same-origin relative paths", () => {
-    expect(allowedImageSource("data:image/png;base64,AA")).toBe(
+    expect(allowedImageSource("data:image/png;base64,AA", base)).toBe(
       "data:image/png;base64,AA"
     );
-    expect(allowedImageSource("./chart.png")).toBe("./chart.png");
-    expect(allowedImageSource("/chart.png")).toBe("/chart.png");
+    expect(allowedImageSource("./chart.png", base)).toBe("./chart.png");
+    expect(allowedImageSource("/chart.png", base)).toBe("/chart.png");
+    expect(allowedImageSource("https://embed.example/x.png", base)).toBe(
+      "https://embed.example/x.png"
+    );
   });
 
   it("rejects protocol-relative and remote URLs", () => {
-    expect(allowedImageSource("//evil.com/x.png")).toBeNull();
-    expect(allowedImageSource("https://evil.com/x.png")).toBeNull();
-    expect(allowedImageSource("javascript:alert(1)")).toBeNull();
+    expect(allowedImageSource("//evil.com/x.png", base)).toBeNull();
+    expect(allowedImageSource("https://evil.com/x.png", base)).toBeNull();
+    expect(allowedImageSource("javascript:alert(1)", base)).toBeNull();
+    expect(allowedImageSource("", base)).toBeNull();
+    expect(allowedImageSource(undefined, base)).toBeNull();
+  });
+
+  it("rejects the backslash and tab bypasses of the old prefix check", () => {
+    // The URL parser normalises "\" to "/" and strips tabs, so both of these
+    // resolve to //evil.com and would have loaded a foreign image.
+    expect(allowedImageSource("/\\evil.com/x.png", base)).toBeNull();
+    expect(allowedImageSource("/\t/evil.com/x.png", base)).toBeNull();
   });
 });

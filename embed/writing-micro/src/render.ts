@@ -34,17 +34,24 @@ function element<K extends keyof HTMLElementTagNameMap>(
 }
 
 /** CSP allows data: images and same-origin relative paths only. */
-export function allowedImageSource(value: unknown): string | null {
-  if (typeof value !== "string") {
+export function allowedImageSource(
+  value: unknown,
+  base: string | undefined = globalThis.location?.href
+): string | null {
+  if (typeof value !== "string" || value === "" || !base) {
     return null;
   }
   if (value.startsWith("data:image/")) {
     return value;
   }
-  if (/^\.{0,2}\/(?!\/)/.test(value)) {
-    return value;
+  // Resolve rather than pattern-match: the URL parser normalises "\" and
+  // strips tabs, so "/\evil.com/x.png" and "/\t/evil.com/x.png" become
+  // protocol-relative and must resolve to the embed's own origin here.
+  try {
+    return new URL(value, base).origin === new URL(base).origin ? value : null;
+  } catch {
+    return null;
   }
-  return null;
 }
 
 function labeledInput(
