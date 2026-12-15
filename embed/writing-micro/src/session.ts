@@ -1,6 +1,10 @@
 import { validateAnswer, validateAnswers, type AnswerMap } from "./answers.js";
 import type { Send } from "./envelope.js";
-import { createMessageId, isPlainObject } from "./protocol.js";
+import {
+  createMessageId,
+  isPlainObject,
+  type InboundType,
+} from "./protocol.js";
 import { extractSnapshot } from "./snapshot.js";
 import type { Snapshot } from "./types.js";
 
@@ -42,7 +46,7 @@ export class Session {
   }
 
   accept(
-    messageType: string,
+    messageType: InboundType,
     revision: number,
     payload: Record<string, unknown>,
     correlationId?: string
