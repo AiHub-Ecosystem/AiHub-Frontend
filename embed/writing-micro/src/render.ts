@@ -211,10 +211,9 @@ function annotationControl(
         anchor = null;
       }
       paint();
-      handlers.answer(
-        question.questions_no,
-        spans.length > 0 ? spans : undefined
-      );
+      // [] is answered (the vector scores it incorrect), so a touched
+      // question never silently becomes unanswered.
+      handlers.answer(question.questions_no, spans);
       handlers.resize();
     });
     buttons.push(word);
