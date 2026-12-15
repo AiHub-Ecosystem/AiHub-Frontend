@@ -11,10 +11,11 @@ npm run build:embed
 ```
 
 The bundle semver is in `VERSION`. The script runs `tsc`
-with `tsconfig.json`, fails if the entry document has inline scripts, styles or
-event attributes, or if emitted modules import anything but relative paths,
-then writes `embed/writing-micro/<version>/`. That directory is generated and
-git-ignored; `dist/` is only the intermediate `tsc` output.
+with `tsconfig.json`, fails on any difference from the expected entry document
+(so inline scripts, styles, event attributes or foreign tags all fail), or if
+emitted modules import anything but relative paths, then writes
+`embed/writing-micro/<version>/`. That directory is generated and git-ignored;
+`dist/` is only the intermediate `tsc` output.
 
 The entry document runs under AIHUB's CSP for this route:
 `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:;

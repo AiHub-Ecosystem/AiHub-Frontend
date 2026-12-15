@@ -21,9 +21,23 @@ const expected = `<!doctype html>
 `;
 
 export function assertIndexHtml(html) {
-  if (html.trimEnd() !== expected.trimEnd()) {
-    throw new Error(
-      "index.html must match the expected entry document in scripts/check-index-html.mjs"
-    );
+  const actual = html.trimEnd();
+  const wanted = expected.trimEnd();
+  if (actual === wanted) {
+    return;
   }
+  const actualLines = actual.split("\n");
+  const wantedLines = wanted.split("\n");
+  const count = Math.max(actualLines.length, wantedLines.length);
+  const differences = [];
+  for (let line = 0; line < count; line += 1) {
+    if (actualLines[line] !== wantedLines[line]) {
+      differences.push(
+        `line ${line + 1}\n  expected: ${(wantedLines[line] ?? "<missing>").trim()}\n  actual:   ${(actualLines[line] ?? "<missing>").trim()}`
+      );
+    }
+  }
+  throw new Error(
+    `index.html must match the expected entry document in scripts/check-index-html.mjs\n${differences.join("\n")}`
+  );
 }

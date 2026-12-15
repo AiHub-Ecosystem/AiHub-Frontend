@@ -36,6 +36,18 @@ describe("entry document guard", () => {
     ],
   ])("rejects %s", (_, from, to) => {
     expect(html).toContain(from);
-    expect(() => assertIndexHtml(html.replace(from, to))).toThrow();
+    const changed = html.replace(from, to);
+    expect(() => assertIndexHtml(changed)).toThrow();
+    const changedLine = changed
+      .split("\n")
+      .find((line) => line.includes(to))!
+      .trim();
+    expect(() => assertIndexHtml(changed)).toThrow(
+      new RegExp(`actual:   ${escapeRegExp(changedLine)}`)
+    );
   });
 });
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
