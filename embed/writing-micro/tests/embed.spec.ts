@@ -297,7 +297,7 @@ test("a second click on the same word selects that word", async ({ page }) => {
     .toBeDefined();
   const submit = (await received(page)).find(
     (item) => item.data.type === "attempt.submit.request"
-  ).data as { payload: { answers: Record<string, unknown> } };
+  )!.data as { payload: { answers: Record<string, unknown> } };
   const start = text.indexOf("was");
   expect(submit.payload.answers).toEqual({
     "1": [{ start, end: start + 3 }],
