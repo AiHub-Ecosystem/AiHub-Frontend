@@ -124,13 +124,32 @@ const bundleOrigin = "http://127.0.0.1:43150";
 
 interface Received {
   origin: string;
-  data: { type?: string; marker?: boolean };
+  data: Record<string, unknown> & { type?: string; marker?: boolean };
 }
 
 function received(page: import("@playwright/test").Page): Promise<Received[]> {
   return page.evaluate(
     () => (window as unknown as { received: Received[] }).received
   );
+}
+
+async function openBundle(
+  page: import("@playwright/test").Page
+): Promise<import("@playwright/test").FrameLocator> {
+  await page.goto(parentOrigin);
+  const src = `${bundleOrigin}/?parent=${encodeURIComponent(parentOrigin)}`;
+  await page.evaluate((url) => {
+    const frame = document.getElementById("frame") as HTMLIFrameElement;
+    frame.src = url;
+  }, src);
+  await expect
+    .poll(() =>
+      received(page).then(
+        (items) => items.filter((item) => item.data.type === "ready").length
+      )
+    )
+    .toBeGreaterThanOrEqual(1);
+  return page.frameLocator("#frame");
 }
 
 test("is ready only to the allowlisted parent origin", async ({ page }) => {
@@ -197,4 +216,54 @@ test("ignores messages from another origin or another window", async ({
     frame.contentWindow?.postMessage(message, "http://127.0.0.1:43150");
   }, initMessage);
   await expect(view.locator("#app")).toContainText("Choose.");
+});
+
+test("a second click on the same word selects that word", async ({ page }) => {
+  const view = await openBundle(page);
+  const text = "Sales was rising";
+  await page.evaluate(
+    ([message]) => {
+      const frame = document.getElementById("frame") as HTMLIFrameElement;
+      frame.contentWindow?.postMessage(message, "http://127.0.0.1:43150");
+    },
+    [
+      {
+        ...initMessage,
+        message_id: "33333333-3333-4333-8333-333333333333",
+        payload: {
+          data: {
+            meta: { type: "annotation", instruction: "Mark the error." },
+            exercise: [
+              {
+                questions_no: 1,
+                question_text: "Mark.",
+                text_for_annotation: text,
+              },
+            ],
+          },
+        },
+      },
+    ]
+  );
+  const words = view.locator("button.word");
+  await expect(words).toHaveCount(3);
+  await words.nth(1).click();
+  await expect(words.nth(1)).toHaveAttribute("aria-pressed", "true");
+  await words.nth(1).click();
+  await expect(words.nth(1)).toHaveAttribute("aria-pressed", "true");
+  await view.getByRole("button", { name: "Submit attempt" }).click();
+  await expect
+    .poll(async () =>
+      (await received(page)).find(
+        (item) => item.data.type === "attempt.submit.request"
+      )
+    )
+    .toBeDefined();
+  const submit = (await received(page)).find(
+    (item) => item.data.type === "attempt.submit.request"
+  ).data as { payload: { answers: Record<string, unknown> } };
+  const start = text.indexOf("was");
+  expect(submit.payload.answers).toEqual({
+    "1": [{ start, end: start + 3 }],
+  });
 });

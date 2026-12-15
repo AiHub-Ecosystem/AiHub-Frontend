@@ -192,7 +192,7 @@ function annotationControl(
         );
       } else if (anchor === null) {
         anchor = index;
-      } else if (anchor !== index) {
+      } else {
         const span = spanForWordRange(tokens, anchor, index);
         const overlaps =
           span &&
