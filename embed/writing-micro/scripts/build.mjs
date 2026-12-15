@@ -12,6 +12,8 @@ import {
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { assertIndexHtml } from "./check-index-html.mjs";
+
 const root = fileURLToPath(new URL("..", import.meta.url));
 const version = readFileSync(join(root, "VERSION"), "utf8").trim();
 if (!/^\d+\.\d+\.\d+$/.test(version)) {
@@ -36,12 +38,7 @@ copyFileSync(join(root, "src", "index.html"), join(outDir, "index.html"));
 copyFileSync(join(root, "src", "style.css"), join(outDir, "style.css"));
 
 const html = readFileSync(join(outDir, "index.html"), "utf8");
-if (/<style|\sstyle=|[\s"]on[a-z]+\s*=|javascript:/i.test(html)) {
-  throw new Error("index.html has inline script/style/event attributes");
-}
-if (/<script(?![^>]*\bsrc=)/i.test(html)) {
-  throw new Error("index.html has an inline script without src");
-}
+assertIndexHtml(html);
 for (const file of readdirSync(outDir)) {
   if (!file.endsWith(".js")) continue;
   const source = readFileSync(join(outDir, file), "utf8");
