@@ -43,7 +43,7 @@ function validQuestions(value: unknown): value is SnapshotQuestion[] {
   return true;
 }
 
-function optionsAreRenderable(
+function questionsCanRender(
   type: ExerciseType,
   questions: SnapshotQuestion[]
 ): boolean {
@@ -61,7 +61,7 @@ export function extractSnapshot(
     return null;
   }
   const exercise = data["exercise"];
-  if (!validQuestions(exercise) || !optionsAreRenderable(type, exercise)) {
+  if (!validQuestions(exercise) || !questionsCanRender(type, exercise)) {
     return null;
   }
   const idCandidate =
