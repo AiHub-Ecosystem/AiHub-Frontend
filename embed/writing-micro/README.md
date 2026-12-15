@@ -10,7 +10,7 @@ aihub-be ADR-0254 decisions 11, 12 and 26–31.
 npm run build:embed
 ```
 
-`VERSION` holds the bundle semver (currently `1.0.0`). The script runs `tsc`
+The bundle semver is in `VERSION`. The script runs `tsc`
 with `tsconfig.json`, fails if the entry document has inline scripts, styles or
 event attributes, or if emitted modules import anything but relative paths,
 then writes `embed/writing-micro/<version>/`. That directory is generated and
