@@ -1,4 +1,5 @@
 import {
+  byteLength,
   makeEnvelope,
   MAX_MESSAGE_BYTES,
   type Envelope,
@@ -16,10 +17,6 @@ export type Send = (
   options?: SendOptions
 ) => string | undefined;
 
-export function byteLength(value: unknown): number {
-  return new TextEncoder().encode(JSON.stringify(value) ?? "").length;
-}
-
 /** Decision 31 caps both windows at 256 KiB; never send an oversize payload. */
 export function buildEnvelope(
   type: OutboundType,
@@ -33,7 +30,9 @@ export function buildEnvelope(
     options.revision ?? revision,
     options.correlationId
   );
-  return byteLength(envelope) > MAX_MESSAGE_BYTES ? null : envelope;
+  return byteLength(JSON.stringify(envelope)) > MAX_MESSAGE_BYTES
+    ? null
+    : envelope;
 }
 
 export function createSender(
@@ -46,12 +45,7 @@ export function createSender(
     if (!parentOrigin) {
       return undefined;
     }
-    const envelope = buildEnvelope(
-      type,
-      payload,
-      Math.max(currentRevision(), 0),
-      options
-    );
+    const envelope = buildEnvelope(type, payload, currentRevision(), options);
     if (!envelope) {
       onTooLarge();
       return undefined;

@@ -7,6 +7,8 @@ import { isPlainObject } from "./protocol.js";
 import {
   SHORT_WRITING_MAX_LENGTH,
   lettersForCount,
+  listOptions,
+  recordOptions,
   type AnnotationSpan,
   type AnnotationToken,
   type ExerciseType,
@@ -20,21 +22,14 @@ export type Validation = { ok: true } | { ok: false; pointer: string };
 export interface ExerciseRules {
   /** Short control label used by the renderer and the review tests. */
   control: "radio" | "checkbox" | "list" | "text" | "spans" | "order" | "area";
+  /** True when the options record/list must hold at least one renderable item. */
+  hasUsableOptions?(question: SnapshotQuestion): boolean;
   valid(question: SnapshotQuestion, value: unknown): boolean;
 }
 
-function isStringArray(value: unknown): value is string[] {
-  return (
-    Array.isArray(value) && value.every((item) => typeof item === "string")
-  );
-}
-
+/** The letters the renderer can actually show for this question. */
 function optionLetters(question: SnapshotQuestion): string[] {
-  const options = question.options;
-  if (isPlainObject(options)) {
-    return Object.keys(options).sort();
-  }
-  return Array.isArray(options) ? lettersForCount(options.length) : [];
+  return recordOptions(question).map(([letter]) => letter);
 }
 
 function isLetters(value: unknown, allowed: string[]): value is string[] {
@@ -91,23 +86,33 @@ function validSpans(text: string, value: unknown): value is AnnotationSpan[] {
   );
 }
 
+function hasRecordOptions(question: SnapshotQuestion): boolean {
+  return recordOptions(question).length > 0;
+}
+
+function hasListOptions(question: SnapshotQuestion): boolean {
+  return listOptions(question).length > 0;
+}
+
 const RULES: Record<ExerciseType, ExerciseRules> = {
   multiple_choice_single: {
     control: "radio",
+    hasUsableOptions: hasRecordOptions,
     valid: (question, value) =>
       typeof value === "string" && optionLetters(question).includes(value),
   },
   multiple_choice_multiple: {
     control: "checkbox",
+    hasUsableOptions: hasRecordOptions,
     valid: (question, value) =>
       isLetters(value, optionLetters(question)) && value.length >= 1,
   },
   choose_from_list: {
     control: "list",
+    hasUsableOptions: hasListOptions,
+    // Same list the renderer shows, so a dropped option cannot be answered.
     valid: (question, value) =>
-      typeof value === "string" &&
-      isStringArray(question.options) &&
-      question.options.includes(value),
+      typeof value === "string" && listOptions(question).includes(value),
   },
   gap_filling: {
     control: "text",
@@ -116,15 +121,16 @@ const RULES: Record<ExerciseType, ExerciseRules> = {
   },
   annotation: {
     control: "spans",
+    hasUsableOptions: (question) =>
+      typeof question.text_for_annotation === "string",
     valid: (question, value) =>
       validSpans(question.text_for_annotation ?? "", value),
   },
   reorder: {
     control: "order",
+    hasUsableOptions: hasListOptions,
     valid: (question, value) => {
-      const expected = lettersForCount(
-        isStringArray(question.options) ? question.options.length : 0
-      );
+      const expected = lettersForCount(listOptions(question).length);
       return (
         isLetters(value, expected) &&
         value.length === expected.length &&

@@ -1,8 +1,7 @@
 import { isPlainObject } from "./protocol.js";
+import { rulesFor } from "./answers.js";
 import {
   EXERCISE_TYPES,
-  listOptions,
-  recordOptions,
   type ExerciseType,
   type Snapshot,
   type SnapshotQuestion,
@@ -44,32 +43,12 @@ function validQuestions(value: unknown): value is SnapshotQuestion[] {
   return true;
 }
 
-function hasUsableOptions(
+function optionsAreRenderable(
   type: ExerciseType,
   questions: SnapshotQuestion[]
 ): boolean {
-  for (const question of questions) {
-    if (
-      (type === "multiple_choice_single" ||
-        type === "multiple_choice_multiple") &&
-      recordOptions(question).length === 0
-    ) {
-      return false;
-    }
-    if (
-      (type === "choose_from_list" || type === "reorder") &&
-      listOptions(question).length === 0
-    ) {
-      return false;
-    }
-    if (
-      type === "annotation" &&
-      typeof question.text_for_annotation !== "string"
-    ) {
-      return false;
-    }
-  }
-  return true;
+  const { hasUsableOptions } = rulesFor(type);
+  return questions.every((question) => hasUsableOptions?.(question) ?? true);
 }
 
 export function extractSnapshot(
@@ -77,18 +56,19 @@ export function extractSnapshot(
 ): ExtractedSnapshot | null {
   const data = isPlainObject(payload["data"]) ? payload["data"] : payload;
   const meta = data["meta"];
-  if (!isPlainObject(meta) || !isExerciseType(meta["type"])) {
+  const type = isPlainObject(meta) ? meta["type"] : undefined;
+  if (!isPlainObject(meta) || !isExerciseType(type)) {
     return null;
   }
   const exercise = data["exercise"];
-  if (!validQuestions(exercise) || !hasUsableOptions(meta["type"], exercise)) {
+  if (!validQuestions(exercise) || !optionsAreRenderable(type, exercise)) {
     return null;
   }
   const idCandidate =
     payload["exercise_id"] ?? data["exercise_id"] ?? meta["exercise_id"];
   return {
     snapshot: {
-      meta: meta as Snapshot["meta"],
+      meta: { ...meta, type },
       exercise,
     },
     exerciseId:

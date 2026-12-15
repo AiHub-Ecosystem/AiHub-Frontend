@@ -265,17 +265,15 @@ function controlFor(
 ): HTMLElement {
   switch (rulesFor(type).control) {
     case "radio":
+      return choiceControl(question, false, handlers);
     case "checkbox":
-      return choiceControl(
-        question,
-        type === "multiple_choice_multiple",
-        handlers
-      );
+      return choiceControl(question, true, handlers);
     case "list":
       return listControl(question, handlers);
     case "text":
+      return textControl(question, false, handlers);
     case "area":
-      return textControl(question, type === "short_writing", handlers);
+      return textControl(question, true, handlers);
     case "spans":
       return annotationControl(question, handlers);
     case "order":

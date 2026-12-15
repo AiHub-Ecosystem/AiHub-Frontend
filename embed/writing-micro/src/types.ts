@@ -1,3 +1,5 @@
+import { isPlainObject } from "./protocol.js";
+
 export const EXERCISE_TYPES = [
   "multiple_choice_single",
   "multiple_choice_multiple",
@@ -61,11 +63,7 @@ export function recordOptions(
   question: SnapshotQuestion
 ): Array<[string, string]> {
   const options = question.options;
-  if (
-    typeof options !== "object" ||
-    options === null ||
-    Array.isArray(options)
-  ) {
+  if (!isPlainObject(options)) {
     return [];
   }
   return Object.keys(options)

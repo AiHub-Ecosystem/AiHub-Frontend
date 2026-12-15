@@ -58,7 +58,8 @@ export function createMessageId(): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
-function byteLength(text: string): number {
+/** UTF-8 size of a JSON-serialised value; decision 31 caps it at 256 KiB. */
+export function byteLength(text: string): number {
   return new TextEncoder().encode(text).length;
 }
 

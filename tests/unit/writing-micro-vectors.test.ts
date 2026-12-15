@@ -108,6 +108,39 @@ describe("reorder letters", () => {
   });
 });
 
+describe("option validation matches what the renderer can show", () => {
+  it("rejects a multiple-choice letter whose option value is not a string", () => {
+    const snapshot: Snapshot = {
+      meta: { type: "multiple_choice_single" },
+      exercise: [
+        {
+          questions_no: 1,
+          question_text: "Pick one.",
+          // B has no renderable label, so it is not a choice a learner can see.
+          options: { A: "one", B: 2 as unknown as string },
+        },
+      ],
+    };
+    expect(validateAnswers(snapshot, { "1": "A" }).ok).toBe(true);
+    expect(validateAnswers(snapshot, { "1": "B" }).ok).toBe(false);
+  });
+
+  it("drops non-string entries from a list and rejects them as answers", () => {
+    const snapshot: Snapshot = {
+      meta: { type: "choose_from_list" },
+      exercise: [
+        {
+          questions_no: 1,
+          question_text: "Pick one.",
+          options: ["kept", 2 as unknown as string, ""],
+        },
+      ],
+    };
+    expect(validateAnswers(snapshot, { "1": "kept" }).ok).toBe(true);
+    expect(validateAnswers(snapshot, { "1": 2 }).ok).toBe(false);
+  });
+});
+
 describe("answer length limits keep a message far below 256 KiB", () => {
   const snapshot: Snapshot = {
     meta: { type: "short_writing" },
