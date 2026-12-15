@@ -1,0 +1,42 @@
+body {
+  font-family: system-ui, sans-serif;
+  margin: 1rem;
+  color: #111;
+}
+
+.question {
+  margin-block: 1.25rem;
+}
+
+.control {
+  display: grid;
+  gap: 0.4rem;
+  justify-items: start;
+}
+
+.control input[type="text"],
+.control textarea {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.word {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  font: inherit;
+  cursor: pointer;
+}
+
+.word[aria-pressed="true"] {
+  background: #ffe58a;
+}
+
+.submit {
+  margin-top: 1rem;
+}
+
+#notice {
+  margin-top: 1rem;
+  font-weight: 600;
+}

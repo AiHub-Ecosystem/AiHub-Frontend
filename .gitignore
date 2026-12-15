@@ -3,6 +3,8 @@ node_modules/
 .next-e2e-*/
 out/
 build/
+embed/writing-micro/dist/
+embed/writing-micro/[0-9]*/
 .env
 .env.local
 *.log

@@ -113,6 +113,11 @@ jobs:
       - name: Browser tests
         run: npm run test:e2e
 
+      - name: Writing micro-embed tests
+        # !cancelled(): embed failures stay visible even when test:e2e failed.
+        if: ${{ !cancelled() }}
+        run: npm run test:embed
+
       - name: Upload browser test artifacts
         # always(): a job-timeout cancellation must still keep its traces.
         if: always()
