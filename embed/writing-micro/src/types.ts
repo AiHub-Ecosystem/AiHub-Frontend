@@ -14,7 +14,8 @@ export interface SnapshotQuestion {
   questions_no: number;
   question_text: string;
   question_image?: string | null;
-  hint?: string | null;
+  /** aihub-be short_writing/`GradeFields` send a string list; keep strings too. */
+  hint?: string | string[] | null;
   explanation?: string | null;
   options?: Record<string, string> | string[] | null;
   text_for_annotation?: string;

@@ -75,6 +75,31 @@ const initMessage = {
   },
 };
 
+const hintsMessage = {
+  protocol: "wispace-micro",
+  version: 1,
+  type: "init",
+  message_id: "44444444-4444-4444-8444-444444444444",
+  revision: 1,
+  payload: {
+    data: {
+      meta: { type: "short_writing", instruction: "Write." },
+      exercise: [
+        {
+          questions_no: 1,
+          question_text: "Write about food.",
+          hint: ["Use 80 words.", "Mention one example."],
+        },
+        {
+          questions_no: 2,
+          question_text: "Write about travel.",
+          hint: "Legacy string hint.",
+        },
+      ],
+    },
+  },
+};
+
 const posterHtml = (target: string) => `<!doctype html>
 <script>
   const message = ${JSON.stringify(initMessage)};
@@ -266,4 +291,16 @@ test("a second click on the same word selects that word", async ({ page }) => {
   expect(submit.payload.answers).toEqual({
     "1": [{ start, end: start + 3 }],
   });
+});
+
+test("renders string-list and string hints", async ({ page }) => {
+  const view = await openBundle(page);
+  await page.evaluate((message) => {
+    const frame = document.getElementById("frame") as HTMLIFrameElement;
+    frame.contentWindow?.postMessage(message, "http://127.0.0.1:43150");
+  }, hintsMessage);
+  await expect(view.locator("#app")).toContainText("Write.");
+  await expect(view.locator("#app")).toContainText("Use 80 words.");
+  await expect(view.locator("#app")).toContainText("Mention one example.");
+  await expect(view.locator("#app")).toContainText("Legacy string hint.");
 });

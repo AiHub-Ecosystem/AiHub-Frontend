@@ -285,8 +285,13 @@ function questionSection(
   section.className = "question";
   section.append(element("h2", `Question ${question.questions_no}`));
   section.append(element("p", question.question_text));
-  if (typeof question.hint === "string" && question.hint !== "") {
-    section.append(element("p", question.hint));
+  const hints = Array.isArray(question.hint)
+    ? question.hint.filter((hint) => typeof hint === "string" && hint !== "")
+    : typeof question.hint === "string" && question.hint !== ""
+      ? [question.hint]
+      : [];
+  for (const hint of hints) {
+    section.append(element("p", hint));
   }
   const image = allowedImageSource(question.question_image);
   if (image) {
