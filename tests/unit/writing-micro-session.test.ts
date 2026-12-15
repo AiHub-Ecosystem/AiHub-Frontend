@@ -1,0 +1,98 @@
+import { describe, expect, it } from "vitest";
+
+import { buildEnvelope } from "../../embed/writing-micro/src/envelope.js";
+import { allowedImageSource } from "../../embed/writing-micro/src/render.js";
+import {
+  Session,
+  type SessionView,
+} from "../../embed/writing-micro/src/session.js";
+import type { Snapshot } from "../../embed/writing-micro/src/types.js";
+
+const snapshot = (instruction: string): Snapshot => ({
+  meta: { type: "multiple_choice_single", instruction },
+  exercise: [
+    {
+      questions_no: 1,
+      question_text: "Pick one.",
+      options: { A: "one", B: "two", C: "three", D: "four" },
+    },
+  ],
+});
+
+function setup() {
+  const rendered: string[] = [];
+  const notices: string[] = [];
+  const sent: string[] = [];
+  const view: SessionView = {
+    render: (value) => rendered.push(String(value.meta.instruction)),
+    notice: (text) => notices.push(text),
+  };
+  const session = new Session((type) => {
+    sent.push(type);
+    return "message-id";
+  }, view);
+  return { session, rendered, notices, sent };
+}
+
+describe("revision handling", () => {
+  it("does not raise the revision for an invalid init or a later result", () => {
+    const { session, rendered, notices } = setup();
+    session.accept("init", 5, { data: { meta: { type: "nope" } } });
+    session.accept("grade.result", 6, { score: 9 });
+    session.accept("error", 7, { code: "X", retryable: false });
+    expect(session.currentRevision).toBe(0);
+    expect(rendered).toEqual([]);
+    expect(notices).toEqual([]);
+
+    session.accept("init", 1, { data: snapshot("First") });
+    expect(session.currentRevision).toBe(1);
+    expect(rendered).toEqual(["First"]);
+  });
+
+  it("drops an init older than the current revision", () => {
+    const { session, rendered } = setup();
+    session.accept("init", 2, { data: snapshot("Second") });
+    session.accept("init", 1, { data: snapshot("First") });
+    expect(rendered).toEqual(["Second"]);
+    expect(session.currentRevision).toBe(2);
+  });
+});
+
+describe("outbound 256 KiB cap", () => {
+  it("refuses to build an envelope over the cap", () => {
+    expect(
+      buildEnvelope(
+        "attempt.submit.request",
+        { blob: "x".repeat(300 * 1024) },
+        1
+      )
+    ).toBeNull();
+    expect(buildEnvelope("ready", {}, 0)).not.toBeNull();
+  });
+
+  it("tells the learner instead of sending an oversize answer", () => {
+    const { session, notices, sent } = setup();
+    session.accept("init", 1, { data: snapshot("Big") });
+    session.tooLarge();
+    expect(notices).toContain(
+      "This answer is too large to send. Shorten it and retry."
+    );
+    expect(sent).toEqual([]);
+  });
+});
+
+describe("question images", () => {
+  it("accepts data: images and same-origin relative paths", () => {
+    expect(allowedImageSource("data:image/png;base64,AA")).toBe(
+      "data:image/png;base64,AA"
+    );
+    expect(allowedImageSource("./chart.png")).toBe("./chart.png");
+    expect(allowedImageSource("/chart.png")).toBe("/chart.png");
+  });
+
+  it("rejects protocol-relative and remote URLs", () => {
+    expect(allowedImageSource("//evil.com/x.png")).toBeNull();
+    expect(allowedImageSource("https://evil.com/x.png")).toBeNull();
+    expect(allowedImageSource("javascript:alert(1)")).toBeNull();
+  });
+});
