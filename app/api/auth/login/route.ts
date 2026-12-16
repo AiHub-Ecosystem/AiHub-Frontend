@@ -2,6 +2,7 @@ import {
   customerWebOrigin,
   endUserIpFromHeaders,
   originIsAllowed,
+  PASSWORD_LOGIN_TIMEOUT_MS,
   postAihubWebSession,
   readCreatedWebSession,
   safeLocalPath,
@@ -81,7 +82,8 @@ export async function POST(request: Request) {
         password,
       },
       endUserIpFromHeaders(request.headers),
-      request.headers
+      request.headers,
+      PASSWORD_LOGIN_TIMEOUT_MS
     );
   } catch {
     return redirectToLogin("unavailable", undefined, next, returnTo);

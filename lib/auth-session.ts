@@ -123,11 +123,16 @@ function clientSecret() {
   return secret;
 }
 
+// aihub-be ADR-0268 may delay a password-login proof by up to 30s; the
+// default 8s upstream timeout would abort that delayed sign-in.
+export const PASSWORD_LOGIN_TIMEOUT_MS = 40_000;
+
 export async function postAihubWebSession(
   path: string,
   body: unknown,
   endUserIp: string | undefined,
-  requestHeaders?: BffRequestHeaders
+  requestHeaders?: BffRequestHeaders,
+  timeoutMs: number = 8_000
 ) {
   const secret = clientSecret();
   return aihubFetch(requestHeaders, aihubUrl(path), {
@@ -139,7 +144,7 @@ export async function postAihubWebSession(
     },
     body: JSON.stringify(body),
     cache: "no-store",
-    signal: AbortSignal.timeout(8_000),
+    signal: AbortSignal.timeout(timeoutMs),
   });
 }
 

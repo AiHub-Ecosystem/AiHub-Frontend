@@ -8,6 +8,7 @@ import {
   cachedWebSessionCount,
   clearWebSessionCache,
   getCurrentWebSession,
+  postAihubWebSession,
 } from "@/lib/auth-session";
 import {
   proofKeyCookie,
@@ -62,6 +63,29 @@ afterEach(() => {
 });
 
 describe("AIHUB Web Session BFF", () => {
+  it("aborts the upstream call when the caller timeout elapses", async () => {
+    process.env.AIHUB_BASE_URL = "http://127.0.0.1:3101";
+    let signal: AbortSignal | undefined;
+    vi.spyOn(globalThis, "fetch").mockImplementation((_input, init) => {
+      signal = init?.signal as AbortSignal;
+      return new Promise<Response>((_resolve, reject) => {
+        signal?.addEventListener("abort", () => reject(signal?.reason));
+      });
+    });
+
+    await expect(
+      postAihubWebSession(
+        "/v1/auth/web-sessions",
+        { email: "user@example.com", password: "secret" },
+        "192.0.2.1",
+        undefined,
+        25
+      )
+    ).rejects.toThrow();
+
+    expect(signal).toBeInstanceOf(AbortSignal);
+  });
+
   it("exchanges the HttpOnly cookie server-side and renews its browser lifetime", async () => {
     process.env.CUSTOMER_WEB_ORIGIN = origin;
     process.env.AIHUB_BASE_URL = "http://127.0.0.1:3101";

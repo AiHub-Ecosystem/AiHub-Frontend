@@ -2,6 +2,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { POST } from "@/app/api/auth/login/route";
 import { POST as logout } from "@/app/api/auth/logout/route";
 
+const postAihubWebSessionMock = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/auth-session", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@/lib/auth-session")>();
+  postAihubWebSessionMock.mockImplementation(original.postAihubWebSession);
+  return { ...original, postAihubWebSession: postAihubWebSessionMock };
+});
+
 const request = (
   values: Record<string, string>,
   origin: string | null = "http://localhost:3100",
@@ -172,6 +179,42 @@ describe("Customer Web sign-in BFF", () => {
       expect(cookie).not.toContain("server-only-secret");
     }
   );
+
+  it("allows the backend login delay with a 40s upstream timeout", async () => {
+    process.env.CUSTOMER_WEB_ORIGIN = "http://localhost:3100";
+    process.env.AIHUB_BASE_URL = "http://127.0.0.1:3101";
+    const sessionId = "c".repeat(43);
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      Response.json(
+        {
+          data: {
+            web_session_token: sessionId,
+            expires_at: "2026-11-08T00:00:00.000Z",
+          },
+          meta: { request_id: "req-test" },
+        },
+        { status: 201 }
+      )
+    );
+    postAihubWebSessionMock.mockClear();
+
+    const response = await POST(
+      request(
+        { email: "user@example.com", password: "secret" },
+        "http://localhost:3100",
+        { "X-Real-IP": "198.51.100.10" }
+      )
+    );
+
+    expect(response.status).toBe(303);
+    expect(postAihubWebSessionMock).toHaveBeenCalledWith(
+      "/v1/auth/web-sessions",
+      { email: "user@example.com", password: "secret" },
+      "198.51.100.10",
+      expect.anything(),
+      40_000
+    );
+  });
 
   it("clears the local cookie and tries upstream logout during an outage", async () => {
     process.env.CUSTOMER_WEB_ORIGIN = "http://localhost:3100";
