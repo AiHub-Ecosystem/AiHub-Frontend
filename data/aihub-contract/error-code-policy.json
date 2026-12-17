@@ -22,7 +22,8 @@
     "AI_SERVICE_ERROR": "Không thể hoàn tất yêu cầu. Vui lòng thử lại sau.",
     "REDIS_UNAVAILABLE": "Dịch vụ đang tạm thời không khả dụng. Vui lòng thử lại sau.",
     "EMAIL_DELIVERY_BACKLOGGED": "Hệ thống gửi email đang chậm. Vui lòng thử lại sau ít phút.",
-    "INTERNAL_ERROR": "Đã xảy ra lỗi. Vui lòng thử lại sau."
+    "INTERNAL_ERROR": "Đã xảy ra lỗi. Vui lòng thử lại sau.",
+    "END_USER_ERASURE_IN_PROGRESS": "Dữ liệu của người dùng này đang được xoá theo yêu cầu nên tạm thời không thể xử lý. Vui lòng thử lại sau."
   },
   "safeGenericCodes": [
     "AI_SERVICE_CONTRACT_VIOLATION",
