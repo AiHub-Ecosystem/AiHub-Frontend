@@ -53,14 +53,15 @@ npx vitest run tests/unit/writing-micro-*.test.ts
 npm run test:embed
 ```
 
-The unit suite drives answer validation and the annotation span builder against
+The unit suite validates every answer vector in
 `fixtures/practice-grading-vectors.v1.json`, a copy pinned by source commit in
-`fixtures/SOURCE.md`. Correctness scoring belongs to AIHUB, so a vector's
-expected wrong-answer status is not asserted here; its rejection cases are.
-The browser test serves the built bundle from a local
-static origin under the ADR-0254 CSP, embeds it in an allowlisted parent page,
-and shows that messages from another origin or another window are ignored
-before a valid `init` from the real parent renders. `npm run test:embed` builds
+`fixtures/SOURCE.md`, including malformed answers that the interface cannot
+produce. Browser tests run each valid vector through the rendered controls,
+check the submitted answer body, then deliver the vector's AIHUB-verified score
+through the parent protocol and check the learner-visible result. The vectors'
+server-computed expected scores are the authority; the iframe does not score.
+The browser suite also serves the built bundle under the ADR-0254 CSP and
+checks the parent-origin and source-window guards. `npm run test:embed` builds
 and runs it; CI runs that script in the browser-tests job.
 
 ## Publishing a version

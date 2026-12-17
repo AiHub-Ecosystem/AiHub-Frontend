@@ -3,6 +3,8 @@ import { createServer, type Server } from "node:http";
 import { extname, join, resolve } from "node:path";
 import { expect, test, type FrameLocator, type Page } from "@playwright/test";
 
+import type { ExerciseType, Snapshot, SnapshotQuestion } from "../src/types.js";
+
 const version = readFileSync(
   resolve(__dirname, "..", "VERSION"),
   "utf8"
@@ -13,6 +15,26 @@ const bundleOrigin = "http://127.0.0.1:43150";
 const foreignOrigin = "http://127.0.0.1:43152";
 // ADR-0254 decision 29: the bundle only works if served under this policy.
 const csp = `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; frame-ancestors ${parentOrigin}; base-uri 'none'; form-action 'none'`;
+const vectorFile = JSON.parse(
+  readFileSync(
+    resolve(__dirname, "..", "fixtures", "practice-grading-vectors.v1.json"),
+    "utf8"
+  )
+) as {
+  objective: Array<{
+    type: ExerciseType;
+    data: Snapshot;
+    attempts: Array<{
+      name: string;
+      answers: Record<string, unknown>;
+      expect: {
+        error?: string;
+        correct_count?: number;
+        total?: number;
+      };
+    }>;
+  }>;
+};
 const contentTypes: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
@@ -224,6 +246,220 @@ async function submittedAnswers(
     payload: { answers: Record<string, unknown> };
   };
   return submit.payload.answers;
+}
+
+function answersInDisplayOrder(
+  type: ExerciseType,
+  questions: SnapshotQuestion[],
+  answers: Record<string, unknown>
+): Record<string, unknown> {
+  if (type !== "multiple_choice_multiple" && type !== "annotation") {
+    return answers;
+  }
+  return Object.fromEntries(
+    Object.entries(answers).map(([key, value]) => {
+      const question = questions.find(
+        (item) => String(item.questions_no) === key
+      );
+      if (!Array.isArray(value) || !question) {
+        return [key, value];
+      }
+      if (type === "annotation") {
+        const matches = [
+          ...(question.text_for_annotation ?? "").matchAll(
+            /[\p{L}\p{N}][\p{L}\p{N}'’-]*/gu
+          ),
+        ];
+        return [
+          key,
+          (value as Array<{ start: number; end: number }>).map((span) => {
+            const selected = matches.filter((word) => {
+              const start = word.index ?? -1;
+              return start >= span.start && start + word[0].length <= span.end;
+            });
+            const first = selected[0];
+            const last = selected.at(-1);
+            if (!first || !last) {
+              throw new Error(`annotation span has no selected word in ${key}`);
+            }
+            return {
+              start: first.index ?? 0,
+              end: (last.index ?? 0) + last[0].length,
+            };
+          }),
+        ];
+      }
+      if (Array.isArray(question.options)) {
+        return [key, value];
+      }
+      const optionOrder = Object.keys(question.options ?? {});
+      return [
+        key,
+        [...value].sort(
+          (left, right) =>
+            optionOrder.indexOf(String(left)) -
+            optionOrder.indexOf(String(right))
+        ),
+      ];
+    })
+  );
+}
+
+async function answerFromVector(
+  view: FrameLocator,
+  type: ExerciseType,
+  questions: SnapshotQuestion[],
+  answers: Record<string, unknown>
+): Promise<void> {
+  for (const [key, value] of Object.entries(answers)) {
+    const questionNo = Number(key);
+    const question = questions.find((item) => item.questions_no === questionNo);
+    if (!question) throw new Error(`missing vector question ${key}`);
+    const section = view.locator("section.question").filter({
+      has: view.getByRole("heading", { name: `Question ${questionNo}` }),
+    });
+
+    if (
+      type === "multiple_choice_single" ||
+      type === "multiple_choice_multiple"
+    ) {
+      const options = question.options;
+      if (!options || Array.isArray(options)) {
+        throw new Error(`missing choice options for question ${key}`);
+      }
+      const selections = Array.isArray(value) ? value : [value];
+      for (const selection of selections) {
+        const letter = String(selection);
+        await section
+          .getByLabel(`${letter}. ${options[letter]}`, { exact: true })
+          .check();
+      }
+      continue;
+    }
+
+    if (type === "choose_from_list") {
+      if (!Array.isArray(question.options)) {
+        throw new Error(`missing list options for question ${key}`);
+      }
+      await section.getByLabel(String(value), { exact: true }).check();
+      continue;
+    }
+
+    if (type === "gap_filling") {
+      const input = section.getByRole("textbox", {
+        name: `Answer for question ${questionNo}`,
+      });
+      await input.fill(String(value) || " ");
+      if (value === "") await input.fill("");
+      continue;
+    }
+
+    if (type === "annotation") {
+      const buttons = section.locator("button.word");
+      if (!Array.isArray(value)) {
+        throw new Error(`invalid annotation vector for question ${key}`);
+      }
+      if (value.length === 0) {
+        await buttons.first().click();
+        await buttons.first().click();
+        await buttons.first().click();
+        continue;
+      }
+      const text = question.text_for_annotation ?? "";
+      const words = [...text.matchAll(/[\p{L}\p{N}][\p{L}\p{N}'’-]*/gu)];
+      for (const span of value as Array<{ start: number; end: number }>) {
+        const selected = words.flatMap((word, index) => {
+          const start = word.index ?? -1;
+          return start >= span.start && start + word[0].length <= span.end
+            ? [index]
+            : [];
+        });
+        if (selected.length === 0) {
+          throw new Error(`annotation span does not select a word in ${key}`);
+        }
+        await buttons.nth(selected[0]!).click();
+        await buttons.nth(selected.at(-1)!).click();
+      }
+      continue;
+    }
+
+    if (type === "reorder") {
+      if (!Array.isArray(question.options) || !Array.isArray(value)) {
+        throw new Error(`invalid reorder vector for question ${key}`);
+      }
+      for (const selection of value) {
+        const index = Number(String(selection).charCodeAt(0) - 65);
+        const option = question.options[index];
+        if (typeof option !== "string") {
+          throw new Error(`unknown reorder option ${String(selection)}`);
+        }
+        await section
+          .getByRole("button", { name: `${String(selection)}. ${option}` })
+          .click();
+      }
+    }
+  }
+}
+
+for (const vector of vectorFile.objective) {
+  for (const attempt of vector.attempts.filter(
+    (item) => item.expect.error === undefined
+  )) {
+    test(`renders verified result for ${vector.type}: ${attempt.name}`, async ({
+      page,
+    }) => {
+      const view = await openBundle(page);
+      const exerciseId = "123e4567-e89b-52d3-a456-426614174000";
+      const questions = vector.data.exercise.map((question) => {
+        const safeQuestion = { ...question };
+        delete safeQuestion.correct;
+        delete safeQuestion.explanation;
+        return safeQuestion;
+      });
+      const snapshot = {
+        ...vector.data,
+        meta: { ...vector.data.meta, exercise_id: exerciseId },
+        exercise: questions,
+      };
+      await postToBundle(page, {
+        ...initMessage,
+        message_id: "11111111-1111-4111-8111-111111111111",
+        payload: { data: snapshot },
+      });
+
+      await answerFromVector(view, vector.type, questions, attempt.answers);
+      const answers = await submittedAnswers(page, view);
+      expect(answers).toEqual(
+        answersInDisplayOrder(vector.type, questions, attempt.answers)
+      );
+
+      const submitted = (await received(page)).find(
+        (item) => item.data.type === "attempt.submit.request"
+      )!.data as { message_id: string };
+      const { correct_count: correctCount, total } = attempt.expect;
+      if (correctCount === undefined || total === undefined) {
+        throw new Error(`missing score in vector ${attempt.name}`);
+      }
+      await postToBundle(page, {
+        protocol: "wispace-micro",
+        version: 1,
+        type: "attempt.submit.result",
+        message_id: "33333333-3333-4333-8333-333333333333",
+        correlation_id: submitted.message_id,
+        revision: 1,
+        payload: {
+          attempt_id: "223e4567-e89b-52d3-a456-426614174000",
+          correct_count: correctCount,
+          total,
+          status: "verified",
+        },
+      });
+
+      await expect(view.getByRole("status")).toHaveText(
+        `${correctCount}/${total} correct · Status: verified`
+      );
+    });
+  }
 }
 
 function annotationInit(messageId: string, text: string): unknown {
