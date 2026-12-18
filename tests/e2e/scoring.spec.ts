@@ -6,7 +6,10 @@ import {
 } from "@playwright/test";
 import { waitForHydration } from "./hydration";
 import { expectReadable } from "./text-contrast";
-import { WRITING_TASK1_SAMPLE_IMAGE_URL } from "../../data/writing-task1-request";
+import {
+  WRITING_TASK1_REQUEST,
+  WRITING_TASK1_SAMPLE_IMAGE_URL,
+} from "../../data/writing-task1-request";
 
 const mockUrl = "http://127.0.0.1:3101";
 const signedSandboxKey = "aihub_sk_e2e_signed_sandbox_key";
@@ -102,7 +105,15 @@ async function scoringLog(request: APIRequestContext) {
 
 async function setScoringConfig(
   request: APIRequestContext,
-  config: { noAnnotations: boolean }
+  config: {
+    noAnnotations?: boolean;
+    annotations?: Array<{
+      criterion: string;
+      issue: string;
+      quote: string;
+      explanation: string;
+    }> | null;
+  }
 ) {
   const response = await request.post(`${mockUrl}/__test__/scoring/config`, {
     data: config,
@@ -639,6 +650,90 @@ test("an annotation highlight is keyboard reachable and reveals its detail", asy
   await expect(detail).toBeVisible();
   await expect(detail).toContainText("Từ vựng");
   await expect(detail).toContainText("E2E_ONLY_EXPLANATION");
+});
+
+/**
+ * A grade can quote the same passage twice, quote overlapping passages, or
+ * quote text the essay does not contain. Only the unambiguous quote earns an
+ * inline chip; every explanation must still be readable, from the keyboard.
+ */
+test("every annotation stays readable when an inline highlight is ambiguous", async ({
+  page,
+  request,
+}) => {
+  const essay = WRITING_TASK1_REQUEST.essay;
+  const annotations = [
+    {
+      criterion: "lexical_resource",
+      issue: "unique_quote",
+      quote: essay.slice(0, 30),
+      explanation: "E2E_UNIQUE_EXPLANATION",
+    },
+    {
+      criterion: "lexical_resource",
+      issue: "repeated_quote",
+      quote: "billion minutes",
+      explanation: "E2E_REPEATED_EXPLANATION",
+    },
+    {
+      criterion: "coherence_cohesion",
+      issue: "overlap_first",
+      quote: essay.slice(120, 190),
+      explanation: "E2E_OVERLAP_FIRST_EXPLANATION",
+    },
+    {
+      criterion: "grammatical_range_accuracy",
+      issue: "overlap_second",
+      quote: essay.slice(140, 210),
+      explanation: "E2E_OVERLAP_SECOND_EXPLANATION",
+    },
+    {
+      criterion: "task_achievement",
+      issue: "unmatched_quote",
+      quote: "This sentence does not appear in the essay.",
+      explanation: "E2E_UNMATCHED_EXPLANATION",
+    },
+  ];
+  await setScoringConfig(request, { annotations });
+  try {
+    await keepBrowserTrafficLocal(page);
+    await page.goto("/app/demo/scoring");
+    await gradeWriting(page, { mode: "live" });
+    const report = page.getByTestId("scoring-report");
+
+    // The essay is still the submitted text. The unique quote and the first
+    // span of the overlap anchor; the second overlapping span cannot be drawn
+    // without nesting, so it stays in the list below instead.
+    expect(await page.getByTestId("scoring-essay").textContent()).toBe(essay);
+    await expect(report.locator(".word-chip")).toHaveCount(2);
+    await expect(page.getByTestId("annotation-chip-0")).toHaveText(
+      annotations[0].quote
+    );
+    await expect(page.getByTestId("annotation-chip-2")).toHaveText(
+      annotations[2].quote
+    );
+    await expect(page.getByTestId("annotation-chip-3")).toHaveCount(0);
+
+    // The count separates all annotations from the ones marked inline.
+    await expect(report.locator(".section-kicker").first()).toContainText(
+      "5 nhận xét · 2 chỗ đánh dấu trong bài"
+    );
+
+    // Every explanation is in the list, including the ones with no chip.
+    const items = report.locator(".scoring-annotation-list > li");
+    await expect(items).toHaveCount(annotations.length);
+    for (const [order, annotation] of annotations.entries()) {
+      const item = page.getByTestId(`annotation-item-${order}`);
+      await expect(item).toContainText(annotation.quote);
+      await expect(item).not.toHaveAttribute("open", "");
+      await item.locator("summary").focus();
+      await page.keyboard.press("Enter");
+      await expect(item).toHaveAttribute("open", "");
+      await expect(item).toContainText(annotation.explanation);
+    }
+  } finally {
+    await setScoringConfig(request, { annotations: null });
+  }
 });
 
 test("the same colour ties a criterion's card, badge and annotation together", async ({

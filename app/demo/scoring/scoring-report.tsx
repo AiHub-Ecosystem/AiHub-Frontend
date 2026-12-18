@@ -17,6 +17,23 @@ export function criterionLabel(criterionId: string, fallback: string) {
   return CRITERION_LABELS[criterionId] ?? fallback;
 }
 
+/**
+ * How many places `text` could match `quote`. Overlapping matches count: "aa"
+ * occurs twice in "aaa", so neither occurrence is certain.
+ */
+function occurrences(text: string, quote: string) {
+  if (!quote) return 0;
+  let count = 0;
+  for (
+    let at = text.indexOf(quote);
+    at !== -1;
+    at = text.indexOf(quote, at + 1)
+  ) {
+    count++;
+  }
+  return count;
+}
+
 export function GradeReport({
   result,
   essay,
@@ -32,9 +49,9 @@ export function GradeReport({
   const [selected, setSelected] = useState<number | null>(null);
 
   /**
-   * Each annotation's quote becomes a chip in the essay. Quotes are located by
-   * their index in the submitted text; a quote the essay does not contain is
-   * still listed, it just has no inline anchor.
+   * Each annotation's quote becomes a chip in the essay only where the text
+   * supports one location. A quote that repeats has no certain occurrence, and
+   * one the essay does not contain has none at all; both stay in the list.
    */
   const anchored = useMemo(
     () =>
@@ -42,7 +59,10 @@ export function GradeReport({
         .map((annotation, order) => ({
           annotation,
           order,
-          index: essay.indexOf(annotation.quote),
+          index:
+            occurrences(essay, annotation.quote) === 1
+              ? essay.indexOf(annotation.quote)
+              : -1,
         }))
         .filter((item) => item.index >= 0)
         .sort((a, b) => a.index - b.index),
@@ -72,6 +92,10 @@ export function GradeReport({
     }
     return parts;
   }, [anchored, essay]);
+
+  const inlineCount = segments.filter(
+    (segment) => segment.kind === "quote"
+  ).length;
 
   return (
     <div className="feedback-dashboard" data-testid="scoring-report">
@@ -111,7 +135,7 @@ export function GradeReport({
           <span>
             {data.annotations.length === 0
               ? "Không có chỗ nào bị trích ra"
-              : `${data.annotations.length} chỗ được trích`}
+              : `${data.annotations.length} nhận xét · ${inlineCount} chỗ đánh dấu trong bài`}
           </span>
         </div>
         <div className="scoring-essay" data-testid="scoring-essay">
@@ -120,6 +144,11 @@ export function GradeReport({
               <span key={"t" + index}>{segment.value}</span>
             ) : (
               <button
+                aria-controls={
+                  selected === segment.order
+                    ? "scoring-annotation-detail"
+                    : undefined
+                }
                 aria-pressed={selected === segment.order}
                 className={`word-chip criterion-chip tone-${toneFor(
                   data.annotations[segment.order].criterion
@@ -143,6 +172,7 @@ export function GradeReport({
               data.annotations[selected].criterion
             )}`}
             data-testid="scoring-annotation-detail"
+            id="scoring-annotation-detail"
           >
             <div className="scoring-annotation-head">
               <strong>
@@ -155,6 +185,32 @@ export function GradeReport({
             <blockquote>{data.annotations[selected].quote}</blockquote>
             <p>{data.annotations[selected].explanation}</p>
           </div>
+        )}
+
+        {data.annotations.length > 0 && (
+          <ul
+            aria-label="Tất cả nhận xét trong bài"
+            className="scoring-annotation-list"
+          >
+            {data.annotations.map((annotation, order) => (
+              <li key={order}>
+                <details
+                  className={`scoring-annotation tone-${toneFor(annotation.criterion)}`}
+                  data-testid={`annotation-item-${order}`}
+                >
+                  <summary>
+                    <strong>
+                      {criterionLabel(annotation.criterion, "Nhận xét")}
+                    </strong>{" "}
+                    <span className="scoring-annotation-quote">
+                      {annotation.quote}
+                    </span>
+                  </summary>
+                  <p>{annotation.explanation}</p>
+                </details>
+              </li>
+            ))}
+          </ul>
         )}
       </div>
 

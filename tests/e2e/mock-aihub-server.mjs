@@ -87,7 +87,9 @@ const DEMO_KEYS = {
 };
 // `noAnnotations` reproduces a grade whose essay carries nothing worth
 // quoting, which is the state the empty-state wording exists for.
-let scoringConfig = { noAnnotations: false };
+// `annotations` replaces the default list with a caller-chosen one, so a test
+// can hand back repeated, overlapping and unmatched quotes.
+let scoringConfig = { noAnnotations: false, annotations: null };
 let assertionSequence = 0;
 const webSessions = new Set();
 let webSessionSequence = 0;
@@ -1723,7 +1725,7 @@ const server = createServer(async (request, response) => {
         next_steps: ["E2E_ONLY_NEXT_STEP"],
         annotations: scoringConfig.noAnnotations
           ? []
-          : [
+          : (scoringConfig.annotations ?? [
               {
                 criterion: "lexical_resource",
                 issue: "imprecise_word_choice",
@@ -1743,7 +1745,7 @@ const server = createServer(async (request, response) => {
                     },
                   ]
                 : []),
-            ],
+            ]),
       },
       meta: {
         request_id: "req_01M3B7FRTFBA7ZEN6YJP8KCBEY",
