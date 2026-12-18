@@ -821,6 +821,38 @@
   font-size: 13px;
 }
 
+.aihub-demo-flow .scoring-annotation-list {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.aihub-demo-flow .scoring-annotation summary {
+  cursor: pointer;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.aihub-demo-flow .scoring-annotation-list .scoring-annotation {
+  margin-top: 0;
+}
+
+.aihub-demo-flow .scoring-annotation summary:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 1px;
+}
+
+.aihub-demo-flow .scoring-annotation-quote {
+  font-style: italic;
+  overflow-wrap: anywhere;
+}
+
+.aihub-demo-flow .scoring-annotation[open] summary {
+  margin-bottom: 6px;
+}
+
 .aihub-demo-flow .rubric-card p {
   margin: 0;
 }
