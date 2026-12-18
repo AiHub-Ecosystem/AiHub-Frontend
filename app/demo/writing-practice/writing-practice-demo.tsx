@@ -2,13 +2,15 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import {
-  createMessageId,
-  parseEnvelope,
-  PROTOCOL,
-  PROTOCOL_VERSION,
-} from "@/embed/writing-micro/src/protocol";
 import { demoEnvironmentHost } from "@/lib/demo-environments";
+import {
+  canRetryAutomatically,
+  errorPayload,
+  frameForEvent,
+  parseFrameMessage,
+  reply,
+  type FrameSource,
+} from "@/lib/writing-practice-relay";
 
 import { useDemoSession } from "../demo-session";
 
@@ -26,43 +28,91 @@ interface StrippedExercise {
   readonly planned_types: readonly string[];
 }
 
+interface BffError {
+  readonly code: string;
+  readonly message?: string;
+  readonly retryable?: boolean;
+  readonly retry_after_ms?: number;
+}
+
 const EMBED_ID = process.env.NEXT_PUBLIC_AIHUB_WRITING_EMBED_ID ?? "";
 
-function pendingStorageKey(instanceId: number): string {
-  return `writing-practice-pending:${instanceId}`;
+interface DemoCredentials {
+  readonly apiKey: string;
+  readonly environment: string;
+  readonly userIdentity: string;
+}
+
+async function callPractice(
+  credentials: DemoCredentials,
+  path: string,
+  body?: unknown
+) {
+  const response = await fetch(`/app/api/demo/writing-practice/${path}`, {
+    method: body === undefined ? "GET" : "POST",
+    headers: {
+      "X-Demo-API-Key": credentials.apiKey,
+      "X-Demo-Environment": credentials.environment,
+      "X-Demo-User-Identity": credentials.userIdentity,
+      ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+    },
+    ...(body === undefined
+      ? {}
+      : {
+          body: JSON.stringify(body),
+        }),
+    cache: "no-store",
+  });
+  const payload: unknown = await response.json().catch(() => null);
+  const record =
+    typeof payload === "object" && payload !== null
+      ? (payload as Record<string, unknown>)
+      : {};
+  if (!response.ok) {
+    const error = record["error"];
+    const failure: BffError =
+      typeof error === "object" && error !== null && "code" in error
+        ? (error as BffError)
+        : { code: `HTTP_${response.status}`, retryable: false };
+    throw failure;
+  }
+  return record["data"] as Record<string, unknown>;
 }
 
 export function WritingPracticeDemo() {
-  const { state, userIdentity } = useDemoSession();
+  const { state, setApiKey } = useDemoSession();
   const apiKey = state.apiKey;
   const environment = state.environment;
-  const [sessionId, setSessionId] = useState(() =>
+  // The Declared User ID is not a credential: it survives a reload in this
+  // tab so the reopened exercise is the same learner's, and a new tab gets a
+  // new one. The API key stays memory-only (ADR-0018).
+  const [userIdentity, setUserIdentity] = useState(() =>
     typeof window === "undefined"
       ? ""
-      : (window.localStorage.getItem("writing-practice-session") ??
+      : (window.sessionStorage.getItem("writing-practice-identity") ??
         window.crypto.randomUUID())
   );
   const [exerciseIndex, setExerciseIndex] = useState(1);
   const [exercise, setExercise] = useState<StrippedExercise | undefined>();
-  const [instances, setInstances] = useState<readonly number[]>([1]);
   const [status, setStatus] = useState("");
-  const frames = useRef(new Map<number, HTMLIFrameElement | null>());
-  const revisions = useRef(new Map<number, number>());
+  const frame = useRef<HTMLIFrameElement | null>(null);
+  const revision = useRef(0);
   const exerciseRef = useRef<StrippedExercise | undefined>(undefined);
   const credentials = useRef({ apiKey, environment, userIdentity });
-  useEffect(() => {
-    credentials.current = { apiKey, environment, userIdentity };
-  }, [apiKey, environment, userIdentity]);
 
   useEffect(() => {
-    if (sessionId) {
-      window.localStorage.setItem("writing-practice-session", sessionId);
+    if (userIdentity) {
+      window.sessionStorage.setItem("writing-practice-identity", userIdentity);
     }
-  }, [sessionId]);
+  }, [userIdentity]);
 
   useEffect(() => {
     exerciseRef.current = exercise;
   }, [exercise]);
+
+  useEffect(() => {
+    credentials.current = { apiKey, environment, userIdentity };
+  }, [apiKey, environment, userIdentity]);
 
   const embedBase =
     process.env.NEXT_PUBLIC_AIHUB_EMBED_BASE_URL ??
@@ -71,59 +121,65 @@ export function WritingPracticeDemo() {
   const parentOrigin =
     typeof window === "undefined" ? "" : window.location.origin;
 
-  const postToFrame = useCallback(
+  const post = useCallback(
     (
-      instanceId: number,
       type: string,
       payload: Record<string, unknown>,
       correlationId?: string
     ) => {
-      const frame = frames.current.get(instanceId);
-      if (!frame?.contentWindow) return;
-      frame.contentWindow.postMessage(
-        {
-          protocol: PROTOCOL,
-          version: PROTOCOL_VERSION,
-          type,
-          message_id: createMessageId(),
-          ...(correlationId === undefined
-            ? {}
-            : { correlation_id: correlationId }),
-          revision: revisions.current.get(instanceId) ?? 0,
-          payload,
-        },
-        embedOrigin
-      );
+      const source: FrameSource = {
+        origin: embedOrigin,
+        contentWindow: frame.current?.contentWindow ?? null,
+      };
+      reply(source, type, payload, revision.current, correlationId);
     },
     [embedOrigin]
   );
 
   const sendInit = useCallback(
-    (instanceId: number, current: StrippedExercise) => {
-      const revision = (revisions.current.get(instanceId) ?? 0) + 1;
-      revisions.current.set(instanceId, revision);
-      postToFrame(instanceId, "init", {
+    (current: StrippedExercise) => {
+      revision.current += 1;
+      post("init", {
         meta: current.meta,
         exercise: current.exercise,
         planned_types: current.planned_types,
       });
     },
-    [postToFrame]
+    [post]
+  );
+
+  const reopen = useCallback(
+    async (exerciseId: string) => {
+      const data = await callPractice(
+        credentials.current,
+        `exercises/${exerciseId}`
+      );
+      const reopened = data["exercise"] as StrippedExercise;
+      setExercise(reopened);
+      exerciseRef.current = reopened;
+      sendInit(reopened);
+      const attempts = Array.isArray(data["attempts"])
+        ? data["attempts"].length
+        : 0;
+      setStatus(`Reopened ${exerciseId} (${attempts} attempts).`);
+    },
+    [sendInit]
   );
 
   useEffect(() => {
     async function onMessage(event: MessageEvent) {
-      if (event.origin !== embedOrigin) return;
-      const instanceId = [...frames.current.entries()].find(
-        ([, frame]) => frame?.contentWindow === event.source
-      )?.[0];
-      if (instanceId === undefined) return;
-      const parsed = parseEnvelope(event.data);
+      const source = frameForEvent(event, [
+        {
+          origin: embedOrigin,
+          contentWindow: frame.current?.contentWindow ?? null,
+        },
+      ]);
+      if (!source) return;
+      const parsed = parseFrameMessage(event.data);
       if (parsed.kind === "drop") return;
       if (parsed.kind === "unsupported_version") {
-        revisions.current.set(instanceId, parsed.revision);
-        postToFrame(
-          instanceId,
+        revision.current = parsed.revision;
+        post(
           "error",
           {
             code: "UNSUPPORTED_VERSION",
@@ -136,181 +192,148 @@ export function WritingPracticeDemo() {
         return;
       }
       const envelope = parsed.message;
-
-      if (envelope.type === "ready") {
-        const current = exerciseRef.current;
-        if (current === undefined) return;
-        sendInit(instanceId, current);
-        return;
-      }
-
-      if (envelope.type === "resize") {
-        const height = envelope.payload["height"];
-        const frame = frames.current.get(instanceId);
-        if (typeof height === "number" && frame) {
-          frame.style.height = `${Math.ceil(height)}px`;
-        }
-        return;
-      }
-
-      if (envelope.type === "grade.request") {
-        postToFrame(
-          instanceId,
-          "error",
-          {
-            code: "UNSUPPORTED_OPERATION",
-            message: "Stored-exercise grading is not wired in this demo yet.",
-            retryable: false,
-          },
-          envelope.message_id
-        );
-        return;
-      }
-
-      if (envelope.type !== "attempt.submit.request") return;
       const payload = envelope.payload;
       const exerciseId =
         typeof payload["exercise_id"] === "string"
           ? payload["exercise_id"]
           : exerciseRef.current?.meta.exercise_id;
-      const requestedKey = payload["idempotency_key"];
-      if (exerciseId === undefined || typeof requestedKey !== "string") {
-        postToFrame(
-          instanceId,
+
+      if (envelope.type === "ready") {
+        if (exerciseRef.current) sendInit(exerciseRef.current);
+        return;
+      }
+
+      if (envelope.type === "resize") {
+        const height = payload["height"];
+        if (typeof height === "number" && frame.current) {
+          frame.current.style.height = `${Math.ceil(height)}px`;
+        }
+        return;
+      }
+
+      if (
+        envelope.type !== "grade.request" &&
+        envelope.type !== "attempt.submit.request"
+      ) {
+        return;
+      }
+      const idempotencyKey = payload["idempotency_key"];
+      if (exerciseId === undefined || typeof idempotencyKey !== "string") {
+        post(
           "error",
-          {
+          errorPayload({
             code: "INVALID_REQUEST",
-            message: "Malformed attempt request.",
+            message: "Malformed practice request.",
             retryable: false,
-          },
+          }),
           envelope.message_id
         );
         return;
       }
-      const storageKey = pendingStorageKey(instanceId);
-      const stored = window.localStorage.getItem(storageKey);
-      const attemptKey =
-        stored !== null && stored.length > 0 ? stored : requestedKey;
-      window.localStorage.setItem(storageKey, attemptKey);
-      const fail = (code: string, retryable: boolean) => {
-        postToFrame(
-          instanceId,
-          "error",
-          {
-            code,
-            message: "The attempt could not be stored.",
-            retryable,
-          },
-          envelope.message_id
-        );
-        setStatus("Attempt submission failed; retrying reuses the same key.");
-      };
+      const isGrade = envelope.type === "grade.request";
       try {
-        const response = await fetch(
-          "/app/api/demo/writing-practice/attempts",
-          {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              "X-Demo-API-Key": credentials.current.apiKey,
-              "X-Demo-Environment": credentials.current.environment,
-              "X-Demo-User-Identity": credentials.current.userIdentity,
-            },
-            body: JSON.stringify({
-              exerciseId,
-              attemptKey,
-              answers: payload["answers"],
-              ...(typeof payload["duration_ms"] === "number"
-                ? { durationMs: payload["duration_ms"] }
-                : {}),
-            }),
-            cache: "no-store",
-          }
+        const data = await callPractice(
+          credentials.current,
+          isGrade ? "grades" : "attempts",
+          isGrade
+            ? {
+                exerciseId,
+                questionNo: payload["question_no"],
+                userAnswer: payload["user_answer"],
+                idempotencyKey,
+              }
+            : {
+                exerciseId,
+                attemptKey: idempotencyKey,
+                answers: payload["answers"],
+                ...(typeof payload["duration_ms"] === "number"
+                  ? { durationMs: payload["duration_ms"] }
+                  : {}),
+              }
         );
-        const body: unknown = await response.json().catch(() => null);
-        if (!response.ok) {
-          const error =
-            typeof body === "object" && body !== null && "error" in body
-              ? (body as { error: Record<string, unknown> }).error
-              : {};
-          fail(
-            typeof error["code"] === "string"
-              ? error["code"]
-              : "AI_SERVICE_ERROR",
-            error["retryable"] === true
-          );
-          return;
-        }
-        window.localStorage.removeItem(storageKey);
-        const data =
-          typeof body === "object" && body !== null && "data" in body
-            ? (body as { data: Record<string, unknown> }).data
-            : {};
         const verified =
           typeof data["verified_score"] === "object" &&
           data["verified_score"] !== null
             ? (data["verified_score"] as Record<string, unknown>)
             : {};
-        postToFrame(
-          instanceId,
-          "attempt.submit.result",
-          {
-            attempt_id: data["attempt_id"],
-            correct_count: verified["correct_count"],
-            total: verified["total"],
-            status: data["status"],
-          },
+        post(
+          isGrade ? "grade.result" : "attempt.submit.result",
+          isGrade
+            ? {
+                grade_id: data["grade_id"],
+                score: data["score"],
+                comment: data["feedback"],
+              }
+            : {
+                attempt_id: data["attempt_id"],
+                correct_count: verified["correct_count"],
+                total: verified["total"],
+                aggregate: verified["aggregate"],
+                status: data["status"],
+              },
           envelope.message_id
         );
-        setStatus("Attempt stored.");
-      } catch {
-        fail("AI_SERVICE_UNAVAILABLE", true);
+        setStatus(isGrade ? "Graded." : "Attempt stored.");
+      } catch (error) {
+        const failure = error as BffError;
+        post("error", errorPayload(failure), envelope.message_id);
+        const code: string = failure.code;
+        setStatus(
+          canRetryAutomatically(failure)
+            ? `Failed: ${code}; you can try again.`
+            : `${code}: retrying will not help; change the answer or session.`
+        );
       }
     }
 
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, [embedOrigin, postToFrame, sendInit]);
+  }, [embedOrigin, post, sendInit]);
+
+  // Reload recovery: replay pending operations, then reopen the stored
+  // exercise; the session UUID and keys live on the BFF, not here.
+  useEffect(() => {
+    if (!apiKey || !userIdentity) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const recovered = await callPractice(
+          credentials.current,
+          "session",
+          {}
+        );
+        const exerciseId = recovered["exercise_id"];
+        if (!cancelled && typeof exerciseId === "string") {
+          await reopen(exerciseId);
+        }
+      } catch {
+        // No session yet is the normal first visit.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [apiKey, userIdentity, reopen]);
 
   async function createOrReopen() {
     setStatus("Creating…");
     try {
-      const response = await fetch("/app/api/demo/writing-practice/exercises", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "X-Demo-API-Key": apiKey,
-          "X-Demo-Environment": environment,
-          "X-Demo-User-Identity": userIdentity,
-        },
-        body: JSON.stringify({
-          sessionId,
-          exerciseIndex,
-          topic: "Environment",
-          writingTask: 2,
-          criterion: "coherence_cohesion",
-          errorCode: "CC03",
-          idempotencyKey: window.crypto.randomUUID(),
-        }),
-        cache: "no-store",
+      const data = await callPractice(credentials.current, "exercises", {
+        exerciseIndex,
+        topic: "Environment",
+        writingTask: 2,
+        criterion: "coherence_cohesion",
+        errorCode: "CC03",
       });
-      const body: unknown = await response.json().catch(() => null);
-      if (!response.ok) {
-        setStatus("Exercise creation failed.");
-        return;
-      }
-      const data = (body as { data: StrippedExercise }).data;
-      setExercise(data);
-      exerciseRef.current = data;
-      setStatus(
-        `Exercise ready: ${data.meta.exercise_id ?? "(no exercise_id)"}`
-      );
-      // Already-loaded frames get the new exercise at the next revision.
-      for (const instanceId of instances) {
-        sendInit(instanceId, data);
-      }
-    } catch {
-      setStatus("Exercise creation failed.");
+      const created = data as unknown as StrippedExercise;
+      setExercise(created);
+      exerciseRef.current = created;
+      setStatus(`Exercise ready: ${created.meta.exercise_id ?? "(none)"}`);
+      // A fresh frame starts at revision 0; an already-loaded one gets the
+      // new exercise at the next revision.
+      sendInit(created);
+    } catch (error) {
+      setStatus(`Exercise creation failed: ${(error as BffError).code}`);
     }
   }
 
@@ -318,15 +341,24 @@ export function WritingPracticeDemo() {
     <main>
       <h1>Writing practice (iframe demo)</h1>
       <p>
-        The exercise is created by the BFF with the demo key held server-side
-        per request; the iframe never receives answer keys.
+        The BFF creates the session UUID and the idempotency keys, keeps them
+        server-side, and relays to AIHUB; the iframe never receives answer keys
+        or the API key.
       </p>
       <label>
-        Session ID{" "}
+        API key{" "}
         <input
-          value={sessionId}
-          onChange={(event) => setSessionId(event.target.value)}
-          size={38}
+          type="password"
+          autoComplete="off"
+          value={apiKey}
+          onChange={(event) => setApiKey(event.target.value)}
+        />
+      </label>{" "}
+      <label>
+        Declared User ID{" "}
+        <input
+          value={userIdentity}
+          onChange={(event) => setUserIdentity(event.target.value)}
         />
       </label>{" "}
       <label>
@@ -340,14 +372,6 @@ export function WritingPracticeDemo() {
       </label>{" "}
       <button type="button" onClick={createOrReopen}>
         Create or reopen
-      </button>{" "}
-      <button
-        type="button"
-        onClick={() =>
-          setInstances((current) => [...current, current.length + 1])
-        }
-      >
-        Add iframe instance
       </button>
       <p role="status">{status}</p>
       {EMBED_ID.length === 0 ? (
@@ -356,18 +380,22 @@ export function WritingPracticeDemo() {
           issued by the operator to load the iframe.
         </p>
       ) : (
-        instances.map((instanceId) => (
+        // The parent origin exists only in the browser; a server-rendered
+        // URL would carry an empty `parent` and the bundle refuses to load.
+        parentOrigin && (
           <iframe
-            key={instanceId}
-            title={`Writing practice exercise ${instanceId}`}
-            ref={(frame) => {
-              frames.current.set(instanceId, frame);
+            ref={(element) => {
+              frame.current = element;
             }}
+            title="Writing practice exercise"
             src={`${embedBase}/embed/writing-micro/v1/?e=${EMBED_ID}&parent=${encodeURIComponent(parentOrigin)}`}
-            sandbox="allow-scripts"
+            // The bundle needs its own origin to keep it, so its
+            // event.origin is the embed origin the parent checks; it stays
+            // cross-origin and cannot reach the parent's DOM.
+            sandbox="allow-scripts allow-same-origin"
             style={{ width: "100%", height: 480, border: "1px solid #ccc" }}
           />
-        ))
+        )
       )}
     </main>
   );

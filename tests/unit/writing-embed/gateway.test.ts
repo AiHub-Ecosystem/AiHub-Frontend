@@ -8,7 +8,7 @@ import {
 } from "@/lib/writing-practice-gateway";
 
 describe("stripExerciseData", () => {
-  it("keeps only number, text, and image per row", () => {
+  it("keeps only what the iframe renders, never keys or explanations", () => {
     const stripped = stripExerciseData({
       meta: { id: "provider-1", type: "gap_filling", exercise_id: "ex-1" },
       exercise: [
@@ -16,16 +16,23 @@ describe("stripExerciseData", () => {
           questions_no: 1,
           question_text: "It is ____.",
           question_image: null,
+          options: { A: "one", B: "two" },
+          hint: ["verb agreement"],
           correct: ["increases"],
           explanation: "The answer is increases.",
-          hint: ["verb agreement"],
         },
       ],
       planned_types: ["gap_filling"],
     });
 
     expect(stripped.exercise).toEqual([
-      { questions_no: 1, question_text: "It is ____.", question_image: null },
+      {
+        questions_no: 1,
+        question_text: "It is ____.",
+        question_image: null,
+        options: { A: "one", B: "two" },
+        hint: ["verb agreement"],
+      },
     ]);
     const serialized = JSON.stringify(stripped);
     expect(serialized).not.toContain("increases");
@@ -42,13 +49,11 @@ describe("stripExerciseData", () => {
 
 describe("parseCreateExerciseBody", () => {
   const valid = {
-    sessionId: "11111111-1111-4111-8111-111111111111",
     exerciseIndex: 1,
     topic: "Environment",
     writingTask: 2,
     criterion: "coherence_cohesion",
     errorCode: "CC03",
-    idempotencyKey: "key-1",
   };
 
   it("accepts a valid body", () => {
@@ -56,10 +61,10 @@ describe("parseCreateExerciseBody", () => {
   });
 
   it.each([
-    ["bad session id", { ...valid, sessionId: "not-a-uuid" }],
     ["zero index", { ...valid, exerciseIndex: 0 }],
     ["bad task", { ...valid, writingTask: 3 }],
-    ["missing key", { ...valid, idempotencyKey: "" }],
+    ["missing criterion", { ...valid, criterion: "" }],
+    ["missing error code", { ...valid, errorCode: "" }],
   ])("rejects %s", (_label, body) => {
     expect(() => parseCreateExerciseBody(body)).toThrow(PracticeBoundaryError);
   });
@@ -75,6 +80,15 @@ describe("parseSubmitAttemptBody", () => {
         durationMs: 1000,
       })
     ).toMatchObject({ attemptKey: "attempt-key-1" });
+  });
+
+  it("takes the exercise id from the session when the iframe omits it", () => {
+    expect(
+      parseSubmitAttemptBody(
+        { attemptKey: "attempt-key-1", answers: {} },
+        "123e4567-e89b-52d3-a456-426614174000"
+      )
+    ).toMatchObject({ exerciseId: "123e4567-e89b-52d3-a456-426614174000" });
   });
 
   it.each([
