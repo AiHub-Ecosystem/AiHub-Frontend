@@ -3,6 +3,7 @@ import { defineConfig } from "@playwright/test";
 const appUrl = "http://127.0.0.1:3100";
 const secondAppUrl = "http://127.0.0.1:3105";
 const mockUrl = "http://127.0.0.1:3101";
+const embedUrl = "http://127.0.0.1:3102";
 const speakingEnv = {
   AIHUB_SANDBOX_BASE_URL: mockUrl,
   AIHUB_SANDBOX_E2E_MOCK_BASE_URL: mockUrl,
@@ -31,6 +32,14 @@ export default defineConfig({
   expect: { timeout: 15_000 },
   webServer: [
     {
+      name: "Writing embed bundle",
+      // The built bundle the demo page embeds; build it first.
+      command: "node tests/e2e/embed-server.mjs",
+      url: `${embedUrl}/embed/writing-micro/v1/?parent=${encodeURIComponent(appUrl)}`,
+      reuseExistingServer: false,
+      timeout: 15_000,
+    },
+    {
       name: "AIHUB mock",
       command: "node tests/e2e/mock-aihub-server.mjs",
       url: `${mockUrl}/health`,
@@ -50,6 +59,8 @@ export default defineConfig({
         AIHUB_WEB_SESSION_CLIENT_SECRET: "e2e-web-session-secret",
         E2E_TESTING: "1",
         NEXT_TELEMETRY_DISABLED: "1",
+        NEXT_PUBLIC_AIHUB_WRITING_EMBED_ID: "embed-e2e",
+        NEXT_PUBLIC_AIHUB_EMBED_BASE_URL: embedUrl,
         ...speakingEnv,
       },
       reuseExistingServer: false,
@@ -66,6 +77,8 @@ export default defineConfig({
         AIHUB_WEB_SESSION_CLIENT_SECRET: "e2e-web-session-secret",
         NEXT_DIST_DIR: ".next-e2e-secondary",
         NEXT_TELEMETRY_DISABLED: "1",
+        NEXT_PUBLIC_AIHUB_WRITING_EMBED_ID: "embed-e2e",
+        NEXT_PUBLIC_AIHUB_EMBED_BASE_URL: embedUrl,
         ...speakingEnv,
       },
       reuseExistingServer: false,

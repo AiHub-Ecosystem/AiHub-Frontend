@@ -58,6 +58,7 @@ const organizationRequests = [];
 const speakingRequests = [];
 const speakingAssertions = [];
 const scoringRequests = [];
+const practiceRequests = [];
 /**
  * The demo keys the E2E run holds. Authorization reads `environments`, not the
  * raw key's prefix, exactly as aihub-be does.
@@ -227,6 +228,20 @@ function sendJson(response, status, body, headers = {}) {
   });
   response.end(JSON.stringify(body));
 }
+
+const PRACTICE_EXERCISE_ID = "123e4567-e89b-42d3-a456-426614174000";
+const PRACTICE_SNAPSHOT = {
+  meta: {
+    id: "provider-1",
+    // short_writing renders the Grade button beside the answer area, so the
+    // browser test can drive both the grade and the submit relay.
+    type: "short_writing",
+    instruction: "Write a short answer.",
+    exercise_id: PRACTICE_EXERCISE_ID,
+  },
+  exercise: [{ questions_no: 1, question_text: "Summarise the paragraph." }],
+  planned_types: ["short_writing", "reorder", "gap_filling"],
+};
 
 function hasTrustedDemoBffHeaders(request) {
   return (
@@ -516,6 +531,11 @@ const server = createServer(async (request, response) => {
 
   if (request.method === "GET" && pathname === "/__test__/scoring/requests") {
     sendJson(response, 200, { requests: scoringRequests });
+    return;
+  }
+
+  if (request.method === "GET" && pathname === "/__test__/practice/requests") {
+    sendJson(response, 200, { requests: practiceRequests });
     return;
   }
 
@@ -1618,6 +1638,95 @@ const server = createServer(async (request, response) => {
   const scoringGradingMatch = pathname.match(
     /^\/v1\/ielts\/writing\/task(\d)\/grade$/
   );
+
+  const practiceMatch = pathname.match(
+    /^\/v2\/ielts\/writing\/(practice-sessions\/([^/]+)\/micro-exercises|practice-exercises\/([^/]+)(?:\/(attempts|grades))?)$/
+  );
+  if (practiceMatch) {
+    if (!hasTrustedDemoBffHeaders(request)) {
+      sendJson(response, 401, { error: { code: "UNAUTHORIZED" } });
+      return;
+    }
+    if (!DEMO_KEYS[request.headers["x-api-key"]]) {
+      sendJson(response, 401, { error: { code: "UNAUTHORIZED" } });
+      return;
+    }
+    const idempotencyKey = request.headers["idempotency-key"];
+    const body =
+      request.method === "POST" ? await readJson(request) : undefined;
+    practiceRequests.push({
+      method: request.method,
+      path: pathname,
+      sessionId: practiceMatch[2] ?? null,
+      exerciseId: practiceMatch[3] ?? null,
+      idempotencyKey:
+        typeof idempotencyKey === "string" ? idempotencyKey : null,
+      body: body ?? null,
+    });
+    if (practiceMatch[2] !== undefined) {
+      if (!idempotencyKey) {
+        sendJson(response, 400, {
+          error: {
+            code: "INVALID_REQUEST",
+            message: "Idempotency-Key required",
+          },
+        });
+        return;
+      }
+      sendJson(response, 200, {
+        data: PRACTICE_SNAPSHOT,
+        meta: { request_id: "req_practice_create" },
+      });
+      return;
+    }
+    if (request.method === "GET" && practiceMatch[4] === undefined) {
+      sendJson(response, 200, {
+        data: PRACTICE_SNAPSHOT,
+        meta: { request_id: "req_practice_get" },
+      });
+      return;
+    }
+    if (request.method === "GET" && practiceMatch[4] === "attempts") {
+      sendJson(response, 200, {
+        data: { attempts: [], next_cursor: null },
+        meta: { request_id: "req_practice_history" },
+      });
+      return;
+    }
+    if (practiceMatch[4] === "grades") {
+      sendJson(response, 200, {
+        data: {
+          grade_id: "grade-1",
+          exercise_id: practiceMatch[3],
+          question_no: body.question_no,
+          score: 9,
+          feedback: "Clear and accurate.",
+          created_at: "2026-12-18T00:00:00Z",
+          answer_sha256: "a".repeat(64),
+          outcome: "succeeded",
+        },
+        meta: { request_id: "req_practice_grade" },
+      });
+      return;
+    }
+    if (practiceMatch[4] === "attempts") {
+      sendJson(response, 200, {
+        data: {
+          attempt_id: "attempt-1",
+          exercise_id: practiceMatch[3],
+          answers: body.answers,
+          reported_score: null,
+          verified_score: { correct_count: 2, total: 2 },
+          duration_ms: null,
+          completed_at: null,
+          server_receipt_time: "2026-12-18T00:00:00Z",
+          status: "verified",
+        },
+        meta: { request_id: "req_practice_attempt" },
+      });
+      return;
+    }
+  }
   if (request.method === "POST" && scoringGradingMatch) {
     const task = scoringGradingMatch[1];
     const body = await readJson(request);
