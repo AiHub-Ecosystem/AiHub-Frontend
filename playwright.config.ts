@@ -33,8 +33,9 @@ export default defineConfig({
   webServer: [
     {
       name: "Writing embed bundle",
-      // The built bundle the demo page embeds; build it first.
-      command: "node tests/e2e/embed-server.mjs",
+      // The built bundle the demo page embeds lives in a git-ignored
+      // directory, so a clean checkout must build it before serving it.
+      command: "npm run build:embed && node tests/e2e/embed-server.mjs",
       url: `${embedUrl}/embed/writing-micro/v1/?parent=${encodeURIComponent(appUrl)}`,
       reuseExistingServer: false,
       timeout: 15_000,
