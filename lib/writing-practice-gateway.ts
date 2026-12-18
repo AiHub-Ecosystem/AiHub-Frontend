@@ -427,14 +427,31 @@ export interface GradePracticeQuestionBody {
   readonly idempotencyKey: string;
 }
 
+/**
+ * The session's exercise is the only one it may act on. A supplied id that
+ * differs is a conflict, not something to silently replace: with two tabs on
+ * one cookie, the other tab's answers would be stored against this exercise.
+ */
+function exerciseIdForSession(
+  supplied: unknown,
+  sessionExerciseId: string | null
+) {
+  if (sessionExerciseId === null) return supplied;
+  if (supplied !== undefined && supplied !== sessionExerciseId) {
+    throw new PracticeBoundaryError("INVALID_REQUEST");
+  }
+  return sessionExerciseId;
+}
+
 export function parseGradeQuestionBody(
   input: unknown,
   sessionExerciseId: string | null
 ): GradePracticeQuestionBody {
   if (!isRecord(input)) throw new PracticeBoundaryError("INVALID_REQUEST");
-  // The session's exercise wins; the iframe's value is only a fallback for a
-  // session that has not stored one yet.
-  const exerciseId = sessionExerciseId ?? input["exerciseId"];
+  const exerciseId = exerciseIdForSession(
+    input["exerciseId"],
+    sessionExerciseId
+  );
   const questionNo = input["questionNo"];
   const userAnswer = input["userAnswer"];
   const idempotencyKey = input["idempotencyKey"];
@@ -495,7 +512,10 @@ export function parseSubmitAttemptBody(
   sessionExerciseId: string | null = null
 ): SubmitPracticeAttemptBody {
   if (!isRecord(input)) throw new PracticeBoundaryError("INVALID_REQUEST");
-  const exerciseId = sessionExerciseId ?? input["exerciseId"];
+  const exerciseId = exerciseIdForSession(
+    input["exerciseId"],
+    sessionExerciseId
+  );
   const attemptKey = input["attemptKey"];
   const answers = input["answers"];
   const durationMs = input["durationMs"];

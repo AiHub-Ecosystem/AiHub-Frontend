@@ -5,6 +5,7 @@ import {
   gradePracticeQuestion,
   parseGradeQuestionBody,
   parseSubmitAttemptBody,
+  PracticeBoundaryError,
   readPracticeAttemptHistory,
   replayPendingOperations,
   submitPracticeAttempt,
@@ -211,25 +212,40 @@ describe("create retry", () => {
 });
 
 describe("the session owns the exercise id", () => {
-  it("ignores an exercise id the iframe supplies when the session has one", () => {
-    const other = "223e4567-e89b-42d3-a456-426614174000";
-    expect(
-      parseGradeQuestionBody(
-        {
-          exerciseId: other,
-          questionNo: 1,
-          userAnswer: "a",
-          idempotencyKey: "k",
-        },
-        exerciseId
-      ).exerciseId
-    ).toBe(exerciseId);
-    expect(
-      parseSubmitAttemptBody(
-        { exerciseId: other, attemptKey: "k", answers: {} },
-        exerciseId
-      ).exerciseId
-    ).toBe(exerciseId);
+  const other = "223e4567-e89b-42d3-a456-426614174000";
+  const grade = (supplied: string | undefined) =>
+    parseGradeQuestionBody(
+      {
+        ...(supplied === undefined ? {} : { exerciseId: supplied }),
+        questionNo: 1,
+        userAnswer: "a",
+        idempotencyKey: "k",
+      },
+      exerciseId
+    );
+  const submit = (supplied: string | undefined) =>
+    parseSubmitAttemptBody(
+      {
+        ...(supplied === undefined ? {} : { exerciseId: supplied }),
+        attemptKey: "k",
+        answers: {},
+      },
+      exerciseId
+    );
+
+  it.each([
+    ["grade", grade],
+    ["submit", submit],
+  ])("%s accepts the matching id and one omitted", (_label, parse) => {
+    expect(parse(exerciseId).exerciseId).toBe(exerciseId);
+    expect(parse(undefined).exerciseId).toBe(exerciseId);
+  });
+
+  it.each([
+    ["grade", grade],
+    ["submit", submit],
+  ])("%s rejects a differing id", (_label, parse) => {
+    expect(() => parse(other)).toThrow(PracticeBoundaryError);
   });
 });
 

@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 
 /**
  * The BFF side of one Writing practice visit (ADR-0254 decision 32): the
@@ -32,6 +32,9 @@ export interface PracticeSession {
   readonly sessionId: string;
   /** The Declared User ID that created it; another identity never resumes it. */
   readonly identity: string;
+  /** The selected environment and a hash of the API key that created it. */
+  readonly environment: string;
+  readonly keyScope: string;
   exerciseId: string | null;
   readonly pending: Map<string, PendingOperation>;
   lastUsedAt: number;
@@ -69,18 +72,33 @@ export function practiceCookie(token: string) {
   return `${WRITING_PRACTICE_COOKIE}=${token}; Path=/app; HttpOnly; Secure; SameSite=Strict`;
 }
 
+/** The API key is hashed, never stored: a session is only ever bound to it. */
+function keyScope(request: Request) {
+  return createHash("sha256")
+    .update(request.headers.get("x-demo-api-key") ?? "")
+    .digest("hex");
+}
+
 /**
  * Resumes the browser's session only when the request carries the same
- * Declared User ID that created it; any other identity gets a fresh session,
- * so one cookie can never read another learner's stored results.
+ * Declared User ID, environment and API key that created it; anything else
+ * gets a fresh session, so one cookie can never read another learner's
+ * stored results or replay its operations under different credentials.
  */
 export function openPracticeSession(request: Request, identity: string) {
   const now = Date.now();
   prune(now);
+  const environment = request.headers.get("x-demo-environment")?.trim() ?? "";
+  const scope = keyScope(request);
   const existing = tokenFromRequest(request);
   if (existing !== null) {
     const session = sessions.get(existing);
-    if (session && session.identity === identity) {
+    if (
+      session &&
+      session.identity === identity &&
+      session.environment === environment &&
+      session.keyScope === scope
+    ) {
       session.lastUsedAt = now;
       return { token: existing, session, isNew: false };
     }
@@ -89,6 +107,8 @@ export function openPracticeSession(request: Request, identity: string) {
   const session: PracticeSession = {
     sessionId: randomUUID(),
     identity,
+    environment,
+    keyScope: scope,
     exerciseId: null,
     pending: new Map(),
     lastUsedAt: now,

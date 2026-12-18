@@ -21,6 +21,15 @@ function requestWithCookie(cookie?: string) {
   });
 }
 
+function requestWith(
+  cookie: string | undefined,
+  headers: Record<string, string>
+) {
+  return new Request("http://localhost/app/api/demo/writing-practice/session", {
+    headers: { ...(cookie === undefined ? {} : { cookie }), ...headers },
+  });
+}
+
 afterEach(() => resetPracticeSessions());
 
 describe("the practice session", () => {
@@ -63,6 +72,25 @@ describe("the practice session", () => {
     );
     expect(opened.isNew).toBe(true);
     expect(opened.session.sessionId).not.toBe(chosen);
+  });
+
+  it("resumes only for the same key and environment", () => {
+    const key = { "x-demo-api-key": "aihub_sandbox_key_1" };
+    const first = openPracticeSession(requestWith(undefined, key), identity);
+    const cookie = `${WRITING_PRACTICE_COOKIE}=${first.token}`;
+    const resume = (headers: Record<string, string>) =>
+      openPracticeSession(requestWith(cookie, headers), identity);
+
+    expect(resume(key).session.sessionId).toBe(first.session.sessionId);
+    expect(
+      resume({ "x-demo-api-key": "aihub_sandbox_key_2" }).session.sessionId
+    ).not.toBe(first.session.sessionId);
+    expect(
+      resume({
+        ...key,
+        "x-demo-environment": "production",
+      }).session.sessionId
+    ).not.toBe(first.session.sessionId);
   });
 });
 
