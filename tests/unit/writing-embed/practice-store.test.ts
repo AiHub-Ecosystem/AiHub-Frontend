@@ -4,6 +4,7 @@ import {
   listPending,
   openPracticeSession,
   practiceCookie,
+  prune,
   reservePending,
   resetPracticeSessions,
   settlePending,
@@ -62,6 +63,49 @@ describe("the practice session", () => {
     );
     expect(opened.isNew).toBe(true);
     expect(opened.session.sessionId).not.toBe(chosen);
+  });
+});
+
+describe("pruning sessions", () => {
+  const resume = (token: string) =>
+    openPracticeSession(
+      requestWithCookie(`${WRITING_PRACTICE_COOKIE}=${token}`),
+      identity
+    ).isNew;
+
+  it("drops an idle session after the TTL and keeps a recently used one", () => {
+    const idle = openPracticeSession(requestWithCookie(), identity);
+    const active = openPracticeSession(requestWithCookie(), identity);
+    idle.session.lastUsedAt = Date.now() - 31 * 60 * 1000;
+    prune(Date.now());
+    expect(resume(idle.token)).toBe(true);
+    expect(resume(active.token)).toBe(false);
+  });
+
+  it("keeps exactly the cap of sessions, evicting the least recently used", () => {
+    const opened = Array.from({ length: 1_001 }, () =>
+      openPracticeSession(requestWithCookie(), identity)
+    );
+    const now = Date.now();
+    opened.forEach((item, index) => {
+      item.session.lastUsedAt = now - (1_001 - index) * 1_000;
+    });
+    prune(now);
+    // Checked alive first: resuming an evicted token would create a new
+    // session and change the map for the assertions after it.
+    expect(resume(opened[1]!.token)).toBe(false);
+    expect(resume(opened[1_000]!.token)).toBe(false);
+    expect(resume(opened[0]!.token)).toBe(true);
+  });
+
+  it("evicts nothing at exactly the cap", () => {
+    const opened = Array.from({ length: 1_000 }, () =>
+      openPracticeSession(requestWithCookie(), identity)
+    );
+    const now = Date.now();
+    for (const item of opened) item.session.lastUsedAt = now - 60_000;
+    prune(now);
+    expect(resume(opened[0]!.token)).toBe(false);
   });
 });
 

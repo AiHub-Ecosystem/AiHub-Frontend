@@ -13,15 +13,6 @@ const DEMO_ENVIRONMENT_HOSTS: Record<DemoEnvironment, string> = {
   production: "https://api.aihubproduction.com",
 };
 
-/**
- * The Writing embed is served by the app tier, not the API host above:
- * `/embed/writing-micro/v1/` lives on the app origin.
- */
-const DEMO_APP_HOSTS: Record<DemoEnvironment, string> = {
-  sandbox: "https://sandbox.wispace.app",
-  production: "https://aihubproduction.com",
-};
-
 const DEMO_ENVIRONMENT_LABELS: Record<DemoEnvironment, string> = {
   sandbox: "Sandbox (miễn phí)",
   production: "Production (tính phí)",
@@ -40,10 +31,6 @@ const DEMO_ENVIRONMENT_NAMES: Record<DemoEnvironment, string> = {
 
 export function demoEnvironmentHost(environment: DemoEnvironment) {
   return DEMO_ENVIRONMENT_HOSTS[environment];
-}
-
-export function demoAppHost(environment: DemoEnvironment) {
-  return DEMO_APP_HOSTS[environment];
 }
 
 export function demoEnvironmentName(environment: DemoEnvironment) {

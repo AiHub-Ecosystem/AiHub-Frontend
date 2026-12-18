@@ -2,7 +2,11 @@ import { randomUUID } from "node:crypto";
 
 import { NextResponse } from "next/server";
 
-import { isSameOrigin } from "@/lib/demo-gateway";
+import {
+  DemoCredentialError,
+  isSameOrigin,
+  readDemoUserIdentity,
+} from "@/lib/demo-gateway";
 import {
   PracticeBoundaryError,
   PracticeUpstreamError,
@@ -52,10 +56,28 @@ export async function handlePracticeRequest(
     );
   }
 
-  const { token, session } = openPracticeSession(
-    request,
-    request.headers.get("x-demo-user-identity")?.trim() ?? ""
-  );
+  let identity: string;
+  try {
+    identity = readDemoUserIdentity(request);
+  } catch (error) {
+    const code =
+      error instanceof DemoCredentialError
+        ? error.code
+        : "INVALID_USER_IDENTITY";
+    return noStore(
+      {
+        error: {
+          code,
+          message: failureMessage,
+          retryable: false,
+        },
+        meta: { request_id: requestId },
+      },
+      STATUS_BY_CODE[code] ?? 400
+    );
+  }
+
+  const { token, session } = openPracticeSession(request, identity);
   const cookie = practiceCookie(token);
   try {
     const data = await handle(session);

@@ -42,14 +42,14 @@ const IDLE_TTL_MS = 30 * 60 * 1000;
 const MAX_SESSIONS = 1_000;
 
 /** Drops idle sessions and, past the cap, the least recently used ones. */
-function prune(now: number) {
+export function prune(now: number) {
   for (const [token, session] of sessions) {
     if (now - session.lastUsedAt > IDLE_TTL_MS) sessions.delete(token);
   }
-  if (sessions.size < MAX_SESSIONS) return;
+  if (sessions.size <= MAX_SESSIONS) return;
   const oldest = [...sessions.entries()]
     .sort(([, a], [, b]) => a.lastUsedAt - b.lastUsedAt)
-    .slice(0, sessions.size - MAX_SESSIONS + 1);
+    .slice(0, sessions.size - MAX_SESSIONS);
   for (const [token] of oldest) sessions.delete(token);
 }
 

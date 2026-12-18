@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { demoAppHost } from "@/lib/demo-environments";
+import { demoEnvironmentHost } from "@/lib/demo-environments";
 import {
   canRetryAutomatically,
   errorPayload,
@@ -115,7 +115,8 @@ export function WritingPracticeDemo() {
   }, [apiKey, environment, userIdentity]);
 
   const embedBase =
-    process.env.NEXT_PUBLIC_AIHUB_EMBED_BASE_URL ?? demoAppHost(environment);
+    process.env.NEXT_PUBLIC_AIHUB_EMBED_BASE_URL ??
+    demoEnvironmentHost(environment);
   const embedOrigin = new URL(embedBase).origin;
   const parentOrigin =
     typeof window === "undefined" ? "" : window.location.origin;

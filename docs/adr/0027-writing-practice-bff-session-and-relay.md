@@ -30,9 +30,13 @@ spends no extra quota. `WRITING_SESSION_CONFLICT` and `IDEMPOTENCY_CONFLICT`
 are never retried automatically, whatever their `retryable` flag says.
 
 The Declared User ID is not a credential, so it persists in
-`sessionStorage`: one learner per tab survives a reload, and a new tab gets a
-new ID. The API key stays memory-only per ADR-0018, so a visitor re-enters it
-after a reload before the recovery request can run.
+`sessionStorage` and survives a reload. The session cookie is per browser,
+not per tab, and a duplicated tab copies `sessionStorage`, so two tabs of one
+browser share one learner identity and one server session; that is accepted
+for the demo, since it is the same learner, and a separate browser or a
+cleared storage gets a new session. The API key stays memory-only per
+ADR-0018, so a visitor re-enters it after a reload before the recovery
+request can run.
 
 The iframe is sandboxed with `allow-scripts allow-same-origin`. Without the
 latter its origin is opaque, so its `event.origin` is `"null"` and the parent's
