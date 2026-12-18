@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 
 import { aihubFetch } from "@/lib/aihub-fetch";
 import {
@@ -11,6 +11,7 @@ import {
   readDemoUserIdentity,
   resolveDemoBaseUrl,
 } from "@/lib/demo-gateway";
+import { canRetryAutomatically } from "@/lib/writing-practice-relay";
 import {
   listPending,
   reservePending,
@@ -43,15 +44,6 @@ export class PracticeUpstreamError extends Error {
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-/**
- * ADR-0254: these conflicts are permanent until the caller changes
- * something, whatever `retryable` the upstream error claims.
- */
-const NEVER_RETRIED = new Set([
-  "WRITING_SESSION_CONFLICT",
-  "IDEMPOTENCY_CONFLICT",
-]);
 
 /** The create operation's own budget leaves time to relay its answer. */
 const CREATE_DEADLINE_MS = 45_000;
@@ -166,8 +158,7 @@ async function dispatchWithRetry(
     } catch (error) {
       if (
         !(error instanceof PracticeUpstreamError) ||
-        !error.retryable ||
-        NEVER_RETRIED.has(error.code)
+        !canRetryAutomatically(error)
       ) {
         throw error;
       }
@@ -265,18 +256,25 @@ export async function createOrReopenPracticeExercise(
 ) {
   const body = parseCreateExerciseBody(rawBody);
   const { apiKey, userIdentity, baseUrl } = credentials(request);
+  const upstreamBody = {
+    exercise_index: body.exerciseIndex,
+    topic: body.topic,
+    writing_task: body.writingTask,
+    criterion: body.criterion,
+    error_code: body.errorCode,
+  };
+  // The slot carries the request's content, so changing the topic or
+  // criterion is a new operation rather than a replay of the old one.
+  const digest = createHash("sha256")
+    .update(JSON.stringify(upstreamBody))
+    .digest("hex")
+    .slice(0, 16);
   const operation = reservePending(session, {
     kind: "create",
-    slot: `create:${body.exerciseIndex}`,
+    slot: `create:${body.exerciseIndex}:${digest}`,
     key: randomUUID(),
     exerciseId: "",
-    body: {
-      exercise_index: body.exerciseIndex,
-      topic: body.topic,
-      writing_task: body.writingTask,
-      criterion: body.criterion,
-      error_code: body.errorCode,
-    },
+    body: upstreamBody,
   });
   const data = await dispatchWithRetry(CREATE_DEADLINE_MS, async () => {
     if (operation.result !== null) return operation.result;
@@ -319,7 +317,11 @@ export async function readPracticeExercise(
   return stripExerciseData(data);
 }
 
-/** Every page of the attempt history, newest first (ADR-0254 decision 21). */
+/**
+ * Every page of the attempt history, newest first (ADR-0254 decision 21).
+ * The route is not on aihub-be main yet (it is in the unmerged #2415 branch),
+ * so a missing route returns an empty history: reopening still sends init.
+ */
 export async function readPracticeAttemptHistory(
   request: Request,
   exerciseId: string
@@ -334,14 +336,22 @@ export async function readPracticeAttemptHistory(
       cursor === null
         ? "?limit=200"
         : `?limit=200&cursor=${encodeURIComponent(cursor)}`;
-    const data = await upstream(
-      request,
-      baseUrl,
-      apiKey,
-      userIdentity,
-      `/v2/ielts/writing/practice-exercises/${exerciseId.toLowerCase()}/attempts${query}`,
-      { method: "GET" }
-    );
+    let data: Record<string, unknown>;
+    try {
+      data = await upstream(
+        request,
+        baseUrl,
+        apiKey,
+        userIdentity,
+        `/v2/ielts/writing/practice-exercises/${exerciseId.toLowerCase()}/attempts${query}`,
+        { method: "GET" }
+      );
+    } catch (error) {
+      if (error instanceof PracticeUpstreamError && error.status === 404) {
+        return { attempts, next_cursor: null };
+      }
+      throw error;
+    }
     if (!Array.isArray(data["attempts"])) {
       throw new PracticeBoundaryError("AI_SERVICE_CONTRACT_VIOLATION");
     }
@@ -422,7 +432,9 @@ export function parseGradeQuestionBody(
   sessionExerciseId: string | null
 ): GradePracticeQuestionBody {
   if (!isRecord(input)) throw new PracticeBoundaryError("INVALID_REQUEST");
-  const exerciseId = input["exerciseId"] ?? sessionExerciseId;
+  // The session's exercise wins; the iframe's value is only a fallback for a
+  // session that has not stored one yet.
+  const exerciseId = sessionExerciseId ?? input["exerciseId"];
   const questionNo = input["questionNo"];
   const userAnswer = input["userAnswer"];
   const idempotencyKey = input["idempotencyKey"];
@@ -483,7 +495,7 @@ export function parseSubmitAttemptBody(
   sessionExerciseId: string | null = null
 ): SubmitPracticeAttemptBody {
   if (!isRecord(input)) throw new PracticeBoundaryError("INVALID_REQUEST");
-  const exerciseId = input["exerciseId"] ?? sessionExerciseId;
+  const exerciseId = sessionExerciseId ?? input["exerciseId"];
   const attemptKey = input["attemptKey"];
   const answers = input["answers"];
   const durationMs = input["durationMs"];

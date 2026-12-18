@@ -12,6 +12,7 @@ import {
 
 const UUID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const identity = "00000000-0000-4000-8000-000000000001";
 
 function requestWithCookie(cookie?: string) {
   return new Request("http://localhost/app/api/demo/writing-practice/session", {
@@ -23,7 +24,7 @@ afterEach(() => resetPracticeSessions());
 
 describe("the practice session", () => {
   it("mints a UUIDv4 server-side and identifies it with an HttpOnly token", () => {
-    const first = openPracticeSession(requestWithCookie());
+    const first = openPracticeSession(requestWithCookie(), identity);
     expect(first.isNew).toBe(true);
     expect(first.session.sessionId).toMatch(UUID);
     expect(first.token).toMatch(/^[A-Za-z0-9_-]{43}$/);
@@ -32,10 +33,23 @@ describe("the practice session", () => {
     );
 
     const resumed = openPracticeSession(
-      requestWithCookie(`${WRITING_PRACTICE_COOKIE}=${first.token}`)
+      requestWithCookie(`${WRITING_PRACTICE_COOKIE}=${first.token}`),
+      identity
     );
     expect(resumed.isNew).toBe(false);
     expect(resumed.session.sessionId).toBe(first.session.sessionId);
+  });
+
+  it("gives another identity a fresh session, never the stored results", () => {
+    const first = openPracticeSession(requestWithCookie(), identity);
+    first.session.exerciseId = "123e4567-e89b-42d3-a456-426614174000";
+    const other = openPracticeSession(
+      requestWithCookie(`${WRITING_PRACTICE_COOKIE}=${first.token}`),
+      "00000000-0000-4000-8000-000000000002"
+    );
+    expect(other.isNew).toBe(true);
+    expect(other.session.sessionId).not.toBe(first.session.sessionId);
+    expect(other.session.exerciseId).toBeNull();
   });
 
   it("never adopts a browser-supplied session UUID", () => {
@@ -43,7 +57,8 @@ describe("the practice session", () => {
     const opened = openPracticeSession(
       requestWithCookie(
         `writing-session=${chosen}; ${WRITING_PRACTICE_COOKIE}=not-a-real-token`
-      )
+      ),
+      identity
     );
     expect(opened.isNew).toBe(true);
     expect(opened.session.sessionId).not.toBe(chosen);
@@ -52,7 +67,7 @@ describe("the practice session", () => {
 
 describe("pending operations", () => {
   it("keeps the first key for a slot and ignores a later one", () => {
-    const { session } = openPracticeSession(requestWithCookie());
+    const { session } = openPracticeSession(requestWithCookie(), identity);
     const first = reservePending(session, {
       kind: "attempt",
       slot: "attempt:exercise:key-1",
@@ -72,7 +87,7 @@ describe("pending operations", () => {
   });
 
   it("lists an unsettled operation for replay and drops it once settled", () => {
-    const { session } = openPracticeSession(requestWithCookie());
+    const { session } = openPracticeSession(requestWithCookie(), identity);
     reservePending(session, {
       kind: "grade",
       slot: "grade:exercise:1:key-1",

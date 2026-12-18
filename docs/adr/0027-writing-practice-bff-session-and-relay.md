@@ -43,9 +43,16 @@ reach the parent's DOM.
 
 - The session map is per server process. One instance is enough for the demo;
   a restart loses sessions, and a multi-instance deployment must move it to
-  Postgres. The store module says so.
+  Postgres. The store module says so. Sessions also expire after 30 idle
+  minutes and are capped, and a cookie resumes a session only for the same
+  Declared User ID that created it.
 - A reload recovers the exercise and pending work only while the BFF process
   and the cookie survive, which is the demo visit.
 - The browser test serves the built bundle from a local origin and answers the
   AIHUB calls in the E2E mock, so it exercises the real iframe and relay
   without a Sandbox key.
+- The attempt-history GET (`GET /v2/ielts/writing/practice-exercises/
+{exercise_id}/attempts`) is not on aihub-be `main` yet; it lives in the
+  unmerged #2415 branch. Until it ships, the BFF treats its 404 as an empty
+  history, so a reopen still sends `init` and the learner just sees no past
+  attempts.

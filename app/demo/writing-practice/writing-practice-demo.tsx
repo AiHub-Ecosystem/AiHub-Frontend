@@ -2,8 +2,9 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { demoEnvironmentHost } from "@/lib/demo-environments";
+import { demoAppHost } from "@/lib/demo-environments";
 import {
+  canRetryAutomatically,
   errorPayload,
   frameForEvent,
   parseFrameMessage,
@@ -114,8 +115,7 @@ export function WritingPracticeDemo() {
   }, [apiKey, environment, userIdentity]);
 
   const embedBase =
-    process.env.NEXT_PUBLIC_AIHUB_EMBED_BASE_URL ??
-    demoEnvironmentHost(environment);
+    process.env.NEXT_PUBLIC_AIHUB_EMBED_BASE_URL ?? demoAppHost(environment);
   const embedOrigin = new URL(embedBase).origin;
   const parentOrigin =
     typeof window === "undefined" ? "" : window.location.origin;
@@ -276,11 +276,11 @@ export function WritingPracticeDemo() {
       } catch (error) {
         const failure = error as BffError;
         post("error", errorPayload(failure), envelope.message_id);
+        const code: string = failure.code;
         setStatus(
-          failure.code === "IDEMPOTENCY_CONFLICT" ||
-            failure.code === "WRITING_SESSION_CONFLICT"
-            ? `${failure.code}: retrying will not help; change the answer or session.`
-            : `Failed: ${failure.code}`
+          canRetryAutomatically(failure)
+            ? `Failed: ${code}; you can try again.`
+            : `${code}: retrying will not help; change the answer or session.`
         );
       }
     }

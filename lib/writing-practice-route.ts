@@ -52,7 +52,10 @@ export async function handlePracticeRequest(
     );
   }
 
-  const { token, session } = openPracticeSession(request);
+  const { token, session } = openPracticeSession(
+    request,
+    request.headers.get("x-demo-user-identity")?.trim() ?? ""
+  );
   const cookie = practiceCookie(token);
   try {
     const data = await handle(session);

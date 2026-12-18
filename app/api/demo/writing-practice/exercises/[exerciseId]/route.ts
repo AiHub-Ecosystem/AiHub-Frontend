@@ -16,9 +16,11 @@ export async function GET(request: Request, context: RouteContext) {
   return handlePracticeRequest(
     request,
     async (session) => {
-      session.exerciseId = exerciseId;
       const exercise = await readPracticeExercise(request, exerciseId);
       const history = await readPracticeAttemptHistory(request, exerciseId);
+      // Only after both reads: a failed reopen must not point later grade
+      // and submit calls at an exercise this session never loaded.
+      session.exerciseId = exerciseId;
       return { exercise, attempts: history.attempts };
     },
     "The exercise could not be reopened."

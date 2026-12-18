@@ -30,11 +30,28 @@ export interface PendingOperation {
 
 export interface PracticeSession {
   readonly sessionId: string;
+  /** The Declared User ID that created it; another identity never resumes it. */
+  readonly identity: string;
   exerciseId: string | null;
   readonly pending: Map<string, PendingOperation>;
+  lastUsedAt: number;
 }
 
 const sessions = new Map<string, PracticeSession>();
+const IDLE_TTL_MS = 30 * 60 * 1000;
+const MAX_SESSIONS = 1_000;
+
+/** Drops idle sessions and, past the cap, the least recently used ones. */
+function prune(now: number) {
+  for (const [token, session] of sessions) {
+    if (now - session.lastUsedAt > IDLE_TTL_MS) sessions.delete(token);
+  }
+  if (sessions.size < MAX_SESSIONS) return;
+  const oldest = [...sessions.entries()]
+    .sort(([, a], [, b]) => a.lastUsedAt - b.lastUsedAt)
+    .slice(0, sessions.size - MAX_SESSIONS + 1);
+  for (const [token] of oldest) sessions.delete(token);
+}
 
 function tokenFromRequest(request: Request) {
   const cookie = request.headers.get("cookie") ?? "";
@@ -52,17 +69,29 @@ export function practiceCookie(token: string) {
   return `${WRITING_PRACTICE_COOKIE}=${token}; Path=/app; HttpOnly; Secure; SameSite=Strict`;
 }
 
-export function openPracticeSession(request: Request) {
+/**
+ * Resumes the browser's session only when the request carries the same
+ * Declared User ID that created it; any other identity gets a fresh session,
+ * so one cookie can never read another learner's stored results.
+ */
+export function openPracticeSession(request: Request, identity: string) {
+  const now = Date.now();
+  prune(now);
   const existing = tokenFromRequest(request);
   if (existing !== null) {
     const session = sessions.get(existing);
-    if (session) return { token: existing, session, isNew: false };
+    if (session && session.identity === identity) {
+      session.lastUsedAt = now;
+      return { token: existing, session, isNew: false };
+    }
   }
   const token = randomBytes(32).toString("base64url");
   const session: PracticeSession = {
     sessionId: randomUUID(),
+    identity,
     exerciseId: null,
     pending: new Map(),
+    lastUsedAt: now,
   };
   sessions.set(token, session);
   return { token, session, isNew: true };
@@ -93,10 +122,6 @@ export function settlePending(
 ) {
   const operation = session.pending.get(slot);
   if (operation) operation.result = result;
-}
-
-export function dropPending(session: PracticeSession, slot: string) {
-  session.pending.delete(slot);
 }
 
 export function listPending(session: PracticeSession) {

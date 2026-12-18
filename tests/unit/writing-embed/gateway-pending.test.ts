@@ -1,7 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  createOrReopenPracticeExercise,
   gradePracticeQuestion,
+  parseGradeQuestionBody,
+  parseSubmitAttemptBody,
+  readPracticeAttemptHistory,
   replayPendingOperations,
   submitPracticeAttempt,
 } from "@/lib/writing-practice-gateway";
@@ -40,7 +44,10 @@ let session: PracticeSession;
 
 beforeEach(() => {
   vi.stubEnv("AIHUB_SANDBOX_BASE_URL", "https://sandbox.aihubproduction.com");
-  session = openPracticeSession(request()).session;
+  session = openPracticeSession(
+    request(),
+    "00000000-0000-4000-8000-000000000001"
+  ).session;
   session.exerciseId = exerciseId;
   fetchMock.mockReset();
 });
@@ -112,8 +119,6 @@ describe("key persistence before dispatch", () => {
 
 describe("create retry", () => {
   it("honours Retry-After with the same key and never retries a session conflict", async () => {
-    const { createOrReopenPracticeExercise } =
-      await import("@/lib/writing-practice-gateway");
     let calls = 0;
     fetchMock.mockImplementation(async () => {
       calls += 1;
@@ -175,5 +180,75 @@ describe("create retry", () => {
       })
     ).rejects.toMatchObject({ code: "WRITING_SESSION_CONFLICT" });
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("treats a changed create body as a new operation", async () => {
+    fetchMock.mockImplementation(async () =>
+      jsonResponse(200, {
+        data: {
+          meta: { type: "gap_filling", exercise_id: exerciseId },
+          exercise: [{ questions_no: 1, question_text: "A ____." }],
+          planned_types: ["gap_filling", "reorder", "short_writing"],
+        },
+      })
+    );
+    const create = {
+      exerciseIndex: 1,
+      topic: "Environment",
+      writingTask: 2 as const,
+      criterion: "coherence_cohesion",
+      errorCode: "CC03",
+    };
+    await createOrReopenPracticeExercise(request(), session, create);
+    await createOrReopenPracticeExercise(request(), session, {
+      ...create,
+      topic: "Transport",
+    });
+    // Same index, different content: a second dispatch, not a stale replay.
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(listPending(session)).toHaveLength(2);
+  });
+});
+
+describe("the session owns the exercise id", () => {
+  it("ignores an exercise id the iframe supplies when the session has one", () => {
+    const other = "223e4567-e89b-42d3-a456-426614174000";
+    expect(
+      parseGradeQuestionBody(
+        {
+          exerciseId: other,
+          questionNo: 1,
+          userAnswer: "a",
+          idempotencyKey: "k",
+        },
+        exerciseId
+      ).exerciseId
+    ).toBe(exerciseId);
+    expect(
+      parseSubmitAttemptBody(
+        { exerciseId: other, attemptKey: "k", answers: {} },
+        exerciseId
+      ).exerciseId
+    ).toBe(exerciseId);
+  });
+});
+
+describe("reopen without the history route", () => {
+  it("returns an empty history for a 404 so init can still be sent", async () => {
+    fetchMock.mockImplementation(async () =>
+      jsonResponse(404, { error: { code: "NOT_FOUND", retryable: false } })
+    );
+    await expect(
+      readPracticeAttemptHistory(request(), exerciseId)
+    ).resolves.toEqual({ attempts: [], next_cursor: null });
+
+    fetchMock.mockImplementation(async () =>
+      jsonResponse(503, {
+        error: { code: "AI_SERVICE_UNAVAILABLE", retryable: true },
+      })
+    );
+    await expect(
+      readPracticeAttemptHistory(request(), exerciseId)
+    ).rejects.toMatchObject({ code: "AI_SERVICE_UNAVAILABLE" });
   });
 });

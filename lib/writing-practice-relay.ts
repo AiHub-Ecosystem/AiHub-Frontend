@@ -77,12 +77,13 @@ export function errorPayload(error: PracticeError) {
 
 /**
  * Whether the host may retry automatically: only when AIHUB marked it
- * retryable, and never for the permanent practice conflicts.
+ * retryable, and never for the permanent practice conflicts (ADR-0254).
  */
-export function canRetryAutomatically(error: PracticeError) {
+export function canRetryAutomatically(error: PracticeError): boolean {
+  const code: string = error.code;
   return (
     error.retryable === true &&
-    error.code !== "WRITING_SESSION_CONFLICT" &&
-    error.code !== "IDEMPOTENCY_CONFLICT"
+    code !== "WRITING_SESSION_CONFLICT" &&
+    code !== "IDEMPOTENCY_CONFLICT"
   );
 }
