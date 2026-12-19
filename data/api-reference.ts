@@ -746,6 +746,14 @@ const WRITING_GATEWAY_ERRORS: GatewayError[] = [
       "Key chỉ chạy ở Environment khác với hostname đang gọi. Dùng đúng key của host đó; client không chọn Environment bằng header.",
   },
   {
+    status: "403",
+    code: "PRODUCTION_ACCESS_REQUIRED",
+    tone: "error",
+    title: "Chưa có quyền Production",
+    description:
+      "Tổ chức chưa được cấp quyền chấm bài trên môi trường Production. Chờ sang tháng sau không giúp được gì; liên hệ AIHUB để được cấp quyền. Sandbox vẫn chấm được bình thường.",
+  },
+  {
     status: "404",
     code: "NOT_FOUND",
     tone: "warn",
@@ -1328,6 +1336,14 @@ const SPEAKING_GATEWAY_ERRORS: GatewayError[] = [
     tone: "error",
     title: "Sai Environment",
     description: "API key không hợp lệ cho Environment của request này.",
+  },
+  {
+    status: "403",
+    code: "PRODUCTION_ACCESS_REQUIRED",
+    tone: "error",
+    title: "Chưa có quyền Production",
+    description:
+      "Tổ chức chưa được cấp quyền chấm bài trên môi trường Production. Liên hệ AIHUB để được cấp quyền; Sandbox vẫn dùng được.",
   },
   {
     status: "404",
