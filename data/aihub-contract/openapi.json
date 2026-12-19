@@ -1,8 +1,14 @@
 {
   "openapi": "3.1.0",
+  "x-api-major-lifecycle": {
+    "deprecationAt": "2026-11-01T00:00:00Z",
+    "sunsetAt": "2027-11-02T00:00:00Z",
+    "successorMajor": 2,
+    "successorDocs": "/docs?version=v2"
+  },
   "info": {
     "title": "AIHUB API",
-    "version": "1.7.0"
+    "version": "1.32.0"
   },
   "servers": [
     {
@@ -32,6 +38,11 @@
         "scheme": "bearer",
         "bearerFormat": "JWT",
         "description": "User Access JWT for protected user-facing routes."
+      },
+      "DpopAuth": {
+        "type": "http",
+        "scheme": "DPoP",
+        "description": "DPoP-bound User Access JWT. Send a matching proof in the DPoP header."
       },
       "RefreshCookie": {
         "type": "apiKey",
@@ -65,6 +76,16 @@
           "minLength": 1
         },
         "description": "Identifies the end user on user-scoped operations. For an Organization with an active identity configuration it must be a Signed User Assertion; otherwise it is a Declared User ID: 1-256 visible ASCII characters with no spaces, compared exactly as sent."
+      },
+      "OptionalUserIdentity": {
+        "name": "X-User-Identity",
+        "in": "header",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "minLength": 1
+        },
+        "description": "Identifies the end user on user-scoped operations. For an Organization with an active identity configuration it must be a Signed User Assertion; otherwise it is a Declared User ID: 1-256 visible ASCII characters with no spaces, compared exactly as sent. When starting a supported flow in Production for an Organization without an active identity configuration, omit this header to let AIHUB assign an End-User ID. The response returns that ID in the same header. Sandbox and signed mode require the request header."
       }
     },
     "schemas": {
@@ -179,7 +200,7 @@
         }
       },
       "Error403": {
-        "description": "FORBIDDEN | ENVIRONMENT_NOT_ALLOWED",
+        "description": "FORBIDDEN | ENVIRONMENT_NOT_ALLOWED | PRODUCTION_ACCESS_REQUIRED",
         "content": {
           "application/json": {
             "schema": {
@@ -195,7 +216,8 @@
                     "code": {
                       "x-extensible-enum": [
                         "FORBIDDEN",
-                        "ENVIRONMENT_NOT_ALLOWED"
+                        "ENVIRONMENT_NOT_ALLOWED",
+                        "PRODUCTION_ACCESS_REQUIRED"
                       ],
                       "type": "string"
                     },
@@ -268,7 +290,7 @@
         }
       },
       "Error409": {
-        "description": "IDEMPOTENCY_CONFLICT | AUTH_IDENTITY_UNAVAILABLE | AUTH_MFA_ALREADY_ENABLED | ORGANIZATION_MEMBER_EXISTS | ORGANIZATION_OWNER_REQUIRED | ORGANIZATION_IDENTITY_ISSUER_CONFLICT | ORGANIZATION_CREATION_LIMIT_REACHED | AVATAR_CHANGED",
+        "description": "IDEMPOTENCY_CONFLICT | END_USER_ERASURE_IN_PROGRESS | AUTH_IDENTITY_UNAVAILABLE | AUTH_MFA_ALREADY_ENABLED | ORGANIZATION_MEMBER_EXISTS | ORGANIZATION_OWNER_REQUIRED | ORGANIZATION_IDENTITY_ISSUER_CONFLICT | ORGANIZATION_CREATION_LIMIT_REACHED | AVATAR_CHANGED",
         "headers": {
           "Retry-After": {
             "description": "Present whenever the error includes retry_after_ms: the same wait in whole seconds, rounded up.",
@@ -293,6 +315,7 @@
                     "code": {
                       "x-extensible-enum": [
                         "IDEMPOTENCY_CONFLICT",
+                        "END_USER_ERASURE_IN_PROGRESS",
                         "AUTH_IDENTITY_UNAVAILABLE",
                         "AUTH_MFA_ALREADY_ENABLED",
                         "ORGANIZATION_MEMBER_EXISTS",
@@ -615,7 +638,7 @@
         }
       },
       "Error503": {
-        "description": "IDENTITY_PROVIDER_UNAVAILABLE | IDENTITY_JWKS_SOURCE_UNAVAILABLE | IDENTITY_CONFIG_CACHE_UNAVAILABLE | DATABASE_UNAVAILABLE | AUTH_ARGON2_CAPACITY | EMAIL_DELIVERY_BACKLOGGED | AUTH_WEB_SESSION_UNAVAILABLE | REDIS_UNAVAILABLE | RETRY_BUDGET_UNAVAILABLE | AVATAR_STORAGE_UNAVAILABLE | SPEAKING_AUDIO_STORAGE_UNAVAILABLE | WRITING_CHART_STORAGE_UNAVAILABLE | AI_SERVICE_THROTTLED | AI_SERVICE_UNAVAILABLE",
+        "description": "IDENTITY_PROVIDER_UNAVAILABLE | IDENTITY_JWKS_SOURCE_UNAVAILABLE | IDENTITY_CONFIG_CACHE_UNAVAILABLE | DATABASE_UNAVAILABLE | AUTH_ARGON2_CAPACITY | EMAIL_DELIVERY_BACKLOGGED | AUTH_WEB_SESSION_UNAVAILABLE | REDIS_UNAVAILABLE | RETRY_BUDGET_UNAVAILABLE | AVATAR_STORAGE_UNAVAILABLE | SPEAKING_AUDIO_STORAGE_UNAVAILABLE | WRITING_CHART_STORAGE_UNAVAILABLE | SERVICE_OVERLOADED | AI_SERVICE_THROTTLED | AI_SERVICE_UNAVAILABLE",
         "headers": {
           "Retry-After": {
             "description": "Present whenever the error includes retry_after_ms: the same wait in whole seconds, rounded up.",
@@ -651,6 +674,7 @@
                         "AVATAR_STORAGE_UNAVAILABLE",
                         "SPEAKING_AUDIO_STORAGE_UNAVAILABLE",
                         "WRITING_CHART_STORAGE_UNAVAILABLE",
+                        "SERVICE_OVERLOADED",
                         "AI_SERVICE_THROTTLED",
                         "AI_SERVICE_UNAVAILABLE"
                       ],
@@ -782,7 +806,7 @@
     "/v1/ielts/writing/task1/grade": {
       "post": {
         "operationId": "writing.task1.grade",
-        "summary": "writing.task1.grade",
+        "summary": "Grade a Writing Task 1 essay",
         "x-required-scope": "writing.grade",
         "x-identity-scope": "user",
         "x-idempotency": "required",
@@ -796,7 +820,7 @@
             "$ref": "#/components/parameters/CorrelationId"
           },
           {
-            "$ref": "#/components/parameters/UserIdentity"
+            "$ref": "#/components/parameters/OptionalUserIdentity"
           },
           {
             "name": "Idempotency-Key",
@@ -883,6 +907,12 @@
           "200": {
             "description": "Success",
             "headers": {
+              "X-User-Identity": {
+                "description": "Present when AIHUB generated an End-User ID. Reuse this value in X-User-Identity for later steps in the same flow.",
+                "schema": {
+                  "type": "string"
+                }
+              },
               "Idempotent-Replay": {
                 "description": "Present with value true when the completed business result was replayed for this key.",
                 "schema": {
@@ -962,6 +992,8 @@
                                 ]
                               },
                               "name": {
+                                "description": "Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.",
+                                "maxLength": 4000,
                                 "type": "string"
                               },
                               "band": {
@@ -971,17 +1003,23 @@
                                 "type": "number"
                               },
                               "band_reason": {
+                                "description": "Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.",
+                                "maxLength": 4000,
                                 "type": "string"
                               },
                               "strengths": {
                                 "type": "array",
                                 "items": {
+                                  "description": "Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.",
+                                  "maxLength": 4000,
                                   "type": "string"
                                 }
                               },
                               "improvements": {
                                 "type": "array",
                                 "items": {
+                                  "description": "Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.",
+                                  "maxLength": 4000,
                                   "type": "string"
                                 }
                               }
@@ -989,17 +1027,23 @@
                           }
                         },
                         "summary": {
+                          "description": "Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.",
+                          "maxLength": 4000,
                           "type": "string"
                         },
                         "suggestions": {
                           "type": "array",
                           "items": {
+                            "description": "Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.",
+                            "maxLength": 4000,
                             "type": "string"
                           }
                         },
                         "next_steps": {
                           "type": "array",
                           "items": {
+                            "description": "Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.",
+                            "maxLength": 4000,
                             "type": "string"
                           }
                         },
@@ -1040,12 +1084,18 @@
                                 ]
                               },
                               "issue": {
+                                "description": "Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.",
+                                "maxLength": 4000,
                                 "type": "string"
                               },
                               "quote": {
+                                "description": "Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.",
+                                "maxLength": 20000,
                                 "type": "string"
                               },
                               "explanation": {
+                                "description": "Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.",
+                                "maxLength": 4000,
                                 "type": "string"
                               }
                             }
@@ -1145,7 +1195,7 @@
     "/v1/ielts/writing/task2/grade": {
       "post": {
         "operationId": "writing.task2.grade",
-        "summary": "writing.task2.grade",
+        "summary": "Grade a Writing Task 2 essay",
         "x-required-scope": "writing.grade",
         "x-identity-scope": "user",
         "x-idempotency": "required",
@@ -1159,7 +1209,7 @@
             "$ref": "#/components/parameters/CorrelationId"
           },
           {
-            "$ref": "#/components/parameters/UserIdentity"
+            "$ref": "#/components/parameters/OptionalUserIdentity"
           },
           {
             "name": "Idempotency-Key",
@@ -1213,6 +1263,12 @@
           "200": {
             "description": "Success",
             "headers": {
+              "X-User-Identity": {
+                "description": "Present when AIHUB generated an End-User ID. Reuse this value in X-User-Identity for later steps in the same flow.",
+                "schema": {
+                  "type": "string"
+                }
+              },
               "Idempotent-Replay": {
                 "description": "Present with value true when the completed business result was replayed for this key.",
                 "schema": {
@@ -1292,6 +1348,8 @@
                                 ]
                               },
                               "name": {
+                                "description": "Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.",
+                                "maxLength": 4000,
                                 "type": "string"
                               },
                               "band": {
@@ -1301,17 +1359,23 @@
                                 "type": "number"
                               },
                               "band_reason": {
+                                "description": "Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.",
+                                "maxLength": 4000,
                                 "type": "string"
                               },
                               "strengths": {
                                 "type": "array",
                                 "items": {
+                                  "description": "Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.",
+                                  "maxLength": 4000,
                                   "type": "string"
                                 }
                               },
                               "improvements": {
                                 "type": "array",
                                 "items": {
+                                  "description": "Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.",
+                                  "maxLength": 4000,
                                   "type": "string"
                                 }
                               }
@@ -1319,17 +1383,23 @@
                           }
                         },
                         "summary": {
+                          "description": "Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.",
+                          "maxLength": 4000,
                           "type": "string"
                         },
                         "suggestions": {
                           "type": "array",
                           "items": {
+                            "description": "Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.",
+                            "maxLength": 4000,
                             "type": "string"
                           }
                         },
                         "next_steps": {
                           "type": "array",
                           "items": {
+                            "description": "Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.",
+                            "maxLength": 4000,
                             "type": "string"
                           }
                         },
@@ -1370,12 +1440,18 @@
                                 ]
                               },
                               "issue": {
+                                "description": "Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.",
+                                "maxLength": 4000,
                                 "type": "string"
                               },
                               "quote": {
+                                "description": "Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.",
+                                "maxLength": 20000,
                                 "type": "string"
                               },
                               "explanation": {
+                                "description": "Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.",
+                                "maxLength": 4000,
                                 "type": "string"
                               }
                             }
@@ -1475,7 +1551,7 @@
     "/v1/ielts/speaking/grading": {
       "post": {
         "operationId": "speaking.grading",
-        "summary": "speaking.grading",
+        "summary": "Grade a Speaking response from an audio upload",
         "x-required-scope": "speaking.grade",
         "x-identity-scope": "user",
         "x-idempotency": "none",
@@ -1489,7 +1565,7 @@
             "$ref": "#/components/parameters/CorrelationId"
           },
           {
-            "$ref": "#/components/parameters/UserIdentity"
+            "$ref": "#/components/parameters/OptionalUserIdentity"
           },
           {
             "name": "Idempotency-Key",
@@ -1586,6 +1662,12 @@
                   "type": "string",
                   "enum": ["no-store"]
                 }
+              },
+              "X-User-Identity": {
+                "description": "Present when AIHUB generated an End-User ID. Reuse this value in X-User-Identity for later steps in the same flow.",
+                "schema": {
+                  "type": "string"
+                }
               }
             },
             "content": {
@@ -1613,6 +1695,8 @@
                         "test_type": {
                           "anyOf": [
                             {
+                              "description": "Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.",
+                              "maxLength": 4000,
                               "type": "string"
                             },
                             {
@@ -1621,7 +1705,9 @@
                           ]
                         },
                         "question_id": {
+                          "description": "Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.",
                           "minLength": 1,
+                          "maxLength": 4000,
                           "type": "string"
                         },
                         "scorability": {
@@ -1638,6 +1724,8 @@
                               "type": "boolean"
                             },
                             "confidence": {
+                              "description": "Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.",
+                              "maxLength": 4000,
                               "type": "string"
                             },
                             "display_band": {
@@ -1646,6 +1734,8 @@
                             "message_vi": {
                               "anyOf": [
                                 {
+                                  "description": "Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.",
+                                  "maxLength": 4000,
                                   "type": "string"
                                 },
                                 {
@@ -1708,6 +1798,8 @@
                           ],
                           "properties": {
                             "text": {
+                              "description": "Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.",
+                              "maxLength": 20000,
                               "type": "string"
                             },
                             "word_count": {
@@ -1736,6 +1828,8 @@
                             "feedback_vi": {
                               "anyOf": [
                                 {
+                                  "description": "Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.",
+                                  "maxLength": 4000,
                                   "type": "string"
                                 },
                                 {
@@ -1838,6 +1932,8 @@
                                 ],
                                 "properties": {
                                   "word": {
+                                    "description": "Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.",
+                                    "maxLength": 4000,
                                     "type": "string"
                                   },
                                   "quality_score": {
@@ -1846,6 +1942,8 @@
                                     "type": "number"
                                   },
                                   "quality_class": {
+                                    "description": "Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.",
+                                    "maxLength": 4000,
                                     "type": "string"
                                   },
                                   "syllables": {
@@ -1863,6 +1961,8 @@
                                       ],
                                       "properties": {
                                         "letters": {
+                                          "description": "Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.",
+                                          "maxLength": 4000,
                                           "type": "string"
                                         },
                                         "stress_level": {
@@ -1933,6 +2033,8 @@
                                       ],
                                       "properties": {
                                         "phone": {
+                                          "description": "Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.",
+                                          "maxLength": 4000,
                                           "type": "string"
                                         },
                                         "quality_score": {
@@ -1941,6 +2043,8 @@
                                           "type": "number"
                                         },
                                         "sound_most_like": {
+                                          "description": "Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.",
+                                          "maxLength": 4000,
                                           "type": "string"
                                         },
                                         "stress_level": {
@@ -2005,18 +2109,28 @@
                                 ],
                                 "properties": {
                                   "sentence": {
+                                    "description": "Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.",
+                                    "maxLength": 4000,
                                     "type": "string"
                                   },
                                   "error_segment": {
+                                    "description": "Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.",
+                                    "maxLength": 4000,
                                     "type": "string"
                                   },
                                   "correction": {
+                                    "description": "Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.",
+                                    "maxLength": 4000,
                                     "type": "string"
                                   },
                                   "error_type": {
+                                    "description": "Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.",
+                                    "maxLength": 4000,
                                     "type": "string"
                                   },
                                   "explanation_vi": {
+                                    "description": "Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.",
+                                    "maxLength": 4000,
                                     "type": "string"
                                   }
                                 }
@@ -2035,18 +2149,28 @@
                                 ],
                                 "properties": {
                                   "original_word": {
+                                    "description": "Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.",
+                                    "maxLength": 4000,
                                     "type": "string"
                                   },
                                   "suggested_word": {
+                                    "description": "Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.",
+                                    "maxLength": 4000,
                                     "type": "string"
                                   },
                                   "cefr_level": {
+                                    "description": "Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.",
+                                    "maxLength": 4000,
                                     "type": "string"
                                   },
                                   "context": {
+                                    "description": "Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.",
+                                    "maxLength": 4000,
                                     "type": "string"
                                   },
                                   "reason_vi": {
+                                    "description": "Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.",
+                                    "maxLength": 4000,
                                     "type": "string"
                                   }
                                 }
@@ -2064,12 +2188,18 @@
                           ],
                           "properties": {
                             "summary_vi": {
+                              "description": "Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.",
+                              "maxLength": 4000,
                               "type": "string"
                             },
                             "strong_point_vi": {
+                              "description": "Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.",
+                              "maxLength": 4000,
                               "type": "string"
                             },
                             "action_plan_vi": {
+                              "description": "Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.",
+                              "maxLength": 4000,
                               "type": "string"
                             }
                           }
@@ -2168,7 +2298,8 @@
     "/v1/ielts/speaking/grading-json": {
       "post": {
         "operationId": "speaking.grading-json",
-        "summary": "speaking.grading-json",
+        "summary": "Grade a Speaking response from a JSON request",
+        "description": "Omitting X-User-Identity in Production is supported only for a catalogue sample URL and an Organization without active identity verification. A retained recording requires the identity used when it was uploaded.",
         "x-required-scope": "speaking.grade",
         "x-identity-scope": "user",
         "x-idempotency": "none",
@@ -2182,7 +2313,7 @@
             "$ref": "#/components/parameters/CorrelationId"
           },
           {
-            "$ref": "#/components/parameters/UserIdentity"
+            "$ref": "#/components/parameters/OptionalUserIdentity"
           },
           {
             "name": "Idempotency-Key",
@@ -2280,6 +2411,12 @@
                   "type": "string",
                   "enum": ["no-store"]
                 }
+              },
+              "X-User-Identity": {
+                "description": "Present when AIHUB generated an End-User ID. Reuse this value in X-User-Identity for later steps in the same flow.",
+                "schema": {
+                  "type": "string"
+                }
               }
             },
             "content": {
@@ -2307,6 +2444,8 @@
                         "test_type": {
                           "anyOf": [
                             {
+                              "description": "Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.",
+                              "maxLength": 4000,
                               "type": "string"
                             },
                             {
@@ -2315,7 +2454,9 @@
                           ]
                         },
                         "question_id": {
+                          "description": "Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.",
                           "minLength": 1,
+                          "maxLength": 4000,
                           "type": "string"
                         },
                         "scorability": {
@@ -2332,6 +2473,8 @@
                               "type": "boolean"
                             },
                             "confidence": {
+                              "description": "Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.",
+                              "maxLength": 4000,
                               "type": "string"
                             },
                             "display_band": {
@@ -2340,6 +2483,8 @@
                             "message_vi": {
                               "anyOf": [
                                 {
+                                  "description": "Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.",
+                                  "maxLength": 4000,
                                   "type": "string"
                                 },
                                 {
@@ -2402,6 +2547,8 @@
                           ],
                           "properties": {
                             "text": {
+                              "description": "Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.",
+                              "maxLength": 20000,
                               "type": "string"
                             },
                             "word_count": {
@@ -2430,6 +2577,8 @@
                             "feedback_vi": {
                               "anyOf": [
                                 {
+                                  "description": "Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.",
+                                  "maxLength": 4000,
                                   "type": "string"
                                 },
                                 {
@@ -2532,6 +2681,8 @@
                                 ],
                                 "properties": {
                                   "word": {
+                                    "description": "Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.",
+                                    "maxLength": 4000,
                                     "type": "string"
                                   },
                                   "quality_score": {
@@ -2540,6 +2691,8 @@
                                     "type": "number"
                                   },
                                   "quality_class": {
+                                    "description": "Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.",
+                                    "maxLength": 4000,
                                     "type": "string"
                                   },
                                   "syllables": {
@@ -2557,6 +2710,8 @@
                                       ],
                                       "properties": {
                                         "letters": {
+                                          "description": "Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.",
+                                          "maxLength": 4000,
                                           "type": "string"
                                         },
                                         "stress_level": {
@@ -2627,6 +2782,8 @@
                                       ],
                                       "properties": {
                                         "phone": {
+                                          "description": "Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.",
+                                          "maxLength": 4000,
                                           "type": "string"
                                         },
                                         "quality_score": {
@@ -2635,6 +2792,8 @@
                                           "type": "number"
                                         },
                                         "sound_most_like": {
+                                          "description": "Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.",
+                                          "maxLength": 4000,
                                           "type": "string"
                                         },
                                         "stress_level": {
@@ -2699,18 +2858,28 @@
                                 ],
                                 "properties": {
                                   "sentence": {
+                                    "description": "Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.",
+                                    "maxLength": 4000,
                                     "type": "string"
                                   },
                                   "error_segment": {
+                                    "description": "Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.",
+                                    "maxLength": 4000,
                                     "type": "string"
                                   },
                                   "correction": {
+                                    "description": "Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.",
+                                    "maxLength": 4000,
                                     "type": "string"
                                   },
                                   "error_type": {
+                                    "description": "Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.",
+                                    "maxLength": 4000,
                                     "type": "string"
                                   },
                                   "explanation_vi": {
+                                    "description": "Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.",
+                                    "maxLength": 4000,
                                     "type": "string"
                                   }
                                 }
@@ -2729,18 +2898,28 @@
                                 ],
                                 "properties": {
                                   "original_word": {
+                                    "description": "Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.",
+                                    "maxLength": 4000,
                                     "type": "string"
                                   },
                                   "suggested_word": {
+                                    "description": "Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.",
+                                    "maxLength": 4000,
                                     "type": "string"
                                   },
                                   "cefr_level": {
+                                    "description": "Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.",
+                                    "maxLength": 4000,
                                     "type": "string"
                                   },
                                   "context": {
+                                    "description": "Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.",
+                                    "maxLength": 4000,
                                     "type": "string"
                                   },
                                   "reason_vi": {
+                                    "description": "Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.",
+                                    "maxLength": 4000,
                                     "type": "string"
                                   }
                                 }
@@ -2758,12 +2937,18 @@
                           ],
                           "properties": {
                             "summary_vi": {
+                              "description": "Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.",
+                              "maxLength": 4000,
                               "type": "string"
                             },
                             "strong_point_vi": {
+                              "description": "Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.",
+                              "maxLength": 4000,
                               "type": "string"
                             },
                             "action_plan_vi": {
+                              "description": "Model-generated plain text. Treat it as untrusted: render it as text, never as HTML. Control and invisible characters (including zero-width and tag characters outside emoji sequences) are removed. The limit counts UTF-16 code units.",
+                              "maxLength": 4000,
                               "type": "string"
                             }
                           }
@@ -3179,6 +3364,115 @@
         }
       }
     },
+    "/v1/sandbox/demo/api-keys/trial": {
+      "post": {
+        "operationId": "sandbox.demo-key.trial",
+        "summary": "Issue a restricted Sandbox trial key",
+        "description": "Customer Web BFF only, on the Production API host. X-AIHUB-Client-Secret carries the scoped trial issuance credential. Each key lasts 60 minutes and is bound to the returned Declared User ID. It authorizes Writing Task 2 grading on Sandbox, subject to the approved trial allowance.",
+        "x-internal": true,
+        "x-identity-scope": "organization",
+        "security": [
+          {
+            "BffClientSecret": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-AIHUB-Visitor-IP",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "ip"
+            },
+            "description": "Trusted visitor IP forwarded by the authenticated Customer Web BFF."
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "type": "object",
+                "properties": {}
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "New trial key, revealed once",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": ["no-store"]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "required": ["data", "meta"],
+                  "properties": {
+                    "data": {
+                      "additionalProperties": true,
+                      "type": "object",
+                      "required": ["api_key", "user_id", "expires_at"],
+                      "properties": {
+                        "api_key": {
+                          "pattern": "^aihub_sandbox_[0-9A-Za-z]{43}$",
+                          "type": "string"
+                        },
+                        "user_id": {
+                          "format": "uuid",
+                          "type": "string"
+                        },
+                        "expires_at": {
+                          "format": "date-time",
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "meta": {
+                      "additionalProperties": true,
+                      "type": "object",
+                      "required": ["request_id"],
+                      "properties": {
+                        "request_id": {
+                          "pattern": "^req_[0-9A-HJKMNP-TV-Z]{26}$",
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      }
+    },
     "/v1/ielts/speaking/questions": {
       "get": {
         "operationId": "speaking.questions",
@@ -3308,6 +3602,9 @@
           },
           "500": {
             "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
           }
         }
       },
@@ -3357,16 +3654,20 @@
           },
           "500": {
             "description": "Same status as GET, without a response body."
+          },
+          "503": {
+            "description": "Same status as GET, without a response body."
           }
         },
-        "description": "Returns the same status and headers as GET without a response body."
+        "description": "Returns the same status and headers as GET without a response body.",
+        "x-internal": true
       }
     },
     "/v1/speaking/audio/uploads": {
       "post": {
         "operationId": "speaking.audioUploads.create",
         "summary": "Create a Speaking Audio upload intent",
-        "description": "Creates a one-hour intent bound to the Organization and exact End-User ID resolved from `X-User-Identity`. The response contains a five-minute presigned `PUT` URL; send the audio directly to that URL with the returned `Content-Type` and `Content-Length` headers.\n\nThe URL is a write credential. Do not log, persist, or expose it. The intent is not an Audio asset until completion verifies the stored object.",
+        "description": "Creates a one-hour intent bound to the Organization and the resolved or AIHUB-generated End-User ID. The response contains a five-minute presigned `PUT` URL; send the audio directly to that URL with the returned `Content-Type` and `Content-Length` headers.\n\nThe URL is a write credential. Do not log, persist, or expose it. The intent is not an Audio asset until completion verifies the stored object.",
         "x-identity-scope": "user",
         "x-required-scope": "speaking.grade",
         "security": [
@@ -3379,7 +3680,7 @@
             "$ref": "#/components/parameters/CorrelationId"
           },
           {
-            "$ref": "#/components/parameters/UserIdentity"
+            "$ref": "#/components/parameters/OptionalUserIdentity"
           }
         ],
         "requestBody": {
@@ -3433,6 +3734,12 @@
                 "schema": {
                   "type": "string",
                   "enum": ["no-store"]
+                }
+              },
+              "X-User-Identity": {
+                "description": "Present when AIHUB generated an End-User ID. Reuse this value in X-User-Identity for later steps in the same flow.",
+                "schema": {
+                  "type": "string"
                 }
               }
             },
@@ -3948,7 +4255,7 @@
       "post": {
         "operationId": "writing.chartUploads.create",
         "summary": "Create a Writing Task 1 chart upload intent",
-        "description": "Requires an API key with `writing.grade` or `writing.exercise` and the same declared or signed `X-User-Identity` accepted by Writing Task 1 grading. The intent is bound to that Organization, End User, and API-key environment.\n\nUpload directly to the returned URL as `multipart/form-data`, including every returned `fields` entry and the file under `file`. The signed policy limits the stored file to the declared byte size. Staging remains private. The policy expires after five minutes; the intent expires after one hour and can be refreshed without extending that deadline. Limits are five intents and five published charts per Organization in a rolling hour.",
+        "description": "Requires an API key with `writing.grade` or `writing.exercise`. Reuse the same End-User ID when completing the upload and grading, including when AIHUB assigns the ID. The intent is bound to the Organization, End User, and API-key environment.\n\nUpload directly to the returned URL as `multipart/form-data`, including every returned `fields` entry and the file under `file`. The signed policy limits the stored file to the declared byte size. Staging remains private. The policy expires after five minutes; the intent expires after one hour and can be refreshed without extending that deadline. Limits are five intents and five published charts per Organization in a rolling hour.",
         "x-identity-scope": "user",
         "x-required-scope": "writing.grade",
         "x-accepted-scopes": ["writing.grade", "writing.exercise"],
@@ -3962,7 +4269,7 @@
             "$ref": "#/components/parameters/CorrelationId"
           },
           {
-            "$ref": "#/components/parameters/UserIdentity"
+            "$ref": "#/components/parameters/OptionalUserIdentity"
           }
         ],
         "requestBody": {
@@ -4008,6 +4315,12 @@
                 "schema": {
                   "type": "string",
                   "enum": ["no-store"]
+                }
+              },
+              "X-User-Identity": {
+                "description": "Present when AIHUB generated an End-User ID. Reuse this value in X-User-Identity for later steps in the same flow.",
+                "schema": {
+                  "type": "string"
                 }
               }
             },
@@ -4532,6 +4845,9 @@
           "413": {
             "$ref": "#/components/responses/Error413"
           },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
           "500": {
             "$ref": "#/components/responses/Error500"
           },
@@ -4723,6 +5039,9 @@
           "413": {
             "$ref": "#/components/responses/Error413"
           },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
           "500": {
             "$ref": "#/components/responses/Error500"
           },
@@ -4836,6 +5155,9 @@
           "401": {
             "$ref": "#/components/responses/Error401"
           },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
           "500": {
             "$ref": "#/components/responses/Error500"
           },
@@ -4869,6 +5191,9 @@
           "409": {
             "$ref": "#/components/responses/Error409"
           },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
           "500": {
             "$ref": "#/components/responses/Error500"
           },
@@ -4899,13 +5224,17 @@
           "401": {
             "description": "Same status as GET, without a response body."
           },
+          "429": {
+            "description": "Same status as GET, without a response body."
+          },
           "500": {
             "description": "Same status as GET, without a response body."
           },
           "503": {
             "description": "Same status as GET, without a response body."
           }
-        }
+        },
+        "x-internal": true
       }
     },
     "/v1/organizations": {
@@ -5030,8 +5359,14 @@
           "409": {
             "$ref": "#/components/responses/Error409"
           },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
           "500": {
             "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
           }
         }
       }
@@ -5142,8 +5477,14 @@
           "403": {
             "$ref": "#/components/responses/Error403"
           },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
           "500": {
             "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
           }
         }
       }
@@ -5345,8 +5686,14 @@
           "403": {
             "$ref": "#/components/responses/Error403"
           },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
           "500": {
             "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
           }
         }
       },
@@ -5400,10 +5747,17 @@
           "403": {
             "description": "Same status as GET, without a response body."
           },
+          "429": {
+            "description": "Same status as GET, without a response body."
+          },
           "500": {
             "description": "Same status as GET, without a response body."
+          },
+          "503": {
+            "description": "Same status as GET, without a response body."
           }
-        }
+        },
+        "x-internal": true
       }
     },
     "/v1/organizations/{organization_id}/members": {
@@ -5559,8 +5913,14 @@
           "403": {
             "$ref": "#/components/responses/Error403"
           },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
           "500": {
             "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
           }
         }
       },
@@ -5634,10 +5994,17 @@
           "403": {
             "description": "Same status as GET, without a response body."
           },
+          "429": {
+            "description": "Same status as GET, without a response body."
+          },
           "500": {
             "description": "Same status as GET, without a response body."
+          },
+          "503": {
+            "description": "Same status as GET, without a response body."
           }
-        }
+        },
+        "x-internal": true
       }
     },
     "/v1/organizations/{organization_id}/invitations": {
@@ -5799,8 +6166,14 @@
           "403": {
             "$ref": "#/components/responses/Error403"
           },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
           "500": {
             "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
           }
         }
       },
@@ -6047,10 +6420,17 @@
           "403": {
             "description": "Same status as GET, without a response body."
           },
+          "429": {
+            "description": "Same status as GET, without a response body."
+          },
           "500": {
             "description": "Same status as GET, without a response body."
+          },
+          "503": {
+            "description": "Same status as GET, without a response body."
           }
-        }
+        },
+        "x-internal": true
       }
     },
     "/v1/organizations/{organization_id}/invitations/{invitation_id}": {
@@ -6101,8 +6481,14 @@
           "404": {
             "$ref": "#/components/responses/Error404"
           },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
           "500": {
             "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
           }
         }
       }
@@ -6206,8 +6592,14 @@
           "403": {
             "$ref": "#/components/responses/Error403"
           },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
           "500": {
             "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
           }
         }
       }
@@ -6327,6 +6719,28 @@
                               "type": "string"
                             }
                           ]
+                        },
+                        "handled_api_keys": {
+                          "type": "array",
+                          "items": {
+                            "additionalProperties": true,
+                            "type": "object",
+                            "required": ["id", "name", "key_prefix"],
+                            "properties": {
+                              "id": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "name": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "key_prefix": {
+                                "minLength": 1,
+                                "type": "string"
+                              }
+                            }
+                          }
                         }
                       }
                     },
@@ -6361,8 +6775,14 @@
           "409": {
             "$ref": "#/components/responses/Error409"
           },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
           "500": {
             "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
           }
         }
       },
@@ -6454,6 +6874,28 @@
                               "type": "string"
                             }
                           ]
+                        },
+                        "handled_api_keys": {
+                          "type": "array",
+                          "items": {
+                            "additionalProperties": true,
+                            "type": "object",
+                            "required": ["id", "name", "key_prefix"],
+                            "properties": {
+                              "id": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "name": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "key_prefix": {
+                                "minLength": 1,
+                                "type": "string"
+                              }
+                            }
+                          }
                         }
                       }
                     },
@@ -6488,8 +6930,14 @@
           "409": {
             "$ref": "#/components/responses/Error409"
           },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
           "500": {
             "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
           }
         }
       }
@@ -6583,6 +7031,28 @@
                               "type": "string"
                             }
                           ]
+                        },
+                        "handled_api_keys": {
+                          "type": "array",
+                          "items": {
+                            "additionalProperties": true,
+                            "type": "object",
+                            "required": ["id", "name", "key_prefix"],
+                            "properties": {
+                              "id": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "name": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "key_prefix": {
+                                "minLength": 1,
+                                "type": "string"
+                              }
+                            }
+                          }
                         }
                       }
                     },
@@ -6617,8 +7087,14 @@
           "409": {
             "$ref": "#/components/responses/Error409"
           },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
           "500": {
             "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
           }
         }
       }
@@ -6627,7 +7103,7 @@
       "get": {
         "operationId": "organizations.apiKeys.list",
         "summary": "List an organization API key inventory",
-        "description": "Returns the organization live API keys as metadata only. Revoked keys are absent; `status` is `expired` once a key expiry has passed. `last_used_at` is approximate.",
+        "description": "Returns one page of the organization live customer API keys as metadata only, paginated by limit and an opaque cursor (ADR-0251). Revoked and internal keys are absent; `status` is `expired` once a key expiry has passed. `last_used_at` is approximate. A traversal is a live read, not a snapshot: rows added before the cursor appear after a restart, and rows revoked or expiring mid-traversal can disappear.",
         "x-identity-scope": "organization",
         "security": [
           {
@@ -6646,6 +7122,28 @@
             "schema": {
               "$ref": "#/components/schemas/OrganizationId"
             }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "API keys per page. A value outside the range is rejected rather than clamped, because a silently shortened page is indistinguishable from the end of the collection.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500,
+              "default": 100
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "Opaque position from a previous `next_cursor`. Bound to the organization it was issued under: replaying it under a different organization is rejected.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
           }
         ],
         "responses": {
@@ -6661,7 +7159,7 @@
                     "data": {
                       "additionalProperties": true,
                       "type": "object",
-                      "required": ["api_keys"],
+                      "required": ["api_keys", "next_cursor"],
                       "properties": {
                         "api_keys": {
                           "type": "array",
@@ -6747,9 +7245,42 @@
                               "created_at": {
                                 "format": "date-time",
                                 "type": "string"
+                              },
+                              "created_by": {
+                                "anyOf": [
+                                  {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "last_rotated_by": {
+                                "anyOf": [
+                                  {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
                               }
                             }
                           }
+                        },
+                        "next_cursor": {
+                          "anyOf": [
+                            {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
                         }
                       }
                     },
@@ -6769,11 +7300,17 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
           "401": {
             "$ref": "#/components/responses/Error401"
           },
           "403": {
             "$ref": "#/components/responses/Error403"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
           },
           "500": {
             "$ref": "#/components/responses/Error500"
@@ -6787,6 +7324,7 @@
         "operationId": "organizations.apiKeys.create",
         "summary": "Create an organization API key",
         "x-identity-scope": "organization",
+        "x-idempotency": "optional",
         "security": [
           {
             "BearerAuth": []
@@ -6795,6 +7333,17 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/CorrelationId"
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            },
+            "description": "Optional. When supplied, the key replays the completed result for a repeat call."
           },
           {
             "name": "organization_id",
@@ -6813,7 +7362,7 @@
               "schema": {
                 "additionalProperties": false,
                 "type": "object",
-                "required": ["name", "scopes"],
+                "required": ["name", "scopes", "allowed_environments"],
                 "properties": {
                   "name": {
                     "minLength": 1,
@@ -6855,12 +7404,19 @@
         },
         "responses": {
           "201": {
-            "description": "API key created; the raw credential is returned in this response only and cannot be recovered afterwards. `status` is always `active`: a requested expiry must be in the future, so this response never carries `expired`.",
+            "description": "API key created; the raw credential is returned in this response only and cannot be recovered afterwards. `status` is always `active`: a requested expiry must be in the future, so this response never carries `expired`. With an `Idempotency-Key`, repeating the completed request with the same body replays the minted key metadata with `api_key: null` and `Idempotent-Replay: true` instead of minting a second key; the raw credential is never stored or re-disclosed, so a caller that lost it rotates the returned key id. Reusing the key with a different body is a `409` conflict. On a replay, `status` and `last_used_at` describe the key as minted, not its current state — read the live inventory for current status.",
             "headers": {
               "Cache-Control": {
                 "schema": {
                   "type": "string",
                   "enum": ["no-store"]
+                }
+              },
+              "Idempotent-Replay": {
+                "description": "Present with value true when the completed creation result was replayed for this key; that response carries `api_key: null`.",
+                "schema": {
+                  "type": "string",
+                  "enum": ["true"]
                 }
               }
             },
@@ -6888,8 +7444,15 @@
                       ],
                       "properties": {
                         "api_key": {
-                          "pattern": "^(aihub_sk_|aihub_sandbox_|aihub_prod_)[A-Za-z0-9]{43}$",
-                          "type": "string"
+                          "anyOf": [
+                            {
+                              "pattern": "^(aihub_sk_|aihub_sandbox_|aihub_prod_)[A-Za-z0-9]{43}$",
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
                         },
                         "id": {
                           "pattern": "^ak_[0-9A-HJKMNP-TV-Z]{26}$",
@@ -6958,6 +7521,28 @@
                         "created_at": {
                           "format": "date-time",
                           "type": "string"
+                        },
+                        "created_by": {
+                          "anyOf": [
+                            {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "last_rotated_by": {
+                          "anyOf": [
+                            {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
                         }
                       }
                     },
@@ -6985,6 +7570,12 @@
           },
           "403": {
             "$ref": "#/components/responses/Error403"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
           },
           "500": {
             "$ref": "#/components/responses/Error500"
@@ -7016,16 +7607,44 @@
             "schema": {
               "$ref": "#/components/schemas/OrganizationId"
             }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "API keys per page. A value outside the range is rejected rather than clamped, because a silently shortened page is indistinguishable from the end of the collection.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500,
+              "default": 100
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "Opaque position from a previous `next_cursor`. Bound to the organization it was issued under: replaying it under a different organization is rejected.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
           }
         ],
         "responses": {
           "200": {
             "description": "Success; same headers as GET, without a response body."
           },
+          "400": {
+            "description": "Same status as GET, without a response body."
+          },
           "401": {
             "description": "Same status as GET, without a response body."
           },
           "403": {
+            "description": "Same status as GET, without a response body."
+          },
+          "429": {
             "description": "Same status as GET, without a response body."
           },
           "500": {
@@ -7034,7 +7653,8 @@
           "503": {
             "description": "Same status as GET, without a response body."
           }
-        }
+        },
+        "x-internal": true
       }
     },
     "/v1/organizations/{organization_id}/api-keys/{api_key_id}": {
@@ -7164,6 +7784,28 @@
                         "created_at": {
                           "format": "date-time",
                           "type": "string"
+                        },
+                        "created_by": {
+                          "anyOf": [
+                            {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "last_rotated_by": {
+                          "anyOf": [
+                            {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
                         }
                       }
                     },
@@ -7192,6 +7834,9 @@
           "404": {
             "$ref": "#/components/responses/Error404"
           },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
           "500": {
             "$ref": "#/components/responses/Error500"
           },
@@ -7205,8 +7850,9 @@
       "post": {
         "operationId": "organizations.apiKeys.rotate",
         "summary": "Rotate an organization API key",
-        "description": "Creates a replacement and revokes the named key in one act, with no window in which both work. The replacement inherits the name, scopes, and expiry. It keeps the first stored allowed environment only; a legacy key that allows multiple environments is narrowed to that one environment. Legacy environments without a dedicated key prefix keep the compatibility prefix. The raw credential is returned in this response only. A revoked or expired key cannot be rotated.",
+        "description": "Creates a replacement and revokes the named key in one act, with no window in which both work. The replacement inherits the name, scopes, and expiry. It keeps the first stored allowed environment only; a legacy key that allows multiple environments is narrowed to that one environment. Legacy environments without a dedicated key prefix keep the compatibility prefix. The raw credential is returned in this response only. A revoked or expired key cannot be rotated. With an `Idempotency-Key`, repeating the completed request replays the replacement metadata with `api_key: null` and `Idempotent-Replay: true` instead of failing on the now-revoked source or minting another replacement; the raw credential is never stored or re-disclosed, so a caller that lost it rotates the returned replacement id. Reusing the key for a different rotation is a `409` conflict.",
         "x-identity-scope": "organization",
+        "x-idempotency": "optional",
         "security": [
           {
             "BearerAuth": []
@@ -7215,6 +7861,17 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/CorrelationId"
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            },
+            "description": "Optional. When supplied, the key replays the completed result for a repeat call."
           },
           {
             "name": "organization_id",
@@ -7238,12 +7895,19 @@
         ],
         "responses": {
           "200": {
-            "description": "API key rotated; the raw replacement is returned in this response only and cannot be recovered afterwards. `status` is always `active`.",
+            "description": "API key rotated; the raw replacement is returned in this response only and cannot be recovered afterwards. `status` is always `active` on the first response. On an idempotent replay `api_key` is null, the named source key is not rotated again, and `status` and `last_used_at` describe the replacement as minted, not its current state — read the live inventory for current status.",
             "headers": {
               "Cache-Control": {
                 "schema": {
                   "type": "string",
                   "enum": ["no-store"]
+                }
+              },
+              "Idempotent-Replay": {
+                "description": "Present with value true when the completed rotation result was replayed for this key; that response carries `api_key: null`.",
+                "schema": {
+                  "type": "string",
+                  "enum": ["true"]
                 }
               }
             },
@@ -7271,8 +7935,15 @@
                       ],
                       "properties": {
                         "api_key": {
-                          "pattern": "^(aihub_sk_|aihub_sandbox_|aihub_prod_)[A-Za-z0-9]{43}$",
-                          "type": "string"
+                          "anyOf": [
+                            {
+                              "pattern": "^(aihub_sk_|aihub_sandbox_|aihub_prod_)[A-Za-z0-9]{43}$",
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
                         },
                         "id": {
                           "pattern": "^ak_[0-9A-HJKMNP-TV-Z]{26}$",
@@ -7341,6 +8012,28 @@
                         "created_at": {
                           "format": "date-time",
                           "type": "string"
+                        },
+                        "created_by": {
+                          "anyOf": [
+                            {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "last_rotated_by": {
+                          "anyOf": [
+                            {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
                         }
                       }
                     },
@@ -7369,6 +8062,12 @@
           "404": {
             "$ref": "#/components/responses/Error404"
           },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
           "500": {
             "$ref": "#/components/responses/Error500"
           },
@@ -7382,7 +8081,7 @@
       "put": {
         "operationId": "organizations.identityConfig.set",
         "summary": "Set an organization identity configuration",
-        "description": "Creates or replaces the public Signed User Assertion identity configuration for an active owner of an active Organization. Submit exactly one JWKS source. URL sources are fetched through the SSRF-protected JWKS path before saving. Existing status is preserved. A retryable cache error may mean the durable save succeeded; retrying the same request safely retries cache purge. The write is conditional only when `If-Match` or `If-None-Match` is sent; without either, the last write wins. A stale precondition answers `412 PRECONDITION_FAILED` and changes nothing.",
+        "description": "Creates or replaces the public Signed User Assertion identity configuration for an active owner of an active Organization. Submit exactly one JWKS source. URL sources are fetched through the SSRF-protected JWKS path before saving. Existing status is preserved. A retryable `503 IDENTITY_CONFIG_CACHE_UNAVAILABLE` may mean the durable save succeeded. Without a precondition, repeating the request retries the cache purge. After a conditional save that changed the configuration, that save consumed its `If-Match` revision or create-only condition, so the identical request answers `412` without another purge: `GET` the configuration, confirm the intended change committed, reconcile any concurrent change, and retry with the current `ETag` in `If-Match`. An unchanged save keeps its revision, so an identical conditional repeat retries the purge. The write is conditional only when `If-Match` or `If-None-Match` is sent; without either, the last write wins. A stale precondition answers `412 PRECONDITION_FAILED` and changes nothing.",
         "x-identity-scope": "organization",
         "security": [
           {
@@ -7844,6 +8543,9 @@
           "412": {
             "$ref": "#/components/responses/Error412"
           },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
           "500": {
             "$ref": "#/components/responses/Error500"
           },
@@ -8105,6 +8807,9 @@
           "403": {
             "$ref": "#/components/responses/Error403"
           },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
           "500": {
             "$ref": "#/components/responses/Error500"
           },
@@ -8155,13 +8860,17 @@
           "403": {
             "description": "Same status as GET, without a response body."
           },
+          "429": {
+            "description": "Same status as GET, without a response body."
+          },
           "500": {
             "description": "Same status as GET, without a response body."
           },
           "503": {
             "description": "Same status as GET, without a response body."
           }
-        }
+        },
+        "x-internal": true
       }
     },
     "/v1/organizations/{organization_id}/audit-events": {
@@ -8205,7 +8914,10 @@
                   "organization.suspended",
                   "organization.restored",
                   "organization.identity_config_set",
+                  "organization.identity_issuer_released",
                   "organization.entitlement_granted",
+                  "organization.writing_embed_origin_added",
+                  "organization.writing_embed_origin_removed",
                   "invitation.sent",
                   "invitation.resent",
                   "invitation.accepted",
@@ -8318,7 +9030,10 @@
                                   "organization.suspended",
                                   "organization.restored",
                                   "organization.identity_config_set",
+                                  "organization.identity_issuer_released",
                                   "organization.entitlement_granted",
+                                  "organization.writing_embed_origin_added",
+                                  "organization.writing_embed_origin_removed",
                                   "invitation.sent",
                                   "invitation.resent",
                                   "invitation.accepted",
@@ -8444,6 +9159,9 @@
           "403": {
             "$ref": "#/components/responses/Error403"
           },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
           "500": {
             "$ref": "#/components/responses/Error500"
           },
@@ -8492,7 +9210,10 @@
                   "organization.suspended",
                   "organization.restored",
                   "organization.identity_config_set",
+                  "organization.identity_issuer_released",
                   "organization.entitlement_granted",
+                  "organization.writing_embed_origin_added",
+                  "organization.writing_embed_origin_removed",
                   "invitation.sent",
                   "invitation.resent",
                   "invitation.accepted",
@@ -8574,11 +9295,392 @@
           "403": {
             "description": "Same status as GET, without a response body."
           },
+          "429": {
+            "description": "Same status as GET, without a response body."
+          },
           "500": {
             "description": "Same status as GET, without a response body."
           },
           "503": {
             "description": "Same status as GET, without a response body."
+          }
+        },
+        "x-internal": true
+      }
+    },
+    "/v1/auth/change-password": {
+      "post": {
+        "operationId": "auth.change_password",
+        "summary": "Change the signed-in account password",
+        "description": "Requires the current password and ends every other Refresh Token Family and Web Session while preserving the session that made the request.",
+        "x-identity-scope": "none",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CorrelationId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "type": "object",
+                "required": ["current_password", "new_password"],
+                "properties": {
+                  "current_password": {
+                    "minLength": 1,
+                    "maxLength": 256,
+                    "description": "The current password for the signed-in account.",
+                    "type": "string"
+                  },
+                  "new_password": {
+                    "minLength": 1,
+                    "maxLength": 256,
+                    "format": "aihub-password-policy",
+                    "description": "12–128 Unicode code points; no normalization.",
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "The password was changed, other sessions were revoked, and a security notification was queued.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": ["no-store"]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "429": {
+            "$ref": "#/components/responses/AuthRateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      }
+    },
+    "/v1/auth/close-account": {
+      "post": {
+        "operationId": "auth.close_account",
+        "summary": "Close the signed-in User Account",
+        "description": "Customer Web BFF only. Requires a DPoP-bound User Access JWT from a live Web Session, the current password, and a TOTP or unused Recovery Code when MFA is enabled.",
+        "x-identity-scope": "none",
+        "security": [
+          {
+            "BffClientSecret": [],
+            "DpopAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CorrelationId"
+          },
+          {
+            "name": "DPoP",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-AIHUB-End-User-IP",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "type": "object",
+                "required": ["current_password"],
+                "properties": {
+                  "current_password": {
+                    "minLength": 1,
+                    "maxLength": 256,
+                    "description": "The current password for the signed-in account.",
+                    "type": "string"
+                  },
+                  "mfa_code": {
+                    "minLength": 1,
+                    "maxLength": 64,
+                    "description": "TOTP code or one-time recovery code.",
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "The account is closed and all sessions are revoked. Account erasure is incomplete.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": ["no-store"]
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "The account is closed, all sessions are revoked, and identity and Avatar erasure are confirmed.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": ["no-store"]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "409": {
+            "description": "The User Account is the only active owner of one or more Organizations.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "required": ["error"],
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": [
+                        "code",
+                        "message",
+                        "request_id",
+                        "retryable",
+                        "details"
+                      ],
+                      "properties": {
+                        "code": {
+                          "const": "AUTH_ACCOUNT_CLOSURE_SOLE_OWNER",
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "request_id": {
+                          "type": "string"
+                        },
+                        "retryable": {
+                          "const": false,
+                          "type": "boolean"
+                        },
+                        "details": {
+                          "type": "object",
+                          "required": ["organizations"],
+                          "properties": {
+                            "organizations": {
+                              "minItems": 1,
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "required": ["id", "name"],
+                                "properties": {
+                                  "id": {
+                                    "pattern": "^org_[A-Za-z0-9][A-Za-z0-9_-]*$",
+                                    "description": "Case-sensitive Organization ID prefixed with org_; its suffix starts with an ASCII letter or digit and may contain ASCII letters, digits, underscores, and hyphens.",
+                                    "type": "string"
+                                  },
+                                  "name": {
+                                    "type": "string"
+                                  }
+                                },
+                                "additionalProperties": true
+                              }
+                            }
+                          },
+                          "additionalProperties": true
+                        }
+                      },
+                      "additionalProperties": true
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/AuthRateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "description": "IDENTITY_PROVIDER_UNAVAILABLE | IDENTITY_JWKS_SOURCE_UNAVAILABLE | IDENTITY_CONFIG_CACHE_UNAVAILABLE | DATABASE_UNAVAILABLE | AUTH_ARGON2_CAPACITY | EMAIL_DELIVERY_BACKLOGGED | AUTH_WEB_SESSION_UNAVAILABLE | REDIS_UNAVAILABLE | RETRY_BUDGET_UNAVAILABLE | AVATAR_STORAGE_UNAVAILABLE | SPEAKING_AUDIO_STORAGE_UNAVAILABLE | WRITING_CHART_STORAGE_UNAVAILABLE | SERVICE_OVERLOADED | AI_SERVICE_THROTTLED | AI_SERVICE_UNAVAILABLE | AUTH_MFA_UNAVAILABLE",
+            "headers": {
+              "Retry-After": {
+                "description": "Present whenever the error includes retry_after_ms: the same wait in whole seconds, rounded up.",
+                "schema": {
+                  "type": "string",
+                  "pattern": "^[0-9]+$"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "required": ["error"],
+                  "properties": {
+                    "error": {
+                      "additionalProperties": true,
+                      "type": "object",
+                      "required": [
+                        "code",
+                        "message",
+                        "request_id",
+                        "retryable"
+                      ],
+                      "properties": {
+                        "code": {
+                          "x-extensible-enum": [
+                            "IDENTITY_PROVIDER_UNAVAILABLE",
+                            "IDENTITY_JWKS_SOURCE_UNAVAILABLE",
+                            "IDENTITY_CONFIG_CACHE_UNAVAILABLE",
+                            "DATABASE_UNAVAILABLE",
+                            "AUTH_ARGON2_CAPACITY",
+                            "EMAIL_DELIVERY_BACKLOGGED",
+                            "AUTH_WEB_SESSION_UNAVAILABLE",
+                            "REDIS_UNAVAILABLE",
+                            "RETRY_BUDGET_UNAVAILABLE",
+                            "AVATAR_STORAGE_UNAVAILABLE",
+                            "SPEAKING_AUDIO_STORAGE_UNAVAILABLE",
+                            "WRITING_CHART_STORAGE_UNAVAILABLE",
+                            "SERVICE_OVERLOADED",
+                            "AI_SERVICE_THROTTLED",
+                            "AI_SERVICE_UNAVAILABLE",
+                            "AUTH_MFA_UNAVAILABLE"
+                          ],
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "request_id": {
+                          "type": "string"
+                        },
+                        "retryable": {
+                          "type": "boolean"
+                        },
+                        "retry_after_ms": {
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "details": {
+                          "additionalProperties": true,
+                          "type": "object",
+                          "properties": {}
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/auth/user-access-tokens/revoke": {
+      "post": {
+        "operationId": "auth.user_access_tokens.revoke",
+        "summary": "Revoke a User Access JWT",
+        "description": "Revokes one User Access JWT owned by the authenticated active account. The target may be this request’s Bearer JWT; that request succeeds, and later requests using it are rejected. Only verified issuer and token ID claims are stored.",
+        "x-identity-scope": "none",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CorrelationId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "type": "object",
+                "required": ["token"],
+                "properties": {
+                  "token": {
+                    "minLength": 1,
+                    "maxLength": 8192,
+                    "description": "The compact User Access JWT to revoke.",
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "The User Access JWT was revoked.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": ["no-store"]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "429": {
+            "$ref": "#/components/responses/AuthRateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
           }
         }
       }
@@ -8715,6 +9817,15 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/CorrelationId"
+          },
+          {
+            "name": "X-AIHUB-CSRF-Token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Cross-site BFF forwarding only, when the request carries the Customer Web BFF client secret. On login: the pre-login CSRF token the BFF derives from that secret. On refresh and logout: the CSRF token bound to the refresh session, as last returned in the login or refresh response. A forwarded call without a valid token is refused."
           }
         ],
         "requestBody": {
@@ -8785,9 +9896,19 @@
                           "const": "Bearer",
                           "type": "string"
                         },
+                        "dpop_bound": {
+                          "description": "Present and true when the access token is bound to a DPoP proof key. In enforce mode, Bearer presentations of Web Session tokens are rejected.",
+                          "const": true,
+                          "type": "boolean"
+                        },
                         "expires_in": {
                           "const": 900,
                           "type": "number"
+                        },
+                        "csrf_token": {
+                          "pattern": "^[A-Za-z0-9_-]{43}$",
+                          "description": "Cross-site BFF forwarding only (ADR-0157): the CSRF token bound to this refresh session, returned when the request carried the Customer Web BFF client secret. The BFF delivers it to the browser, which presents it back in X-AIHUB-CSRF-Token on forwarded refresh and logout calls; refresh rotation issues a new one.",
+                          "type": "string"
                         }
                       }
                     },
@@ -8864,7 +9985,78 @@
             "$ref": "#/components/responses/Error500"
           },
           "503": {
-            "$ref": "#/components/responses/Error503"
+            "description": "IDENTITY_PROVIDER_UNAVAILABLE | IDENTITY_JWKS_SOURCE_UNAVAILABLE | IDENTITY_CONFIG_CACHE_UNAVAILABLE | DATABASE_UNAVAILABLE | AUTH_ARGON2_CAPACITY | EMAIL_DELIVERY_BACKLOGGED | AUTH_WEB_SESSION_UNAVAILABLE | REDIS_UNAVAILABLE | RETRY_BUDGET_UNAVAILABLE | AVATAR_STORAGE_UNAVAILABLE | SPEAKING_AUDIO_STORAGE_UNAVAILABLE | WRITING_CHART_STORAGE_UNAVAILABLE | SERVICE_OVERLOADED | AI_SERVICE_THROTTLED | AI_SERVICE_UNAVAILABLE | AUTH_MFA_UNAVAILABLE",
+            "headers": {
+              "Retry-After": {
+                "description": "Present whenever the error includes retry_after_ms: the same wait in whole seconds, rounded up.",
+                "schema": {
+                  "type": "string",
+                  "pattern": "^[0-9]+$"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "required": ["error"],
+                  "properties": {
+                    "error": {
+                      "additionalProperties": true,
+                      "type": "object",
+                      "required": [
+                        "code",
+                        "message",
+                        "request_id",
+                        "retryable"
+                      ],
+                      "properties": {
+                        "code": {
+                          "x-extensible-enum": [
+                            "IDENTITY_PROVIDER_UNAVAILABLE",
+                            "IDENTITY_JWKS_SOURCE_UNAVAILABLE",
+                            "IDENTITY_CONFIG_CACHE_UNAVAILABLE",
+                            "DATABASE_UNAVAILABLE",
+                            "AUTH_ARGON2_CAPACITY",
+                            "EMAIL_DELIVERY_BACKLOGGED",
+                            "AUTH_WEB_SESSION_UNAVAILABLE",
+                            "REDIS_UNAVAILABLE",
+                            "RETRY_BUDGET_UNAVAILABLE",
+                            "AVATAR_STORAGE_UNAVAILABLE",
+                            "SPEAKING_AUDIO_STORAGE_UNAVAILABLE",
+                            "WRITING_CHART_STORAGE_UNAVAILABLE",
+                            "SERVICE_OVERLOADED",
+                            "AI_SERVICE_THROTTLED",
+                            "AI_SERVICE_UNAVAILABLE",
+                            "AUTH_MFA_UNAVAILABLE"
+                          ],
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "request_id": {
+                          "type": "string"
+                        },
+                        "retryable": {
+                          "type": "boolean"
+                        },
+                        "retry_after_ms": {
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "details": {
+                          "additionalProperties": true,
+                          "type": "object",
+                          "properties": {}
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -9075,12 +10267,188 @@
             "$ref": "#/components/responses/Error500"
           },
           "503": {
-            "$ref": "#/components/responses/Error503"
+            "description": "IDENTITY_PROVIDER_UNAVAILABLE | IDENTITY_JWKS_SOURCE_UNAVAILABLE | IDENTITY_CONFIG_CACHE_UNAVAILABLE | DATABASE_UNAVAILABLE | AUTH_ARGON2_CAPACITY | EMAIL_DELIVERY_BACKLOGGED | AUTH_WEB_SESSION_UNAVAILABLE | REDIS_UNAVAILABLE | RETRY_BUDGET_UNAVAILABLE | AVATAR_STORAGE_UNAVAILABLE | SPEAKING_AUDIO_STORAGE_UNAVAILABLE | WRITING_CHART_STORAGE_UNAVAILABLE | SERVICE_OVERLOADED | AI_SERVICE_THROTTLED | AI_SERVICE_UNAVAILABLE | AUTH_MFA_UNAVAILABLE",
+            "headers": {
+              "Retry-After": {
+                "description": "Present whenever the error includes retry_after_ms: the same wait in whole seconds, rounded up.",
+                "schema": {
+                  "type": "string",
+                  "pattern": "^[0-9]+$"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "required": ["error"],
+                  "properties": {
+                    "error": {
+                      "additionalProperties": true,
+                      "type": "object",
+                      "required": [
+                        "code",
+                        "message",
+                        "request_id",
+                        "retryable"
+                      ],
+                      "properties": {
+                        "code": {
+                          "x-extensible-enum": [
+                            "IDENTITY_PROVIDER_UNAVAILABLE",
+                            "IDENTITY_JWKS_SOURCE_UNAVAILABLE",
+                            "IDENTITY_CONFIG_CACHE_UNAVAILABLE",
+                            "DATABASE_UNAVAILABLE",
+                            "AUTH_ARGON2_CAPACITY",
+                            "EMAIL_DELIVERY_BACKLOGGED",
+                            "AUTH_WEB_SESSION_UNAVAILABLE",
+                            "REDIS_UNAVAILABLE",
+                            "RETRY_BUDGET_UNAVAILABLE",
+                            "AVATAR_STORAGE_UNAVAILABLE",
+                            "SPEAKING_AUDIO_STORAGE_UNAVAILABLE",
+                            "WRITING_CHART_STORAGE_UNAVAILABLE",
+                            "SERVICE_OVERLOADED",
+                            "AI_SERVICE_THROTTLED",
+                            "AI_SERVICE_UNAVAILABLE",
+                            "AUTH_MFA_UNAVAILABLE"
+                          ],
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "request_id": {
+                          "type": "string"
+                        },
+                        "retryable": {
+                          "type": "boolean"
+                        },
+                        "retry_after_ms": {
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "details": {
+                          "additionalProperties": true,
+                          "type": "object",
+                          "properties": {}
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
     },
     "/v1/auth/mfa": {
+      "get": {
+        "operationId": "auth.mfa.status",
+        "summary": "Read MFA status and the number of remaining recovery codes",
+        "x-identity-scope": "none",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CorrelationId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "MFA status and the current set version when the factor is enabled.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": ["no-store"]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "required": ["data", "meta"],
+                  "properties": {
+                    "data": {
+                      "anyOf": [
+                        {
+                          "additionalProperties": true,
+                          "type": "object",
+                          "required": ["enabled", "recovery_codes_remaining"],
+                          "properties": {
+                            "enabled": {
+                              "const": false,
+                              "type": "boolean"
+                            },
+                            "recovery_codes_remaining": {
+                              "const": 0,
+                              "type": "number"
+                            }
+                          }
+                        },
+                        {
+                          "additionalProperties": true,
+                          "type": "object",
+                          "required": [
+                            "enabled",
+                            "recovery_codes_remaining",
+                            "recovery_codes_version"
+                          ],
+                          "properties": {
+                            "enabled": {
+                              "const": true,
+                              "type": "boolean"
+                            },
+                            "recovery_codes_remaining": {
+                              "minimum": 0,
+                              "maximum": 8,
+                              "type": "integer"
+                            },
+                            "recovery_codes_version": {
+                              "pattern": "^[a-f0-9]{64}$",
+                              "type": "string"
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    "meta": {
+                      "additionalProperties": true,
+                      "type": "object",
+                      "required": ["request_id"],
+                      "properties": {
+                        "request_id": {
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "429": {
+            "$ref": "#/components/responses/AuthRateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      },
       "delete": {
         "operationId": "auth.mfa.remove",
         "summary": "Remove TOTP factor",
@@ -9157,7 +10525,359 @@
             "$ref": "#/components/responses/Error500"
           },
           "503": {
-            "$ref": "#/components/responses/Error503"
+            "description": "IDENTITY_PROVIDER_UNAVAILABLE | IDENTITY_JWKS_SOURCE_UNAVAILABLE | IDENTITY_CONFIG_CACHE_UNAVAILABLE | DATABASE_UNAVAILABLE | AUTH_ARGON2_CAPACITY | EMAIL_DELIVERY_BACKLOGGED | AUTH_WEB_SESSION_UNAVAILABLE | REDIS_UNAVAILABLE | RETRY_BUDGET_UNAVAILABLE | AVATAR_STORAGE_UNAVAILABLE | SPEAKING_AUDIO_STORAGE_UNAVAILABLE | WRITING_CHART_STORAGE_UNAVAILABLE | SERVICE_OVERLOADED | AI_SERVICE_THROTTLED | AI_SERVICE_UNAVAILABLE | AUTH_MFA_UNAVAILABLE",
+            "headers": {
+              "Retry-After": {
+                "description": "Present whenever the error includes retry_after_ms: the same wait in whole seconds, rounded up.",
+                "schema": {
+                  "type": "string",
+                  "pattern": "^[0-9]+$"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "required": ["error"],
+                  "properties": {
+                    "error": {
+                      "additionalProperties": true,
+                      "type": "object",
+                      "required": [
+                        "code",
+                        "message",
+                        "request_id",
+                        "retryable"
+                      ],
+                      "properties": {
+                        "code": {
+                          "x-extensible-enum": [
+                            "IDENTITY_PROVIDER_UNAVAILABLE",
+                            "IDENTITY_JWKS_SOURCE_UNAVAILABLE",
+                            "IDENTITY_CONFIG_CACHE_UNAVAILABLE",
+                            "DATABASE_UNAVAILABLE",
+                            "AUTH_ARGON2_CAPACITY",
+                            "EMAIL_DELIVERY_BACKLOGGED",
+                            "AUTH_WEB_SESSION_UNAVAILABLE",
+                            "REDIS_UNAVAILABLE",
+                            "RETRY_BUDGET_UNAVAILABLE",
+                            "AVATAR_STORAGE_UNAVAILABLE",
+                            "SPEAKING_AUDIO_STORAGE_UNAVAILABLE",
+                            "WRITING_CHART_STORAGE_UNAVAILABLE",
+                            "SERVICE_OVERLOADED",
+                            "AI_SERVICE_THROTTLED",
+                            "AI_SERVICE_UNAVAILABLE",
+                            "AUTH_MFA_UNAVAILABLE"
+                          ],
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "request_id": {
+                          "type": "string"
+                        },
+                        "retryable": {
+                          "type": "boolean"
+                        },
+                        "retry_after_ms": {
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "details": {
+                          "additionalProperties": true,
+                          "type": "object",
+                          "properties": {}
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "head": {
+        "operationId": "auth.mfa.status.head",
+        "summary": "Retrieve response headers",
+        "x-identity-scope": "none",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CorrelationId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; same headers as GET, without a response body.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": ["no-store"]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Same status as GET, without a response body."
+          },
+          "429": {
+            "description": "Same status as GET, without a response body.",
+            "headers": {
+              "Retry-After": {
+                "description": "Present whenever the error includes retry_after_ms: the same wait in whole seconds, rounded up.",
+                "schema": {
+                  "type": "string",
+                  "pattern": "^[0-9]+$"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Same status as GET, without a response body."
+          },
+          "503": {
+            "description": "Same status as GET, without a response body."
+          }
+        },
+        "description": "Returns the same status and headers as GET without a response body.",
+        "x-internal": true
+      }
+    },
+    "/v1/auth/mfa/recovery-codes/regenerate": {
+      "post": {
+        "operationId": "auth.mfa.recovery_codes.regenerate",
+        "summary": "Replace the signed-in account recovery codes",
+        "x-identity-scope": "none",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CorrelationId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "type": "object",
+                "required": ["password", "code", "recovery_codes_version"],
+                "properties": {
+                  "password": {
+                    "minLength": 12,
+                    "maxLength": 128,
+                    "description": "12–128 Unicode code points; no normalization.",
+                    "type": "string"
+                  },
+                  "code": {
+                    "pattern": "^\\d{6}$",
+                    "type": "string"
+                  },
+                  "recovery_codes_version": {
+                    "pattern": "^[a-f0-9]{64}$",
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Eight new recovery codes, shown once. The previous set is invalid.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": ["no-store"]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "required": ["data", "meta"],
+                  "properties": {
+                    "data": {
+                      "additionalProperties": true,
+                      "type": "object",
+                      "required": ["recovery_codes"],
+                      "properties": {
+                        "recovery_codes": {
+                          "minItems": 8,
+                          "maxItems": 8,
+                          "type": "array",
+                          "items": {
+                            "pattern": "^[A-Z2-7]{4}(?:-[A-Z2-7]{4}){3}$",
+                            "type": "string"
+                          }
+                        }
+                      }
+                    },
+                    "meta": {
+                      "additionalProperties": true,
+                      "type": "object",
+                      "required": ["request_id"],
+                      "properties": {
+                        "request_id": {
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "409": {
+            "description": "The recovery code set changed. Read the MFA status before trying again.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "required": ["error"],
+                  "properties": {
+                    "error": {
+                      "additionalProperties": true,
+                      "type": "object",
+                      "required": [
+                        "code",
+                        "message",
+                        "request_id",
+                        "retryable"
+                      ],
+                      "properties": {
+                        "code": {
+                          "x-extensible-enum": ["AUTH_RECOVERY_CODES_STALE"],
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "request_id": {
+                          "type": "string"
+                        },
+                        "retryable": {
+                          "type": "boolean"
+                        },
+                        "retry_after_ms": {
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "details": {
+                          "additionalProperties": true,
+                          "type": "object",
+                          "properties": {}
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/AuthRateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "description": "IDENTITY_PROVIDER_UNAVAILABLE | IDENTITY_JWKS_SOURCE_UNAVAILABLE | IDENTITY_CONFIG_CACHE_UNAVAILABLE | DATABASE_UNAVAILABLE | AUTH_ARGON2_CAPACITY | EMAIL_DELIVERY_BACKLOGGED | AUTH_WEB_SESSION_UNAVAILABLE | REDIS_UNAVAILABLE | RETRY_BUDGET_UNAVAILABLE | AVATAR_STORAGE_UNAVAILABLE | SPEAKING_AUDIO_STORAGE_UNAVAILABLE | WRITING_CHART_STORAGE_UNAVAILABLE | SERVICE_OVERLOADED | AI_SERVICE_THROTTLED | AI_SERVICE_UNAVAILABLE | AUTH_MFA_UNAVAILABLE",
+            "headers": {
+              "Retry-After": {
+                "description": "Present whenever the error includes retry_after_ms: the same wait in whole seconds, rounded up.",
+                "schema": {
+                  "type": "string",
+                  "pattern": "^[0-9]+$"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "required": ["error"],
+                  "properties": {
+                    "error": {
+                      "additionalProperties": true,
+                      "type": "object",
+                      "required": [
+                        "code",
+                        "message",
+                        "request_id",
+                        "retryable"
+                      ],
+                      "properties": {
+                        "code": {
+                          "x-extensible-enum": [
+                            "IDENTITY_PROVIDER_UNAVAILABLE",
+                            "IDENTITY_JWKS_SOURCE_UNAVAILABLE",
+                            "IDENTITY_CONFIG_CACHE_UNAVAILABLE",
+                            "DATABASE_UNAVAILABLE",
+                            "AUTH_ARGON2_CAPACITY",
+                            "EMAIL_DELIVERY_BACKLOGGED",
+                            "AUTH_WEB_SESSION_UNAVAILABLE",
+                            "REDIS_UNAVAILABLE",
+                            "RETRY_BUDGET_UNAVAILABLE",
+                            "AVATAR_STORAGE_UNAVAILABLE",
+                            "SPEAKING_AUDIO_STORAGE_UNAVAILABLE",
+                            "WRITING_CHART_STORAGE_UNAVAILABLE",
+                            "SERVICE_OVERLOADED",
+                            "AI_SERVICE_THROTTLED",
+                            "AI_SERVICE_UNAVAILABLE",
+                            "AUTH_MFA_UNAVAILABLE"
+                          ],
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "request_id": {
+                          "type": "string"
+                        },
+                        "retryable": {
+                          "type": "boolean"
+                        },
+                        "retry_after_ms": {
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "details": {
+                          "additionalProperties": true,
+                          "type": "object",
+                          "properties": {}
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -9240,9 +10960,19 @@
                           "const": "Bearer",
                           "type": "string"
                         },
+                        "dpop_bound": {
+                          "description": "Present and true when the access token is bound to a DPoP proof key. In enforce mode, Bearer presentations of Web Session tokens are rejected.",
+                          "const": true,
+                          "type": "boolean"
+                        },
                         "expires_in": {
                           "const": 900,
                           "type": "number"
+                        },
+                        "csrf_token": {
+                          "pattern": "^[A-Za-z0-9_-]{43}$",
+                          "description": "Cross-site BFF forwarding only (ADR-0157): the CSRF token bound to this refresh session, returned when the request carried the Customer Web BFF client secret. The BFF delivers it to the browser, which presents it back in X-AIHUB-CSRF-Token on forwarded refresh and logout calls; refresh rotation issues a new one.",
+                          "type": "string"
                         }
                       }
                     },
@@ -9552,6 +11282,15 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/CorrelationId"
+          },
+          {
+            "name": "X-AIHUB-CSRF-Token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Cross-site BFF forwarding only, when the request carries the Customer Web BFF client secret. On login: the pre-login CSRF token the BFF derives from that secret. On refresh and logout: the CSRF token bound to the refresh session, as last returned in the login or refresh response. A forwarded call without a valid token is refused."
           }
         ],
         "requestBody": {
@@ -9603,9 +11342,19 @@
                           "const": "Bearer",
                           "type": "string"
                         },
+                        "dpop_bound": {
+                          "description": "Present and true when the access token is bound to a DPoP proof key. In enforce mode, Bearer presentations of Web Session tokens are rejected.",
+                          "const": true,
+                          "type": "boolean"
+                        },
                         "expires_in": {
                           "const": 900,
                           "type": "number"
+                        },
+                        "csrf_token": {
+                          "pattern": "^[A-Za-z0-9_-]{43}$",
+                          "description": "Cross-site BFF forwarding only (ADR-0157): the CSRF token bound to this refresh session, returned when the request carried the Customer Web BFF client secret. The BFF delivers it to the browser, which presents it back in X-AIHUB-CSRF-Token on forwarded refresh and logout calls; refresh rotation issues a new one.",
+                          "type": "string"
                         }
                       }
                     },
@@ -9681,6 +11430,9 @@
           },
           "500": {
             "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
           }
         }
       }
@@ -9698,6 +11450,15 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/CorrelationId"
+          },
+          {
+            "name": "X-AIHUB-CSRF-Token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Cross-site BFF forwarding only, when the request carries the Customer Web BFF client secret. On login: the pre-login CSRF token the BFF derives from that secret. On refresh and logout: the CSRF token bound to the refresh session, as last returned in the login or refresh response. A forwarded call without a valid token is refused."
           }
         ],
         "requestBody": {
@@ -9735,6 +11496,9 @@
           },
           "500": {
             "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
           }
         }
       }
@@ -9803,6 +11567,9 @@
           "401": {
             "$ref": "#/components/responses/Error401"
           },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
           "500": {
             "$ref": "#/components/responses/Error500"
           },
@@ -9840,6 +11607,9 @@
           "401": {
             "description": "Same status as GET, without a response body."
           },
+          "429": {
+            "description": "Same status as GET, without a response body."
+          },
           "500": {
             "description": "Same status as GET, without a response body."
           },
@@ -9847,7 +11617,8 @@
             "description": "Same status as GET, without a response body."
           }
         },
-        "description": "Returns the same status and headers as GET without a response body."
+        "description": "Returns the same status and headers as GET without a response body.",
+        "x-internal": true
       }
     },
     "/v1/auth/web-sessions": {
@@ -10053,7 +11824,78 @@
             "$ref": "#/components/responses/Error500"
           },
           "503": {
-            "$ref": "#/components/responses/Error503"
+            "description": "IDENTITY_PROVIDER_UNAVAILABLE | IDENTITY_JWKS_SOURCE_UNAVAILABLE | IDENTITY_CONFIG_CACHE_UNAVAILABLE | DATABASE_UNAVAILABLE | AUTH_ARGON2_CAPACITY | EMAIL_DELIVERY_BACKLOGGED | AUTH_WEB_SESSION_UNAVAILABLE | REDIS_UNAVAILABLE | RETRY_BUDGET_UNAVAILABLE | AVATAR_STORAGE_UNAVAILABLE | SPEAKING_AUDIO_STORAGE_UNAVAILABLE | WRITING_CHART_STORAGE_UNAVAILABLE | SERVICE_OVERLOADED | AI_SERVICE_THROTTLED | AI_SERVICE_UNAVAILABLE | AUTH_MFA_UNAVAILABLE",
+            "headers": {
+              "Retry-After": {
+                "description": "Present whenever the error includes retry_after_ms: the same wait in whole seconds, rounded up.",
+                "schema": {
+                  "type": "string",
+                  "pattern": "^[0-9]+$"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "required": ["error"],
+                  "properties": {
+                    "error": {
+                      "additionalProperties": true,
+                      "type": "object",
+                      "required": [
+                        "code",
+                        "message",
+                        "request_id",
+                        "retryable"
+                      ],
+                      "properties": {
+                        "code": {
+                          "x-extensible-enum": [
+                            "IDENTITY_PROVIDER_UNAVAILABLE",
+                            "IDENTITY_JWKS_SOURCE_UNAVAILABLE",
+                            "IDENTITY_CONFIG_CACHE_UNAVAILABLE",
+                            "DATABASE_UNAVAILABLE",
+                            "AUTH_ARGON2_CAPACITY",
+                            "EMAIL_DELIVERY_BACKLOGGED",
+                            "AUTH_WEB_SESSION_UNAVAILABLE",
+                            "REDIS_UNAVAILABLE",
+                            "RETRY_BUDGET_UNAVAILABLE",
+                            "AVATAR_STORAGE_UNAVAILABLE",
+                            "SPEAKING_AUDIO_STORAGE_UNAVAILABLE",
+                            "WRITING_CHART_STORAGE_UNAVAILABLE",
+                            "SERVICE_OVERLOADED",
+                            "AI_SERVICE_THROTTLED",
+                            "AI_SERVICE_UNAVAILABLE",
+                            "AUTH_MFA_UNAVAILABLE"
+                          ],
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "request_id": {
+                          "type": "string"
+                        },
+                        "retryable": {
+                          "type": "boolean"
+                        },
+                        "retry_after_ms": {
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "details": {
+                          "additionalProperties": true,
+                          "type": "object",
+                          "properties": {}
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -10309,6 +12151,30 @@
                     "maxLength": 512,
                     "description": "The opaque token AIHUB returned when the Web Session was created. Expired, revoked, unknown, and malformed tokens all fail alike.",
                     "type": "string"
+                  },
+                  "client_proof_key": {
+                    "additionalProperties": false,
+                    "description": "Valid public JWK (ES256, P-256) the client signs DPoP proofs with. When first bound to a Web Session, it is stored by thumbprint; later exchanges must use the same key. The access token is bound through `cnf.jkt` and the response adds `dpop_bound: true`. Send DPoP proofs after the server is in `verify` or `enforce`; while it is `off`, use Bearer.",
+                    "type": "object",
+                    "required": ["kty", "crv", "x", "y"],
+                    "properties": {
+                      "kty": {
+                        "const": "EC",
+                        "type": "string"
+                      },
+                      "crv": {
+                        "const": "P-256",
+                        "type": "string"
+                      },
+                      "x": {
+                        "pattern": "^[A-Za-z0-9_-]{43}$",
+                        "type": "string"
+                      },
+                      "y": {
+                        "pattern": "^[A-Za-z0-9_-]{43}$",
+                        "type": "string"
+                      }
+                    }
                   }
                 }
               }
@@ -10346,9 +12212,19 @@
                           "const": "Bearer",
                           "type": "string"
                         },
+                        "dpop_bound": {
+                          "description": "Present and true when the access token is bound to a DPoP proof key. In enforce mode, Bearer presentations of Web Session tokens are rejected.",
+                          "const": true,
+                          "type": "boolean"
+                        },
                         "expires_in": {
                           "const": 900,
                           "type": "number"
+                        },
+                        "csrf_token": {
+                          "pattern": "^[A-Za-z0-9_-]{43}$",
+                          "description": "Cross-site BFF forwarding only (ADR-0157): the CSRF token bound to this refresh session, returned when the request carried the Customer Web BFF client secret. The BFF delivers it to the browser, which presents it back in X-AIHUB-CSRF-Token on forwarded refresh and logout calls; refresh rotation issues a new one.",
+                          "type": "string"
                         }
                       }
                     },
@@ -10438,7 +12314,7 @@
       "post": {
         "operationId": "auth.web_sessions.logout",
         "summary": "Revoke a Web Session",
-        "description": "Server-to-server only, Customer Web BFF. Idempotent and quiet: a valid, already-revoked, unknown, expired, and malformed token all answer the same bodyless 204, so a stale tab or a repeated logout never shows a confusing error and no caller can probe which sessions exist. Only the presented session is revoked — the account’s other devices stay signed in. The Web Session token travels in this body and nowhere else; offered in a cookie, an authorization header, or a query parameter it is read from nowhere, so nothing is revoked. A password reset is what ends every Web Session of an account; there is no log-out-all-devices route. A JWT signed before a logout stays valid for up to 15 minutes.",
+        "description": "Server-to-server only, Customer Web BFF. Idempotent and quiet: a valid, already-revoked, unknown, expired, and malformed token all answer the same bodyless 204, so a stale tab or a repeated logout never shows a confusing error and no caller can probe which sessions exist. Only the presented session is revoked — the account’s other devices stay signed in. The Web Session token travels in this body and nowhere else: a request that also carries a cookie, an authorization header, or a query parameter is refused with 400 rather than answering a 204 that revoked nothing. A password reset is what ends every Web Session of an account; there is no log-out-all-devices route. A JWT signed before a logout stays valid for up to 15 minutes.",
         "x-identity-scope": "none",
         "security": [
           {
@@ -10483,7 +12359,52 @@
             }
           },
           "400": {
-            "$ref": "#/components/responses/Error400"
+            "description": "Malformed request, or a Web Session token offered outside the request body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "required": ["error"],
+                  "properties": {
+                    "error": {
+                      "additionalProperties": true,
+                      "type": "object",
+                      "required": [
+                        "code",
+                        "message",
+                        "request_id",
+                        "retryable"
+                      ],
+                      "properties": {
+                        "code": {
+                          "x-extensible-enum": ["INVALID_REQUEST"],
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "request_id": {
+                          "type": "string"
+                        },
+                        "retryable": {
+                          "type": "boolean"
+                        },
+                        "retry_after_ms": {
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "details": {
+                          "additionalProperties": true,
+                          "type": "object",
+                          "properties": {}
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
           },
           "401": {
             "description": "Client secret missing or wrong",
