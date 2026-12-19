@@ -592,7 +592,7 @@ test("Speaking lists the failures AIHUB can return and the shared retry policy",
   const heads = (
     await errors.locator("article .aihub-endpoint-head").allTextContents()
   ).map((text) => text.trim());
-  expect(heads).toHaveLength(18);
+  expect(heads).toHaveLength(SPEAKING_ERROR_CODES.length);
   heads.forEach((head, i) => {
     expect(
       head.startsWith(`${SPEAKING_ERROR_STATUSES[i]}${SPEAKING_ERROR_CODES[i]}`)
