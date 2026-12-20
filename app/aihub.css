@@ -1,5 +1,5 @@
 /*
- * Style cho các trang AIHub tự viết (/product/[slug], /demo).
+ * Style cho các trang EduAI tự viết (/product/[slug], /demo).
  *
  * Cố tình KHÔNG dùng Tailwind: layout đang nạp meltano-source.css cho 14 trang
  * mirror, mà preflight của Tailwind sẽ reset và làm vỡ toàn bộ số trang đó.

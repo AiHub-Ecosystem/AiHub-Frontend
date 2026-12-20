@@ -1,9 +1,15 @@
 import type { Metadata } from "next";
-import { IBM_Plex_Mono, Plus_Jakarta_Sans } from "next/font/google";
+import {
+  Be_Vietnam_Pro,
+  Hanken_Grotesk,
+  IBM_Plex_Mono,
+  Plus_Jakarta_Sans,
+} from "next/font/google";
 
 import { HydrationMarker } from "@/components/hydration-marker";
 import { AccountAvatarMenu } from "@/components/account-avatar-menu";
 import { MirrorInteractions } from "@/components/mirror-interactions";
+import { SiteChromeGate } from "@/components/site-chrome-gate";
 import { SiteFooter, SiteHeader } from "@/components/site-chrome";
 import "./meltano-source.css";
 import "./chrome-overrides.css";
@@ -36,6 +42,20 @@ const plusJakartaSans = Plus_Jakarta_Sans({
 // 400, 500 and 700 are the weights the demo asks for. It also asks for 800 in
 // three places, which this family does not have; the browser takes 700 rather
 // than synthesising a heavier face.
+const beVietnamPro = Be_Vietnam_Pro({
+  subsets: ["latin", "latin-ext", "vietnamese"],
+  weight: ["800"],
+  display: "swap",
+  variable: "--font-be-vietnam-pro",
+});
+
+const hankenGrotesk = Hanken_Grotesk({
+  subsets: ["latin", "latin-ext", "vietnamese"],
+  weight: ["400", "500", "600"],
+  display: "swap",
+  variable: "--font-hanken-grotesk",
+});
+
 const ibmPlexMono = IBM_Plex_Mono({
   subsets: ["latin", "latin-ext", "vietnamese"],
   weight: ["400", "500", "700"],
@@ -44,7 +64,7 @@ const ibmPlexMono = IBM_Plex_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "AIHub",
+  title: "EduAI",
   description: "Marketplace và developer portal cho các API AI.",
 };
 
@@ -53,7 +73,7 @@ export default function RootLayout({
 }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html
-      className={`${plusJakartaSans.variable} ${ibmPlexMono.variable}`}
+      className={`${plusJakartaSans.variable} ${beVietnamPro.variable} ${hankenGrotesk.variable} ${ibmPlexMono.variable}`}
       lang="vi"
     >
       <head>
@@ -65,10 +85,14 @@ export default function RootLayout({
       </head>
       <body>
         <MirrorInteractions />
-        <SiteHeader />
+        <SiteChromeGate>
+          <SiteHeader />
+        </SiteChromeGate>
         <AccountAvatarMenu />
         {children}
-        <SiteFooter />
+        <SiteChromeGate>
+          <SiteFooter />
+        </SiteChromeGate>
         <HydrationMarker />
       </body>
     </html>

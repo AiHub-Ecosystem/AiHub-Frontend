@@ -4,7 +4,7 @@ const props = [
   [
     "Reduce",
     "cost",
-    "Pay for the workloads you actually run. Costs stay predictable as usage grows, whether you self-manage or use managed AiHub APIs.",
+    "Pay for the workloads you actually run. Costs stay predictable as usage grows, whether you self-manage or use managed EduAI APIs.",
     "/product",
   ],
   [

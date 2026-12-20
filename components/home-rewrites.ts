@@ -1,5 +1,5 @@
 /**
- * Viết lại nội dung trang chủ (data/mirror/home.html) từ Meltano sang AIHub.
+ * Viết lại nội dung trang chủ (data/mirror/home.html) từ Meltano sang EduAI.
  *
  * Chỉ áp dụng cho home.html, không áp dụng cho 13 trang mirror còn lại —
  * những trang đó chưa được yêu cầu viết lại.
@@ -8,11 +8,11 @@
  * của nó (`<div class="X section">`), rồi hoặc xoá cả khối (bằng chứng xã hội
  * không thật: logo khách hàng, cộng đồng Slack/GitHub, blog preview trỏ sang
  * trang Meltano chưa chuyển đổi, lưới 600+ connector) hoặc thay nguyên khối
- * bằng nội dung AIHub thật.
+ * bằng nội dung EduAI thật.
  *
  * Khối "workflow" (Model/Extract-Load/Transform/Analytics/Orchestrate) là một
  * hướng dẫn CLI nhiều bước rất chi tiết của riêng Meltano (`meltano run`,
- * `meltano config`, YAML pipeline...), không có tương đương ở AIHub và không
+ * `meltano config`, YAML pipeline...), không có tương đương ở EduAI và không
  * đáng để cấy ghép câu lệnh giả — nên bỏ hẳn, thay bằng AIWRITING_FEATURE.
  *
  * AIWRITING_FEATURE giới thiệu TÍNH NĂNG và GIÁ TRỊ của Micro-Exercise, không
@@ -131,22 +131,22 @@ export function rewriteHomeBody(html: string): string {
       '<div class="hero-buttons"><a href="https://meetings.hubspot.com/kyle-john" ' +
       'class="btn main-btn" target="_blank" rel="noopener noreferrer">Book a demo </a></div>',
     '<h1 class="hero-title align-center">Hệ sinh thái API AI cho Giáo dục với<br>' +
-      '<em>AiHub</em></h1>' +
-      '<p class="hero-description p1 align-center">AiHub cung cấp các giải pháp API AI chuyên sâu cho các tổ chức giáo dục & EdTech — ' +
+      '<em>EduAI</em></h1>' +
+      '<p class="hero-description p1 align-center">EduAI cung cấp các giải pháp API AI chuyên sâu cho các tổ chức giáo dục & EdTech — ' +
       'từ sinh bài tập cá nhân hoá, chấm điểm tự động, đến trợ lý học tập AI thông minh.</p>' +
       '<div class="hero-buttons"><a href="/demo" class="btn main-btn">Khám phá giải pháp</a></div>',
   );
 
-  // Logo khách hàng (CitySprint, Little Bike, ...) — không có thật cho AIHub.
+  // Logo khách hàng (CitySprint, Little Bike, ...) — không có thật cho EduAI.
   out = removeSection(out, LOGOS_START, SOURCES_START);
-  // Lưới 600+ connector — khái niệm ETL, không áp dụng cho AIHub.
+  // Lưới 600+ connector — khái niệm ETL, không áp dụng cho EduAI.
   out = removeSection(out, SOURCES_START, PARAGRAPHS_START);
   // 4 giá trị cốt lõi — giữ cấu trúc, đổi nội dung.
   out = replaceSection(out, PARAGRAPHS_START, WORKFLOW_START, VALUE_PROPS);
   // Hướng dẫn CLI Model/Extract-Load/Transform/Analytics/Orchestrate — thay
   // bằng khối giới thiệu tính năng & giá trị của AIWriting Micro-Exercise.
   out = replaceSection(out, WORKFLOW_START, COMMUNITY_START, AIWRITING_FEATURE);
-  // Cộng đồng Slack/GitHub — số liệu của Meltano, không có thật cho AIHub.
+  // Cộng đồng Slack/GitHub — số liệu của Meltano, không có thật cho EduAI.
   out = removeSection(out, COMMUNITY_START, BLOG_START);
   // Blog preview — trỏ sang /blog vẫn còn nguyên nội dung Meltano.
   out = removeSection(out, BLOG_START, CTA_START);

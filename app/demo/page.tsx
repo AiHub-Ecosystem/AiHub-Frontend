@@ -3,8 +3,8 @@ import { DemoCatalog } from "./demo-catalog";
 import "../aihub.css";
 
 export const metadata: Metadata = {
-  title: "Demo — AIHub",
-  description: "Chạy thử các API của AIHub ngay trên trình duyệt.",
+  title: "Demo — EduAI",
+  description: "Chạy thử các API của EduAI ngay trên trình duyệt.",
 };
 
 export default function Page() {

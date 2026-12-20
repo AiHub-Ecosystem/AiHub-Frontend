@@ -107,7 +107,7 @@ test("the account menu reads the username and empty avatar from their own routes
   );
 });
 
-test("upload and replace send image bytes only to storage, then confirm with AIHUB", async ({
+test("upload and replace send image bytes only to storage, then confirm with EduAI", async ({
   page,
   request,
 }) => {
@@ -289,7 +289,7 @@ test("an untrusted upload origin is rejected before browser PUT", async ({
   );
 });
 
-test("AIHUB authorization denial is actionable and preserves the current Avatar", async ({
+test("EduAI authorization denial is actionable and preserves the current Avatar", async ({
   page,
   request,
 }) => {

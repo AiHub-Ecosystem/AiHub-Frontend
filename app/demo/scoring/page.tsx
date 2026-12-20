@@ -4,8 +4,8 @@ import "../../aihub.css";
 import "./scoring.css";
 
 export const metadata: Metadata = {
-  title: "Demo — AI Chấm điểm — AIHub",
-  description: "Chạy thử API chấm bài IELTS Writing Task 1 và Task 2 của AIHub.",
+  title: "Demo — AI Chấm điểm — EduAI",
+  description: "Chạy thử API chấm bài IELTS Writing Task 1 và Task 2 của EduAI.",
 };
 
 export const dynamic = "force-dynamic";

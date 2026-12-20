@@ -8,7 +8,7 @@ export function isDemoIdentityMode(value: unknown): value is DemoIdentityMode {
   return value === "declared_id" || value === "signed_assertion";
 }
 
-/** The demo checks only safe header bytes and size; JWT validation belongs to AIHUB. */
+/** The demo checks only safe header bytes and size; JWT validation belongs to EduAI. */
 export function isDemoUserIdentity(value: unknown): value is string {
   return (
     typeof value === "string" &&

@@ -12,7 +12,7 @@ const membership = (
   id = "org-123456789"
 ): OrganizationMembership => ({
   id,
-  name: "AIHub",
+  name: "EduAI",
   status,
   membershipRole: role,
   entitlements: ["writing"],
@@ -47,7 +47,7 @@ describe("organization routing", () => {
 
 describe("Organization name validation", () => {
   it("trims and counts Unicode characters like the backend", () => {
-    expect(validatedOrganizationName("  AIHub  ")).toBe("AIHub");
+    expect(validatedOrganizationName("  EduAI  ")).toBe("EduAI");
     expect(validatedOrganizationName("😀".repeat(100))).toBe("😀".repeat(100));
     expect(validatedOrganizationName("😀".repeat(101))).toBeNull();
     expect(validatedOrganizationName("   ")).toBeNull();

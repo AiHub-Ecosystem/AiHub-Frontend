@@ -107,7 +107,7 @@ export function OrganizationIdentityDialog({
         <DialogHeader>
           <DialogTitle>Cấu hình identity · {organizationName}</DialogTitle>
           <DialogDescription id="organization-identity-description">
-            Cung cấp issuer và public JWKS để AIHUB xác minh User Assertions.
+            Cung cấp issuer và public JWKS để EduAI xác minh User Assertions.
           </DialogDescription>
         </DialogHeader>
         {loading && <p role="status">Đang tải cấu hình…</p>}

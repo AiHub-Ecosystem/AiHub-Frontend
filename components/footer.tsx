@@ -69,13 +69,13 @@ export function Footer() {
               <AiHubLogo />
             </div>
             <p className="mt-5 max-w-sm text-soft">
-              Stay current with all things AiHub. AI trends, tutorials, and product
+              Stay current with all things EduAI. AI trends, tutorials, and product
               updates — straight to your inbox.
             </p>
 
             {subscribed ? (
               <div className="mt-6 rounded-2xl border border-brand-green/50 bg-brand-green/10 px-5 py-4 text-sm font-semibold text-brand-green">
-                You&apos;re in! Welcome to AiHub.
+                You&apos;re in! Welcome to EduAI.
               </div>
             ) : (
               <form
@@ -136,7 +136,7 @@ export function Footer() {
         </div>
 
         <div className="mt-14 flex flex-col items-start justify-between gap-4 border-t border-line pt-8 sm:flex-row sm:items-center">
-          <div className="text-sm text-soft">© AiHub 2026 · AI API Ecosystem Platform</div>
+          <div className="text-sm text-soft">© EduAI 2026 · AI API Ecosystem Platform</div>
           <div className="flex flex-wrap items-center gap-6">
             <Link href="/terms-of-service" className="text-sm text-soft transition-colors hover:text-brand-blue">
               Terms of Service

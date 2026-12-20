@@ -16,7 +16,7 @@ import type { MintedOrganizationApiKey } from "@/lib/api-keys";
 const idempotencyKey = "6f1ed729-8d92-4fa6-8e87-0fe6e71e9a17";
 
 /**
- * The real Speaking question AIHUB publishes, written out as literals rather
+ * The real Speaking question EduAI publishes, written out as literals rather
  * than read from the shared example data, so moving the example question can
  * never pass this suite by construction.
  */
@@ -24,7 +24,7 @@ const REAL_QUESTION_ID = "p1_do-you-enjoy-living-in-your-city-or-hometown";
 const REAL_PROMPT_TEXT = "Do you enjoy living in your city or hometown?";
 
 /**
- * The Published sample answer AIHUB publishes for REAL_QUESTION_ID, written
+ * The Published sample answer EduAI publishes for REAL_QUESTION_ID, written
  * out as a literal rather than read from the shared example data, so moving
  * the URL there can never pass this suite by construction.
  */
@@ -210,7 +210,7 @@ describe("Writing Task 1 Sample request", () => {
     );
   });
 
-  it("sends the chart AIHUB publishes, so the command runs as copied", () => {
+  it("sends the chart EduAI publishes, so the command runs as copied", () => {
     const sample = task1();
     const image = sample?.body.find((field) => field.field === "image_url");
 
@@ -225,11 +225,11 @@ describe("Writing Task 1 Sample request", () => {
     ).toMatch(/telephone calls in the UK/);
   });
 
-  it("says AIHUB's image works and warns when a replacement is unreachable", () => {
+  it("says EduAI's image works and warns when a replacement is unreachable", () => {
     const note = task1()?.note ?? "";
 
     expect(note).not.toMatch(/URL giữ chỗ/);
-    expect(note).toMatch(/biểu đồ mẫu AIHUB công bố/);
+    expect(note).toMatch(/biểu đồ mẫu EduAI công bố/);
     expect(note).toMatch(/thay bằng ảnh biểu đồ của bạn/);
     expect(note).toMatch(/yêu cầu vẫn có thể trả kết quả không chính xác/);
   });
@@ -430,7 +430,7 @@ describe("Speaking Sample request", () => {
     }
   });
 
-  it("says the answer is AIHUB's and how to grade your own audio", () => {
+  it("says the answer is EduAI's and how to grade your own audio", () => {
     const note =
       sampleFor(mintedKey({ scopes: ["speaking.grade"] }), "speaking", false)
         ?.note ?? "";
@@ -441,7 +441,7 @@ describe("Speaking Sample request", () => {
     expect(note).toMatch(/audio_url.*s3\.wispace\.app/);
   });
 
-  it("names a question in AIHUB's catalog and says where the IDs come from", () => {
+  it("names a question in EduAI's catalog and says where the IDs come from", () => {
     const sample = sampleFor(
       mintedKey({ scopes: ["speaking.grade"] }),
       "speaking",

@@ -24,7 +24,7 @@ const contractPath =
   );
 const contractDocument = JSON.parse(readFileSync(contractPath, "utf8"));
 const validateContract = createContractValidator(contractDocument);
-// AIHUB contract 1.4.0 paginates the roster and adds `member_count`. The
+// EduAI contract 1.4.0 paginates the roster and adds `member_count`. The
 // pinned contract closes these objects, so the mock sends the new fields only
 // when the contract it validates against declares them. Drop this switch once
 // the pin is at 1.4.0 or later.
@@ -110,6 +110,51 @@ let organizationConfig = {
   apiKeyListUnavailable: false,
   identityConfigs: {},
 };
+// Manual `npm run dev:e2e` sessions have no test to seed the roster. With
+// AIHUB_MOCK_SEED_ORGANIZATION=1 the mock starts with one owned Organization so
+// valid@example.test can open every Console page; tests reset it as usual.
+if (process.env.AIHUB_MOCK_SEED_ORGANIZATION === "1")
+  organizationConfig.roster = [
+    {
+      organization_id: "org-dev-preview",
+      name: "Dev Preview Org",
+      status: "active",
+      identity_configured: false,
+      entitlements: ["writing", "speaking"],
+      membership: { role: "owner" },
+      members: [
+        { username: "owner", role: "owner" },
+        { username: "trieu", role: "admin" },
+        { username: "kiet", role: "member" },
+      ],
+      audit_events: [
+        {
+          event_id: "oae_01M3B7FRTFBA7ZEN6YJP8KCB02",
+          action: "api_key.created",
+          outcome: "applied",
+          actor_source: "authenticated_user",
+          target_type: "api_key",
+          target_label: "WISPACE production",
+          detail: {},
+          actor_username: "trieu",
+          originating_request_id: "req_01M3B7FRTFBA7ZEN6YJP8KCBE2",
+          occurred_at: "2026-12-12T02:55:00.000Z",
+        },
+        {
+          event_id: "oae_01M3B7FRTFBA7ZEN6YJP8KCB01",
+          action: "organization.created",
+          outcome: "applied",
+          actor_source: "authenticated_user",
+          target_type: "organization",
+          target_label: "Dev Preview Org",
+          detail: {},
+          actor_username: "owner",
+          originating_request_id: "req_01M3B7FRTFBA7ZEN6YJP8KCBE1",
+          occurred_at: "2026-12-01T01:20:00.000Z",
+        },
+      ],
+    },
+  ];
 const createdOrganizations = new Map();
 let createdOrganizationSequence = 0;
 let uncertainCreationUsed = false;
@@ -280,7 +325,7 @@ const server = createServer(async (request, response) => {
     const token = scheme ? authorization.slice(scheme.length + 1) : null;
     if (token && boundAccessTokens.has(token)) {
       if (scheme === "Bearer") {
-        // AIHUB is in verify mode: Bearer still works for bound tokens.
+        // EduAI is in verify mode: Bearer still works for bound tokens.
         authRequests.push({ path: "dpop", scheme: "bearer", proofValid: null });
       } else {
         const proofValid = verifyDpopProof(request.headers.dpop, {
@@ -480,7 +525,7 @@ const server = createServer(async (request, response) => {
     if (pathname === "/docs") {
       const html = `<!doctype html>
 <html>
-<head><title>AIHUB API Reference</title><meta charset="utf-8" /></head>
+<head><title>EduAI API Reference</title><meta charset="utf-8" /></head>
 <body>
   <form action="/docs" method="get">
     <label for="api-version">API version</label>
@@ -712,6 +757,88 @@ const server = createServer(async (request, response) => {
         ...(rosterIsPaginated && { next_cursor: null }),
       },
       meta: { request_id: "req_01M3B7FRTFBA7ZEN6YJP8KCBEY" },
+    });
+    return;
+  }
+
+  const organizationResourceMatch = pathname.match(
+    /^\/v1\/organizations\/([^/]+)\/(members|invitations|audit-events)$/
+  );
+  if (organizationResourceMatch && ["GET", "POST"].includes(request.method)) {
+    const organizationId = decodeURIComponent(organizationResourceMatch[1]);
+    const resource = organizationResourceMatch[2];
+    const membership = organizationConfig.roster.find(
+      (item) => item.organization_id === organizationId
+    );
+    organizationRequests.push({
+      method: request.method,
+      path: resource,
+      organizationId,
+    });
+    const role = membership?.membership?.role;
+    if (
+      !membership ||
+      !["owner", "admin"].includes(role) ||
+      (resource !== "audit-events" && membership.status !== "active") ||
+      (request.method === "POST" && resource !== "invitations")
+    ) {
+      sendJson(response, 403, { error: { code: "FORBIDDEN" } });
+      return;
+    }
+    const meta = { request_id: "req_01M3B7FRTFBA7ZEN6YJP8KCBEY" };
+    membership.invitations ??= [];
+    if (resource === "invitations" && request.method === "POST") {
+      const input = await readJson(request);
+      const invitation = {
+        invitation_id: `oiv_01M3B7FRTFBA7ZEN6YJP8KC${String(membership.invitations.length).padStart(3, "0")}`,
+        organization_id: organizationId,
+        email: input.email,
+        role: input.role,
+        invited_by_username: "owner",
+        created_at: new Date().toISOString(),
+        expires_at: new Date(Date.now() + 7 * 86_400_000).toISOString(),
+        status: "pending",
+        email_delivery_status: "queued",
+      };
+      membership.invitations.push(invitation);
+      sendJson(response, 201, { data: invitation, meta });
+      return;
+    }
+    if (resource === "members") {
+      sendJson(response, 200, {
+        data: {
+          members: (membership.members ?? []).map((member) => ({
+            username: member.username,
+            role: member.role,
+            status: member.status ?? "active",
+          })),
+          next_cursor: null,
+        },
+        meta,
+      });
+      return;
+    }
+    if (resource === "invitations") {
+      sendJson(response, 200, {
+        data: {
+          invitations: membership.invitations.map((invitation) => ({
+            invitation_id: invitation.invitation_id,
+            email: invitation.email,
+            role: invitation.role,
+            invited_by_username: invitation.invited_by_username,
+            created_at: invitation.created_at,
+            expires_at: invitation.expires_at,
+            status: invitation.status,
+          })),
+          next_cursor: null,
+        },
+        meta,
+      });
+      return;
+    }
+    sendJson(response, 200, {
+      data: { events: membership.audit_events ?? [], next_cursor: null },
+      meta,
     });
     return;
   }
@@ -1290,7 +1417,7 @@ const server = createServer(async (request, response) => {
       {
         data: {
           message:
-            "If the account exists and is eligible, AIHUB has accepted a request to send password reset instructions.",
+            "If the account exists and is eligible, EduAI has accepted a request to send password reset instructions.",
         },
         meta: { request_id: "req_01M3B7FRTFBA7ZEN6YJP8KCBEY" },
       },

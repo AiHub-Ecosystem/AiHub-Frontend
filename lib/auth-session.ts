@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { aihubFetch, type BffRequestHeaders } from "@/lib/aihub-fetch";
+import { isDemoSessionToken } from "@/lib/demo-auth";
 import aihubLimits from "@/data/aihub-contract/limits.json";
 import {
   appendExpiredWebSessionCookies,
@@ -30,8 +31,11 @@ export const WEB_SESSION_TTL_SECONDS = 30 * 24 * 60 * 60;
 const ACCESS_TOKEN_EARLY_MS = 60_000;
 
 export function endUserIpFromHeaders(headers: Pick<Headers, "get">) {
-  // The VPS nginx overwrites X-Real-IP; AIHUB validates it at the trust boundary.
-  return headers.get("x-real-ip") ?? undefined;
+  // The VPS nginx overwrites X-Real-IP; EduAI validates it at the trust boundary.
+  const ip = headers.get("x-real-ip");
+  if (ip) return ip;
+  // Local dev has no nginx in front, so EduAI would refuse every sign-in.
+  return process.env.NODE_ENV === "development" ? "127.0.0.1" : undefined;
 }
 
 type WebSession = {
@@ -42,7 +46,7 @@ type WebSession = {
 };
 
 function proofKeyThumbprint(key: PublicProofKey) {
-  // RFC 7638 over the closed P-256 JWK; byte-identical to AIHUB ADR-0176.
+  // RFC 7638 over the closed P-256 JWK; byte-identical to EduAI ADR-0176.
   return createHash("sha256")
     .update(JSON.stringify({ crv: key.crv, kty: key.kty, x: key.x, y: key.y }))
     .digest("base64url");
@@ -52,7 +56,7 @@ const sessions = new Map<string, WebSession>();
 const exchanges = new Map<string, Promise<WebSession | null>>();
 // A Web Session whose bound key was replaced stays unusable until its token
 // changes. Keeping the marker (instead of dropping the cache entry) stops a
-// later request from silently re-exchanging a key AIHUB must not accept.
+// later request from silently re-exchanging a key EduAI must not accept.
 const rejectedProofKeys = new Map<string, string>();
 
 /** The public JWK travels on every BFF request, so any instance can relay it. */
@@ -91,13 +95,25 @@ export function safeLocalPath(
 
 export function customerWebOrigin() {
   const configured = process.env.CUSTOMER_WEB_ORIGIN;
-  if (!configured) throw new Error("CUSTOMER_WEB_ORIGIN is required");
+  if (!configured) {
+    if (process.env.NODE_ENV !== "production") return "http://localhost:3000";
+    throw new Error("CUSTOMER_WEB_ORIGIN is required");
+  }
   return new URL(configured).origin;
 }
 
 export function originIsAllowed(request: Request) {
   const origin = request.headers.get("origin");
   if (!origin) return false;
+  if (process.env.NODE_ENV !== "production") {
+    try {
+      const host =
+        request.headers.get("x-forwarded-host") || request.headers.get("host");
+      if (host && new URL(origin).host === host) return true;
+    } catch {
+      return false;
+    }
+  }
   try {
     return origin === customerWebOrigin();
   } catch {
@@ -119,7 +135,7 @@ function clientSecret() {
       process.env.APP_ENV?.toLowerCase() ?? ""
     );
   if (required && !secret)
-    throw new Error("AIHUB Web Session secret is required");
+    throw new Error("EduAI Web Session secret is required");
   return secret;
 }
 
@@ -160,7 +176,7 @@ export async function readCreatedWebSession(response: Response) {
     typeof expiresAt !== "string" ||
     !Number.isFinite(Date.parse(expiresAt))
   ) {
-    throw new Error("AIHUB Web Session response is invalid");
+    throw new Error("EduAI Web Session response is invalid");
   }
   return token;
 }
@@ -184,10 +200,10 @@ async function exchangeWebSession(
       requestHeaders
     );
   } catch {
-    throw new Error("AIHUB Web Session exchange failed");
+    throw new Error("EduAI Web Session exchange failed");
   }
   if (response.status === 400 && proofKey) {
-    // An AIHUB image from before contract 1.18 rejects the unknown request
+    // An EduAI image from before contract 1.18 rejects the unknown request
     // member. Retry unbound so Bearer sign-in keeps working across the rollout.
     try {
       response = await postAihubWebSession(
@@ -197,14 +213,14 @@ async function exchangeWebSession(
         requestHeaders
       );
     } catch {
-      throw new Error("AIHUB Web Session exchange failed");
+      throw new Error("EduAI Web Session exchange failed");
     }
   }
   if (response.status === 401) {
     sessions.delete(token);
     return null;
   }
-  if (!response.ok) throw new Error("AIHUB Web Session exchange failed");
+  if (!response.ok) throw new Error("EduAI Web Session exchange failed");
 
   const body = (await response.json()) as {
     data?: {
@@ -223,7 +239,7 @@ async function exchangeWebSession(
     expiresIn <= 0 ||
     expiresIn > aihubLimits.webSessionAccessTokenMaxSeconds
   ) {
-    throw new Error("AIHUB Web Session response is invalid");
+    throw new Error("EduAI Web Session response is invalid");
   }
   const session = {
     accessToken,
@@ -265,7 +281,7 @@ export async function getCurrentWebSession(
   if (!isWebSessionId(token)) return null;
   if (rejectedProofKeys.has(token)) return null;
   let cached = sessions.get(token);
-  // A different browser key cannot use this bound session. AIHUB keeps the
+  // A different browser key cannot use this bound session. EduAI keeps the
   // first key's thumbprint with compare-and-set, so re-exchanging here would
   // be a re-registration attempt: drop the cache and make the caller sign in.
   if (
@@ -312,6 +328,7 @@ export async function requireWebSession(request: Request) {
   };
 
   if (!isWebSessionId(token)) return authRequired(headers);
+  if (isDemoSessionToken(token)) return null;
 
   try {
     if (
@@ -403,7 +420,7 @@ export async function authenticatedAihubFetch(
 ) {
   const destination = new URL(path, aihubUrl("/"));
   if (destination.origin !== new URL(aihubUrl("/")).origin)
-    throw new Error("AIHUB path must be same-origin");
+    throw new Error("EduAI path must be same-origin");
 
   const method = (init.method ?? "GET").toUpperCase();
   const htu = `${destination.origin}${destination.pathname}`;
@@ -518,8 +535,8 @@ export async function logoutFromAihubBestEffort(
       endUserIp,
       requestHeaders
     );
-    if (!response.ok) console.warn("[auth] AIHUB logout returned non-success");
+    if (!response.ok) console.warn("[auth] EduAI logout returned non-success");
   } catch {
-    console.warn("[auth] AIHUB logout request failed");
+    console.warn("[auth] EduAI logout request failed");
   }
 }

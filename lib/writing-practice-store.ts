@@ -6,7 +6,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
  * reserved before it was dispatched.
  *
  * The browser carries only an opaque HttpOnly token, so it never sees or
- * chooses the session UUID sent to AIHUB.
+ * chooses the session UUID sent to EduAI.
  *
  * shortcut: the map lives in one server process's memory, so a restart loses
  * sessions; move it to Postgres when the demo runs more than one instance.
@@ -20,7 +20,7 @@ export interface PendingOperation {
   readonly kind: PendingKind;
   /** The logical action; its Idempotency-Key is reused for every retry. */
   readonly slot: string;
-  /** The Idempotency-Key sent to AIHUB. */
+  /** The Idempotency-Key sent to EduAI. */
   readonly key: string;
   readonly exerciseId: string;
   readonly body: Record<string, unknown>;

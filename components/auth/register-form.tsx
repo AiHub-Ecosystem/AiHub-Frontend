@@ -138,7 +138,7 @@ export function RegisterForm() {
 
   return (
     <section className="auth-card" aria-labelledby="register-title">
-      <p className="aihub-eyebrow">AIHub Console</p>
+      <p className="aihub-eyebrow">EduAI Console</p>
       <h1 className="aihub-title" id="register-title">
         {phase === "confirmation" ? "Kiểm tra email" : "Đăng ký"}
       </h1>
@@ -168,7 +168,7 @@ export function RegisterForm() {
       ) : (
         <>
           <p className="aihub-lede">
-            Tạo User Account để sử dụng AIHub Console.
+            Tạo User Account để sử dụng EduAI Console.
           </p>
           <form className="auth-form" onSubmit={register}>
             <label htmlFor="register-email">Email</label>

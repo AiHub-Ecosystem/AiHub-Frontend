@@ -139,7 +139,7 @@ function upstreamFailure(payload: unknown, status: number) {
       error: {
         code,
         message:
-          UPSTREAM_MESSAGES[code] ?? "AIHUB từ chối yêu cầu tải ảnh lên.",
+          UPSTREAM_MESSAGES[code] ?? "EduAI từ chối yêu cầu tải ảnh lên.",
         retryable,
         ...(retryAfter === undefined ? {} : { retry_after_ms: retryAfter }),
       },
@@ -168,7 +168,7 @@ function boundaryResponse(error: unknown, requestId: string) {
     UNAUTHORIZED: "API key không hợp lệ hoặc đã hết hạn.",
     INVALID_USER_IDENTITY: "Mã người dùng không hợp lệ.",
     AI_SERVICE_CONTRACT_VIOLATION:
-      "Phản hồi tải ảnh từ AIHUB không đúng định dạng.",
+      "Phản hồi tải ảnh từ EduAI không đúng định dạng.",
     AI_SERVICE_UNAVAILABLE: "Hiện chưa thể tải ảnh lên. Vui lòng thử lại sau.",
   };
   return NextResponse.json(

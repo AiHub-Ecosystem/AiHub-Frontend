@@ -13,7 +13,7 @@ import {
 } from "@/components/ui/dialog";
 import { UUID_V4_PATTERN } from "@/lib/organizations";
 
-// ponytail: AIHUB expires idempotency records after 24h; extend backend retention if recovery must last longer.
+// ponytail: EduAI expires idempotency records after 24h; extend backend retention if recovery must last longer.
 const CREATION_ATTEMPT_STORAGE_KEY = "aihub:organization-creation-attempt";
 const CREATION_ATTEMPT_TTL_MS = 24 * 60 * 60 * 1000;
 const EXPIRED_ATTEMPT_MESSAGE =
@@ -147,7 +147,7 @@ export function OrganizationCreationForm({
         ) {
           clearAttempt();
           setError(
-            "Bạn đã đạt Organization Creation Limit: tối đa ba Organization trong suốt thời gian sử dụng. Liên hệ AIHUB để yêu cầu thêm."
+            "Bạn đã đạt Organization Creation Limit: tối đa ba Organization trong suốt thời gian sử dụng. Liên hệ EduAI để yêu cầu thêm."
           );
         } else if (result.error?.code === "INVALID_NAME") {
           clearAttempt();
@@ -171,7 +171,7 @@ export function OrganizationCreationForm({
       }
       clearAttempt();
       router.push(
-        `/console/orgs/${encodeURIComponent(id)}?identity=open&onboarding=1`
+        `/console/orgs/${encodeURIComponent(id)}`
       );
     } catch {
       setError("Không thể kết nối. Bạn có thể thử lại an toàn.");

@@ -1,6 +1,6 @@
 // Issue #100 spike: the harness the tRPC seam comparison runs on.
 //
-// One fake AIHUB upstream (the repository's E2E mock, so every upstream answer
+// One fake EduAI upstream (the repository's E2E mock, so every upstream answer
 // is validated against the pinned OpenAPI contract) and one HTTP server that
 // answers both transports. The browser half of the seam is a real `fetch`.
 
@@ -58,7 +58,7 @@ async function startFakeUpstream() {
   );
   const port = await new Promise<number>((resolve, reject) => {
     const timer = setTimeout(
-      () => reject(new Error("The fake AIHUB upstream never reported a port")),
+      () => reject(new Error("The fake EduAI upstream never reported a port")),
       15_000
     );
     let output = "";
@@ -73,7 +73,7 @@ async function startFakeUpstream() {
     child.on("exit", (code) => {
       clearTimeout(timer);
       reject(
-        new Error(`The fake AIHUB upstream exited with code ${code ?? "null"}`)
+        new Error(`The fake EduAI upstream exited with code ${code ?? "null"}`)
       );
     });
   });
@@ -231,7 +231,7 @@ export async function startSeam(handlers: {
       };
       const token = body.data?.web_session_token;
       if (!token)
-        throw new Error("The fake AIHUB upstream issued no Web Session");
+        throw new Error("The fake EduAI upstream issued no Web Session");
       return token;
     },
     async close() {
@@ -240,7 +240,7 @@ export async function startSeam(handlers: {
         const response = await upstreamRequest("/__test__/contract-errors");
         if (!response.ok)
           throw new Error(
-            `AIHUB mock contract check failed to report: ${response.status}`
+            `EduAI mock contract check failed to report: ${response.status}`
           );
         const body = (await response.json()) as { errors?: unknown[] };
         contractErrors = body.errors ?? [];
@@ -250,7 +250,7 @@ export async function startSeam(handlers: {
       }
       if (contractErrors.length)
         throw new Error(
-          `AIHUB mock responses violate the pinned contract:\n${JSON.stringify(contractErrors, null, 2)}`
+          `EduAI mock responses violate the pinned contract:\n${JSON.stringify(contractErrors, null, 2)}`
         );
     },
   };

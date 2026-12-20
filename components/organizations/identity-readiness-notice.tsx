@@ -27,7 +27,7 @@ export function IdentityReadinessNotice({
             Organization hiện dùng Declared User ID nên vẫn chấm được mà không
             cần cấu hình identity. Đổi lại, bất kỳ ai có API key của
             Organization đều có thể gửi yêu cầu dưới ID của bất kỳ End-User nào
-            mà không cần chữ ký. Nếu bạn muốn AIHUB xác minh Signed User
+            mà không cần chữ ký. Nếu bạn muốn EduAI xác minh Signed User
             Assertion, hãy thiết lập identity.
           </p>
         )}

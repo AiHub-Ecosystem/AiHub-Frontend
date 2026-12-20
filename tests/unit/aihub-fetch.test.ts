@@ -33,7 +33,7 @@ afterEach(() => {
   clearWebSessionCache(token);
 });
 
-describe("AIHUB request correlation", () => {
+describe("EduAI request correlation", () => {
   it.each([200, 201, 401, 429, 503])(
     "records the upstream request ID and ingress visitor for HTTP %s",
     async (status) => {
@@ -212,7 +212,7 @@ describe("AIHUB request correlation", () => {
     await expect(aihubFetch(new Headers(), upstream)).resolves.toBe(response);
   });
 
-  it("correlates the login redirect with AIHUB's rejected-credentials request", async () => {
+  it("correlates the login redirect with EduAI's rejected-credentials request", async () => {
     vi.stubEnv("AIHUB_BASE_URL", upstream);
     vi.stubEnv("CUSTOMER_WEB_ORIGIN", origin);
     vi.spyOn(globalThis, "fetch").mockResolvedValue(

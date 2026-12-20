@@ -99,7 +99,7 @@ describe("Organization BFF", () => {
     );
   });
 
-  it("rejects missing or malformed UUID v4 keys before calling AIHUB", async () => {
+  it("rejects missing or malformed UUID v4 keys before calling EduAI", async () => {
     for (const key of [
       undefined,
       "a1b2c3d4-e5f6-1a1b-8c2d-1234567890ab",

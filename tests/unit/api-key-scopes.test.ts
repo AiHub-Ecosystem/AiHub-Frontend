@@ -66,7 +66,7 @@ describe("API key scope options", () => {
           organizations: [
             {
               organization_id: "org-1",
-              name: "AIHub",
+              name: "EduAI",
               status: "active",
               entitlements: ["writing", "speaking"],
               membership: { role: "owner" },
@@ -79,7 +79,7 @@ describe("API key scope options", () => {
     ).toEqual([
       {
         id: "org-1",
-        name: "AIHub",
+        name: "EduAI",
         status: "active",
         membershipRole: "owner",
         entitlements: ["writing", "speaking"],

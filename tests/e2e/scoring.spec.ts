@@ -398,7 +398,7 @@ test("the Task 1 overview animates the API flow without sending a grade", async 
   await expect(stepper.getByRole("button")).toHaveCount(0);
   await page
     .getByRole("button", {
-      name: /Hệ thống của bạn gửi bài lên AIHUB để chấm/,
+      name: /Hệ thống của bạn gửi bài lên EduAI để chấm/,
     })
     .focus();
   await expect(
@@ -493,7 +493,7 @@ test("grades the prefilled Task 1 sample without a login", async ({
   await expect(response).not.toContainText("http_response");
   await expect(response).not.toContainText("local fixed fixture");
 
-  // The API key never reaches the page. The AIHUB host does: the copy panel
+  // The API key never reaches the page. The EduAI host does: the copy panel
   // hands out commands for it, and that host is published API documentation.
   const html = await page.content();
   expect(html).not.toContain("aihub_sk_");
@@ -808,7 +808,7 @@ test("text on a criterion-tinted card stays legible against its own tint", async
   ).toEqual([]);
 });
 
-test("both demo workbenches keep the AIHUB brand palette", async ({ page }) => {
+test("both demo workbenches keep the EduAI brand palette", async ({ page }) => {
   await keepBrowserTrafficLocal(page);
   await page.goto("/app/demo/scoring");
   await waitForHydration(page);

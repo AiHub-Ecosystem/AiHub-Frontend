@@ -64,7 +64,7 @@ export async function POST(request: Request) {
         {
           error: {
             code: "AI_SERVICE_CONTRACT_VIOLATION",
-            message: "AIHUB trả thông tin mã dùng thử không hợp lệ.",
+            message: "EduAI trả thông tin mã dùng thử không hợp lệ.",
           },
           meta,
         },

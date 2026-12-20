@@ -7,7 +7,7 @@ export function DemoCatalog() {
       <div className="aihub-demo-intro">
         <p className="aihub-crumb-static">Danh mục sản phẩm</p>
         <h1 className="aihub-title">
-          Cùng chinh phục các thử thách cùng hệ sinh thái API của AIHub
+          Cùng chinh phục các thử thách cùng hệ sinh thái API của EduAI
         </h1>
         <p className="aihub-lede">
           Chọn một danh mục để xem các giải pháp API chuyên biệt, rồi chạy thử ngay trên

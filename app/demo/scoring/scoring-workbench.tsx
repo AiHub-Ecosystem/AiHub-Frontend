@@ -105,9 +105,9 @@ const SCORING_FLOW_STAGES = [
     direction: "right",
   },
   {
-    title: "Hệ thống của bạn gửi bài lên AIHUB để chấm",
+    title: "Hệ thống của bạn gửi bài lên EduAI để chấm",
     detail:
-      "Hệ thống của bạn bổ sung thông tin cần thiết rồi chuyển bài đến AIHUB. Mỗi bài được xử lý riêng để tránh gửi trùng.",
+      "Hệ thống của bạn bổ sung thông tin cần thiết rồi chuyển bài đến EduAI. Mỗi bài được xử lý riêng để tránh gửi trùng.",
     direction: "right",
   },
   {
@@ -284,7 +284,7 @@ function ScoringFlowOverview() {
                 <span>giữ mã API</span>
               </div>
               <div>
-                <strong>AIHub</strong>
+                <strong>EduAI</strong>
                 <span>chấm IELTS Writing</span>
               </div>
             </div>
@@ -514,7 +514,7 @@ export default function ScoringWorkbench() {
       idempotencyKey,
     ]
   );
-  /** Every copyable artifact describes the AIHUB call, so Mock offers it too. */
+  /** Every copyable artifact describes the EduAI call, so Mock offers it too. */
   const copyableExports = useMemo(
     () =>
       step !== 4 || trial
@@ -736,7 +736,7 @@ export default function ScoringWorkbench() {
         throw {
           code: "AI_SERVICE_CONTRACT_VIOLATION",
           message:
-            "AIHUB chưa xác nhận cách nhận diện người dùng. Hãy thử lại; nếu lỗi tiếp tục, liên hệ bộ phận hỗ trợ.",
+            "EduAI chưa xác nhận cách nhận diện người dùng. Hãy thử lại; nếu lỗi tiếp tục, liên hệ bộ phận hỗ trợ.",
         } satisfies PublicError;
       }
       setUserIdentityMode(payload.data.user_identity_mode);
@@ -890,7 +890,7 @@ export default function ScoringWorkbench() {
       if (!envelope) {
         throw {
           code: "AI_SERVICE_CONTRACT_VIOLATION",
-          message: "Kết quả từ AIHUB không đúng định dạng.",
+          message: "Kết quả từ EduAI không đúng định dạng.",
         } satisfies PublicError;
       }
       setResult({ task, essay: draft.essay, envelope, mode: "live" });

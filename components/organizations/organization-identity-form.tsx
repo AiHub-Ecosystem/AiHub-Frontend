@@ -14,7 +14,7 @@ import {
 type Source = "url" | "inline";
 
 const disabledIdentityCopy =
-  "AIHUB đã tạm vô hiệu hóa identity configuration này. Organization hiện dùng Declared User ID, nghĩa là bất kỳ ai có API key của Organization đều có thể gửi yêu cầu dưới ID của bất kỳ người dùng nào mà không cần chữ ký. Lưu không khôi phục xác minh chữ ký; chỉ AIHUB có thể kích hoạt lại.";
+  "EduAI đã tạm vô hiệu hóa identity configuration này. Organization hiện dùng Declared User ID, nghĩa là bất kỳ ai có API key của Organization đều có thể gửi yêu cầu dưới ID của bất kỳ người dùng nào mà không cần chữ ký. Lưu không khôi phục xác minh chữ ký; chỉ EduAI có thể kích hoạt lại.";
 
 export function OrganizationIdentityForm({
   organizationId,
@@ -96,7 +96,7 @@ export function OrganizationIdentityForm({
         );
       else window.dispatchEvent(new Event("aihub:dpop-refresh"));
     } catch {
-      setError("Không thể kết nối AIHUB. Thử lại sau.");
+      setError("Không thể kết nối EduAI. Thử lại sau.");
     } finally {
       setBusy(false);
     }

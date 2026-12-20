@@ -12,6 +12,13 @@ import {
 } from "@/data/speaking-question";
 import { MAX_SPEAKING_MIB } from "@/data/speaking-contract";
 import { WRITING_TASK2_REQUEST } from "@/data/writing-task2-request";
+import {
+  ASYNC_GRADING_ERRORS,
+  ASYNC_GRADING_HEADERS,
+  ASYNC_GRADING_OVERVIEW,
+  ASYNC_GRADING_REFERENCE,
+  ASYNC_GRADING_STEPS,
+} from "@/data/async-grading";
 
 export { WRITING_TASK2_REQUEST };
 
@@ -377,7 +384,7 @@ export const WRITING_SCORING_STEPS: IntegrationStep[] = [
   {
     title: "Lấy API key có scope writing.grade",
     description:
-      "AIHUB cấp API key cho Organization, mỗi key chỉ dùng được trong các Environment được phép và nên được gọi từ server của bạn. Key hiển thị đúng một lần lúc tạo hoặc xoay vòng — lưu vào secret manager ngay. Key thiếu scope writing.grade sẽ bị từ chối với 403 FORBIDDEN.",
+      "EduAI cấp API key cho Organization, mỗi key chỉ dùng được trong các Environment được phép và nên được gọi từ server của bạn. Key hiển thị đúng một lần lúc tạo hoặc xoay vòng — lưu vào secret manager ngay. Key thiếu scope writing.grade sẽ bị từ chối với 403 FORBIDDEN.",
   },
   {
     title: "Chọn đúng dạng User Identity của Organization",
@@ -387,12 +394,12 @@ export const WRITING_SCORING_STEPS: IntegrationStep[] = [
   {
     title: "Gán một Idempotency-Key cho mỗi lần chấm",
     description:
-      "Chấm Writing có phí và có thể mất tới 60 giây. Mỗi lần chấm — mỗi bài làm — cần một Idempotency-Key riêng. Retry thì gửi lại đúng key cũ và đúng body cũ: AIHUB trả lại kết quả đã lưu kèm header Idempotent-Replay: true thay vì chấm lại. Đổi bất kỳ trường nào trong body thì phải lấy key mới, nếu không sẽ nhận 409 IDEMPOTENCY_CONFLICT.",
+      "Chấm Writing có phí và có thể mất tới 60 giây. Mỗi lần chấm — mỗi bài làm — cần một Idempotency-Key riêng. Retry thì gửi lại đúng key cũ và đúng body cũ: EduAI trả lại kết quả đã lưu kèm header Idempotent-Replay: true thay vì chấm lại. Đổi bất kỳ trường nào trong body thì phải lấy key mới, nếu không sẽ nhận 409 IDEMPOTENCY_CONFLICT.",
   },
   {
     title: "Gửi đề bài và bài làm",
     description:
-      "Task 1 cần thêm image_url tới ảnh biểu đồ AIHUB có thể truy cập, cùng chart_type đúng loại biểu đồ. Task 2 không cần ảnh, chỉ cần topic. Cả hai đều trả nhận xét tiếng Việt. Đặt timeout phía client tối thiểu 90 giây.",
+      "Task 1 cần thêm image_url tới ảnh biểu đồ EduAI có thể truy cập, cùng chart_type đúng loại biểu đồ. Task 2 không cần ảnh, chỉ cần topic. Cả hai đều trả nhận xét tiếng Việt. Đặt timeout phía client tối thiểu 90 giây.",
   },
   {
     title: "Hiển thị feedback theo đúng thứ tự tiêu chí",
@@ -410,7 +417,7 @@ const WRITING_SHARED_NOTES = [
 
 /** `data` giống nhau ở cả hai task, chỉ khác tiêu chí đầu tiên. */
 const writingResponseDescription = (firstCriterion: string) =>
-  `Envelope { data, meta } của AIHUB. data khớp hợp đồng chấm bài: overall_band chạy từ 0 đến 9 theo bội số 0.5, criteria luôn có đúng 4 phần tử theo thứ tự cố định (bắt đầu bằng ${firstCriterion}), kèm summary, suggestions, next_steps và annotations trích nguyên văn câu trong bài. meta cho request_id để báo hỗ trợ, service, operation và các số đo thời gian; correlation_id chỉ xuất hiện khi bạn gửi X-Correlation-Id.`;
+  `Envelope { data, meta } của EduAI. data khớp hợp đồng chấm bài: overall_band chạy từ 0 đến 9 theo bội số 0.5, criteria luôn có đúng 4 phần tử theo thứ tự cố định (bắt đầu bằng ${firstCriterion}), kèm summary, suggestions, next_steps và annotations trích nguyên văn câu trong bài. meta cho request_id để báo hỗ trợ, service, operation và các số đo thời gian; correlation_id chỉ xuất hiện khi bạn gửi X-Correlation-Id.`;
 
 const WRITING_CURL_PREAMBLE = [
   "# Ba biến dưới là ví dụ — thay bằng giá trị thật của bạn, và chỉ chạy trên server của bạn.",
@@ -628,7 +635,7 @@ export const WRITING_SCORING_REFERENCE: Record<string, EndpointReference> = {
         type: "string (uri)",
         required: true,
         description:
-          "Ảnh biểu đồ dạng HTTP(S), tối đa 2.000 ký tự. Phải trỏ tới ảnh thật mà AIHUB có thể truy cập.",
+          "Ảnh biểu đồ dạng HTTP(S), tối đa 2.000 ký tự. Phải trỏ tới ảnh thật mà EduAI có thể truy cập.",
       },
       {
         name: "language",
@@ -735,7 +742,7 @@ const WRITING_GATEWAY_ERRORS: GatewayError[] = [
     tone: "error",
     title: "Thiếu scope",
     description:
-      "API key không có scope writing.grade. Liên hệ AIHUB để mở rộng scope của key.",
+      "API key không có scope writing.grade. Liên hệ EduAI để mở rộng scope của key.",
   },
   {
     status: "403",
@@ -751,7 +758,7 @@ const WRITING_GATEWAY_ERRORS: GatewayError[] = [
     tone: "error",
     title: "Chưa có quyền Production",
     description:
-      "Tổ chức chưa được cấp quyền chấm bài trên môi trường Production. Chờ sang tháng sau không giúp được gì; liên hệ AIHUB để được cấp quyền. Sandbox vẫn chấm được bình thường.",
+      "Tổ chức chưa được cấp quyền chấm bài trên môi trường Production. Chờ sang tháng sau không giúp được gì; liên hệ EduAI để được cấp quyền. Sandbox vẫn chấm được bình thường.",
   },
   {
     status: "404",
@@ -810,7 +817,7 @@ const WRITING_GATEWAY_ERRORS: GatewayError[] = [
     status: "500",
     code: "INTERNAL_ERROR",
     tone: "error",
-    title: "Lỗi phía AIHUB",
+    title: "Lỗi phía EduAI",
     description:
       "Lỗi không lường trước ở phía chúng tôi. Mã này luôn có retryable là false — báo lại kèm request_id thay vì retry.",
   },
@@ -853,7 +860,7 @@ const WRITING_GATEWAY_ERRORS: GatewayError[] = [
     tone: "error",
     title: "Nguồn xác minh User Identity không khả dụng",
     description:
-      "AIHUB không đọc được Identity configuration của Organization, hoặc không lấy được JWKS khi xác minh Signed User Assertion. Lỗi đọc cấu hình có thể xảy ra cả khi bạn dùng Declared User ID; không tự chuyển sang chế độ khác. API key vẫn hợp lệ.",
+      "EduAI không đọc được Identity configuration của Organization, hoặc không lấy được JWKS khi xác minh Signed User Assertion. Lỗi đọc cấu hình có thể xảy ra cả khi bạn dùng Declared User ID; không tự chuyển sang chế độ khác. API key vẫn hợp lệ.",
     retryable: true,
   },
   {
@@ -976,7 +983,7 @@ export const SPEAKING_STEPS: IntegrationStep[] = [
   {
     title: "Lấy API key có scope speaking.grade",
     description:
-      "AIHUB cấp API key cho Organization, mỗi key chỉ dùng được trong các Environment được phép và nên được gọi từ server của bạn. Key hiển thị đúng một lần lúc tạo hoặc xoay vòng — lưu vào secret manager ngay. Key thiếu scope speaking.grade sẽ bị từ chối với 403 FORBIDDEN.",
+      "EduAI cấp API key cho Organization, mỗi key chỉ dùng được trong các Environment được phép và nên được gọi từ server của bạn. Key hiển thị đúng một lần lúc tạo hoặc xoay vòng — lưu vào secret manager ngay. Key thiếu scope speaking.grade sẽ bị từ chối với 403 FORBIDDEN.",
   },
   {
     title: "Chọn đúng dạng User Identity của Organization",
@@ -1031,10 +1038,10 @@ const SPEAKING_NO_IDEMPOTENCY_NOTE =
 
 /** Ví dụ trong các endpoint này là giá trị minh hoạ, không phải traffic thật. */
 const SPEAKING_ILLUSTRATIVE_NOTE =
-  "Các giá trị trong ví dụ request và response là minh hoạ để bạn thấy hình dạng dữ liệu, không phải traffic thật của AIHUB — đặc biệt là band và điểm phát âm.";
+  "Các giá trị trong ví dụ request và response là minh hoạ để bạn thấy hình dạng dữ liệu, không phải traffic thật của EduAI — đặc biệt là band và điểm phát âm.";
 
 const SPEAKING_RESPONSE_DESCRIPTION =
-  "Envelope { data, meta } của AIHUB. data khớp hợp đồng chấm Speaking: scorability cho biết lượt nói có chấm được không, estimated_band gồm 5 tiêu chí mỗi tiêu chí là số chẵn hoặc nửa từ 0 đến 9, transcript cho nội dung đã nghe kèm số từ và thời lượng, relevance cho mức độ đúng chủ đề, fluency_metrics cho nhịp nói và ngừng, pronunciation_detail cho chất lượng từng từ và âm, language_analysis cho lỗi ngữ pháp cùng nâng cấp từ vựng, và feedback cho tóm tắt cùng kế hoạch cải thiện. meta cho request_id để báo hỗ trợ, service và operation.";
+  "Envelope { data, meta } của EduAI. data khớp hợp đồng chấm Speaking: scorability cho biết lượt nói có chấm được không, estimated_band gồm 5 tiêu chí mỗi tiêu chí là số chẵn hoặc nửa từ 0 đến 9, transcript cho nội dung đã nghe kèm số từ và thời lượng, relevance cho mức độ đúng chủ đề, fluency_metrics cho nhịp nói và ngừng, pronunciation_detail cho chất lượng từng từ và âm, language_analysis cho lỗi ngữ pháp cùng nâng cấp từ vựng, và feedback cho tóm tắt cùng kế hoạch cải thiện. meta cho request_id để báo hỗ trợ, service và operation.";
 
 const SPEAKING_GRADING_RESPONSE = {
   data: {
@@ -1143,7 +1150,7 @@ function speakingGradingFields(audioField: SchemaField): SchemaField[] {
       sampleValue: "Practice",
       formValue: "Practice",
       description:
-        "Chỉ nhận Practice hoặc Full-test. Bỏ trống thì AIHUB dùng Practice.",
+        "Chỉ nhận Practice hoặc Full-test. Bỏ trống thì EduAI dùng Practice.",
     },
     {
       name: "test_code",
@@ -1172,7 +1179,7 @@ const AUDIO_FIELD: SchemaField = {
   required: true,
   sampleValue: "./answer.wav",
   formValue: "@${AIHUB_AUDIO_FILE}",
-  description: `Một tệp wav, mp3, m4a, webm hoặc ogg; tối thiểu 100 byte, tối đa ${MAX_SPEAKING_MIB} MiB. Ví dụ trỏ tới tệp trên máy bạn; muốn chạy thử không cần tệp, dùng POST /v1/ielts/speaking/grading-json với Published sample answer của AIHUB.`,
+  description: `Một tệp wav, mp3, m4a, webm hoặc ogg; tối thiểu 100 byte, tối đa ${MAX_SPEAKING_MIB} MiB. Ví dụ trỏ tới tệp trên máy bạn; muốn chạy thử không cần tệp, dùng POST /v1/ielts/speaking/grading-json với Published sample answer của EduAI.`,
 };
 
 const AUDIO_URL_FIELD: SchemaField = {
@@ -1182,7 +1189,7 @@ const AUDIO_URL_FIELD: SchemaField = {
   // The Published sample answer the example below sends.
   sampleValue: PUBLISHED_SAMPLE_ANSWER_URL,
   description:
-    "URL HTTPS trên đúng host s3.wispace.app, dài tối đa 2.048 ký tự, có thể kèm query cho signed object URL. AIHUB kiểm tra URL nhưng không tải — nhà cung cấp tự tải và không theo redirect.",
+    "URL HTTPS trên đúng host s3.wispace.app, dài tối đa 2.048 ký tự, có thể kèm query cho signed object URL. EduAI kiểm tra URL nhưng không tải — nhà cung cấp tự tải và không theo redirect.",
 };
 
 const SPEAKING_QUESTIONS_ERRORS: ErrorResponse[] = [
@@ -1205,7 +1212,7 @@ const SPEAKING_QUESTIONS_ERRORS: ErrorResponse[] = [
     status: "500",
     code: "INTERNAL_ERROR",
     tone: "error",
-    title: "Lỗi phía AIHUB",
+    title: "Lỗi phía EduAI",
     description:
       "Lỗi ngoài dự kiến. Thử lại sau và báo kèm request_id nếu vẫn lỗi.",
     example: {
@@ -1236,7 +1243,7 @@ export const SPEAKING_REFERENCE: Record<string, EndpointReference> = {
     ],
     requestExample: null,
     responseDescription:
-      "Envelope { data, meta } của AIHUB. data.part là Part đã lọc, data.questions là danh sách câu hỏi, mỗi câu có question_id, part, prompt_text và audio_url là bản ghi câu trả lời mẫu cho câu hỏi đó trên s3.wispace.app. Gửi audio_url cùng question_id và part tương ứng khi chấm. Ví dụ rút gọn: audio_url thật còn nhiều tham số ký nữa.",
+      "Envelope { data, meta } của EduAI. data.part là Part đã lọc, data.questions là danh sách câu hỏi, mỗi câu có question_id, part, prompt_text và audio_url là bản ghi câu trả lời mẫu cho câu hỏi đó trên s3.wispace.app. Gửi audio_url cùng question_id và part tương ứng khi chấm. Ví dụ rút gọn: audio_url thật còn nhiều tham số ký nữa.",
     responseExample: SPEAKING_QUESTIONS_RESPONSE,
     notes: [
       "question_id và prompt_text trong ví dụ là câu hỏi thật trong danh mục; audio_url được rút gọn.",
@@ -1246,7 +1253,7 @@ export const SPEAKING_REFERENCE: Record<string, EndpointReference> = {
     ],
     errors: {
       intro:
-        "Endpoint lấy câu hỏi là public, không cần API key hay User Identity. Theo contract hiện tại, endpoint này khai báo INVALID_REQUEST khi tham số part không hợp lệ và INTERNAL_ERROR khi AIHUB gặp lỗi ngoài dự kiến; không áp dụng các lỗi riêng của API chấm Speaking.",
+        "Endpoint lấy câu hỏi là public, không cần API key hay User Identity. Theo contract hiện tại, endpoint này khai báo INVALID_REQUEST khi tham số part không hợp lệ và INTERNAL_ERROR khi EduAI gặp lỗi ngoài dự kiến; không áp dụng các lỗi riêng của API chấm Speaking.",
       items: SPEAKING_QUESTIONS_ERRORS,
     },
   },
@@ -1284,8 +1291,8 @@ export const SPEAKING_REFERENCE: Record<string, EndpointReference> = {
     responseExample: SPEAKING_GRADING_RESPONSE,
     notes: [
       SPEAKING_NO_IDEMPOTENCY_NOTE,
-      "audio_url chỉ được trỏ tới đúng host s3.wispace.app và scheme https. AIHUB từ chối thông tin đăng nhập nhúng trong URL, fragment, host hoặc cổng khác trước khi gọi dịch vụ.",
-      "AIHUB không theo redirect. Nếu object URL hết hạn giữa chừng, lượt chấm sẽ thất bại ở phía dịch vụ.",
+      "audio_url chỉ được trỏ tới đúng host s3.wispace.app và scheme https. EduAI từ chối thông tin đăng nhập nhúng trong URL, fragment, host hoặc cổng khác trước khi gọi dịch vụ.",
+      "EduAI không theo redirect. Nếu object URL hết hạn giữa chừng, lượt chấm sẽ thất bại ở phía dịch vụ.",
       SPEAKING_ILLUSTRATIVE_NOTE,
       ...SPEAKING_JSON_NOTES,
     ],
@@ -1343,7 +1350,7 @@ const SPEAKING_GATEWAY_ERRORS: GatewayError[] = [
     tone: "error",
     title: "Chưa có quyền Production",
     description:
-      "Tổ chức chưa được cấp quyền chấm bài trên môi trường Production. Liên hệ AIHUB để được cấp quyền; Sandbox vẫn dùng được.",
+      "Tổ chức chưa được cấp quyền chấm bài trên môi trường Production. Liên hệ EduAI để được cấp quyền; Sandbox vẫn dùng được.",
   },
   {
     status: "404",
@@ -1393,7 +1400,7 @@ const SPEAKING_GATEWAY_ERRORS: GatewayError[] = [
     status: "500",
     code: "INTERNAL_ERROR",
     tone: "error",
-    title: "Lỗi phía AIHUB",
+    title: "Lỗi phía EduAI",
     description:
       "Lỗi ngoài dự kiến. Thử lại sau và báo kèm request_id nếu vẫn lỗi.",
     retryable: true,
@@ -1436,7 +1443,7 @@ const SPEAKING_GATEWAY_ERRORS: GatewayError[] = [
     tone: "error",
     title: "Không đọc được JWKS của bạn",
     description:
-      "AIHUB không tải được endpoint JWKS của Organization bạn. Đây là lỗi 503 chứ không phải 401 — API key của bạn vẫn ổn, nên đừng đổi key.",
+      "EduAI không tải được endpoint JWKS của Organization bạn. Đây là lỗi 503 chứ không phải 401 — API key của bạn vẫn ổn, nên đừng đổi key.",
     retryable: true,
   },
   {
@@ -1512,6 +1519,13 @@ export const PRODUCT_DOCS: Record<string, ProductDocs> = {
         "19 mã dưới đây áp dụng cho cả hai endpoint chấm. Mọi lỗi trả về cùng một envelope { error: { code, message, request_id, retryable, retry_after_ms? } }. Giá trị retry_after_ms trong ví dụ chỉ minh họa; hãy dùng giá trị response thực tế. Rẽ nhánh theo code chứ không theo message, vì message có thể đổi câu chữ. Chỉ tự động retry khi retryable là true và luôn giữ cùng Idempotency-Key; riêng 409 do request giống hệt đang chạy thì chờ request đầu hoàn tất rồi gửi lại cùng key và body.",
       items: WRITING_SCORING_ERRORS,
     },
+  },
+  "async-grading": {
+    overview: ASYNC_GRADING_OVERVIEW,
+    steps: ASYNC_GRADING_STEPS,
+    headers: ASYNC_GRADING_HEADERS,
+    reference: ASYNC_GRADING_REFERENCE,
+    errors: ASYNC_GRADING_ERRORS,
   },
   speaking: {
     overview: SPEAKING_OVERVIEW,

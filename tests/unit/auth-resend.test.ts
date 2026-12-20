@@ -37,7 +37,7 @@ describe("Customer Web verification resend BFF", () => {
     expect(upstreamFetch).toHaveBeenCalledTimes(2);
   });
 
-  it("rejects malformed email values before contacting AIHUB", async () => {
+  it("rejects malformed email values before contacting EduAI", async () => {
     process.env.CUSTOMER_WEB_ORIGIN = "http://localhost:3100";
     const upstreamFetch = vi.spyOn(globalThis, "fetch");
 

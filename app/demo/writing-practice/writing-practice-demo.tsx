@@ -342,7 +342,7 @@ export function WritingPracticeDemo() {
       <h1>Writing practice (iframe demo)</h1>
       <p>
         The BFF creates the session UUID and the idempotency keys, keeps them
-        server-side, and relays to AIHUB; the iframe never receives answer keys
+        server-side, and relays to EduAI; the iframe never receives answer keys
         or the API key.
       </p>
       <label>

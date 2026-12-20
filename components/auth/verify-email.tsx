@@ -137,7 +137,7 @@ export function VerifyEmail() {
 
   return (
     <section className="auth-card" aria-labelledby="verify-title">
-      <p className="aihub-eyebrow">AIHub Console</p>
+      <p className="aihub-eyebrow">EduAI Console</p>
       <h1 className="aihub-title" id="verify-title">
         Xác minh email
       </h1>

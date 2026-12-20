@@ -132,7 +132,7 @@ describe("server-to-server demo headers", () => {
 });
 
 describe("demo user identity", () => {
-  it("accepts the end-user ID format supported by AIHUB", () => {
+  it("accepts the end-user ID format supported by EduAI", () => {
     expect(
       readDemoUserIdentity(
         new Request("https://customer.test/api/demo", {
@@ -149,7 +149,7 @@ describe("demo user identity", () => {
     ).toHaveLength(6 * 1024);
   });
 
-  it("rejects values the AIHUB identity contract cannot accept", () => {
+  it("rejects values the EduAI identity contract cannot accept", () => {
     for (const value of ["", "two words", "é", "x".repeat(6 * 1024 + 1)]) {
       expect(() =>
         readDemoUserIdentity(

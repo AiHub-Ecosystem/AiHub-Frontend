@@ -4,8 +4,8 @@ import "../../aihub.css";
 import "./speaking.css";
 
 export const metadata: Metadata = {
-  title: "Demo — AI Speaking — AIHub",
-  description: "Chạy thử API chấm IELTS Speaking của AIHub.",
+  title: "Demo — AI Speaking — EduAI",
+  description: "Chạy thử API chấm IELTS Speaking của EduAI.",
 };
 
 export const dynamic = "force-dynamic";

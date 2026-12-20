@@ -115,3 +115,16 @@ export function organizationStatusLabel(status: string): string {
       ? "Tạm ngưng"
       : status;
 }
+
+/** Owners and admins of an active Organization manage its API keys. */
+export function canManageApiKeys(organization: OrganizationMembership) {
+  return (
+    organization.status === "active" &&
+    ["owner", "admin"].includes(organization.membershipRole)
+  );
+}
+
+/** Owners and admins see billing even while the Organization is suspended. */
+export function canManageBilling(organization: OrganizationMembership) {
+  return ["owner", "admin"].includes(organization.membershipRole);
+}

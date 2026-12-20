@@ -19,7 +19,7 @@ curl -X POST '${PRODUCTION_HOST}/v1/ielts/writing/task2/grade' \\
     "essay": "Universities have traditionally focused on academic subjects, yet the value of vocational training is increasingly recognised..."
   }'`;
 
-export const NODE_SAMPLE = `// backend/grading.js — gọi AIHUB từ server, không bao giờ từ trình duyệt
+export const NODE_SAMPLE = `// backend/grading.js — gọi EduAI từ server, không bao giờ từ trình duyệt
 const AIHUB_HOST = "${PRODUCTION_HOST}";
 
 // idempotencyKey: sinh MỘT lần cho mỗi bài làm (ví dụ randomUUID()), lưu cùng bài làm,
@@ -27,7 +27,7 @@ const AIHUB_HOST = "${PRODUCTION_HOST}";
 export async function gradeTask2({ question, topic, essay, endUserId, idempotencyKey }) {
   const response = await fetch(\`\${AIHUB_HOST}/v1/ielts/writing/task2/grade\`, {
     method: "POST",
-    signal: AbortSignal.timeout(90_000), // ngân sách AIHUB là 60 giây; client chờ tối thiểu 90 giây
+    signal: AbortSignal.timeout(90_000), // ngân sách EduAI là 60 giây; client chờ tối thiểu 90 giây
     headers: {
       "X-API-Key": process.env.AIHUB_API_KEY,
       "X-User-Identity": endUserId, // Declared User ID, hoặc Signed User Assertion nếu Organization bật xác minh
@@ -42,7 +42,7 @@ export async function gradeTask2({ question, topic, essay, endUserId, idempotenc
 
   // Lỗi: rẽ nhánh theo error.code, quyết định retry theo retryable / retry_after_ms.
   const { error } = await response.json();
-  throw Object.assign(new Error(\`AIHUB \${response.status} \${error.code}\`), {
+  throw Object.assign(new Error(\`EduAI \${response.status} \${error.code}\`), {
     code: error.code,
     retryable: error.retryable,
     retryAfterMs: error.retry_after_ms,

@@ -44,7 +44,7 @@ function addCandidateErrorCode(document: typeof pinnedContract, code: string) {
   throw new Error("No error response schema found in pinned OpenAPI");
 }
 
-describe("AIHUB pinned response contract", () => {
+describe("EduAI pinned response contract", () => {
   it("requires the pinned OpenAPI bytes to match the source artifact", () => {
     const artifact = Buffer.from('{"openapi":"3.1.0"}\n');
 

@@ -108,7 +108,7 @@ export function MockDemoUserIdentityField() {
       />
       <p className="demo-help">
         Mã ngẫu nhiên để minh họa. Chế độ xem mẫu bị khóa và không gửi mã này
-        đến AIHUB.
+        đến EduAI.
       </p>
     </div>
   );
@@ -431,7 +431,7 @@ export function DemoWorkbench({
       <header className="demo-flow-hero">
         <div>
           <p className="demo-flow-eyebrow">
-            AIHUB ·{" "}
+            EduAI ·{" "}
             {environment === "sandbox"
               ? "DÙNG THỬ MIỄN PHÍ"
               : "MÔI TRƯỜNG THẬT · CÓ THỂ TÍNH PHÍ"}
@@ -611,7 +611,7 @@ export function DemoWorkbench({
                   </label>
                   <p className="demo-help">
                     Xác nhận này áp dụng cho lần chấm đầu tiên trong phiên và sẽ
-                    được yêu cầu lại khi bạn đổi mã API hoặc nơi chấm. AIHUB sẽ
+                    được yêu cầu lại khi bạn đổi mã API hoặc nơi chấm. EduAI sẽ
                     kiểm tra lại số lượt và chi phí khi bạn gửi bài.
                   </p>
                 </div>

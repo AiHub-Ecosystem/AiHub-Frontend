@@ -9,7 +9,7 @@ import { waitForHydration } from "./hydration";
 const mockUrl = "http://127.0.0.1:3101";
 const password = "correct horse battery staple";
 const disabledIdentityCopy =
-  "AIHUB đã tạm vô hiệu hóa identity configuration này. Organization hiện dùng Declared User ID, nghĩa là bất kỳ ai có API key của Organization đều có thể gửi yêu cầu dưới ID của bất kỳ người dùng nào mà không cần chữ ký. Lưu không khôi phục xác minh chữ ký; chỉ AIHUB có thể kích hoạt lại.";
+  "EduAI đã tạm vô hiệu hóa identity configuration này. Organization hiện dùng Declared User ID, nghĩa là bất kỳ ai có API key của Organization đều có thể gửi yêu cầu dưới ID của bất kỳ người dùng nào mà không cần chữ ký. Lưu không khôi phục xác minh chữ ký; chỉ EduAI có thể kích hoạt lại.";
 const identityReadinessTitle = "Xác thực có chữ ký là tùy chọn";
 /** The overview's identity card carries the one-sentence form of the note. */
 const identityReadinessSummary =
@@ -43,6 +43,13 @@ async function identityConfigPuts(request: APIRequestContext) {
     (entry: { method: string; path: string }) =>
       entry.method === "PUT" && entry.path === "identity-config"
   );
+}
+
+/** The Organization a Console page belongs to, as its breadcrumb names it. */
+function organizationCrumb(page: Page, name: string) {
+  return page
+    .getByRole("navigation", { name: "Breadcrumb" })
+    .getByText(name, { exact: true });
 }
 
 async function signIn(page: Page) {
@@ -103,12 +110,14 @@ test("an owner can configure identity and manage API keys", async ({
   await setup(request, [ownerOrg]);
   await signIn(page);
   await expect(page).toHaveURL(/\/console\/orgs\/owner-id$/);
-  await expect(page.getByRole("heading", { name: "Owner Org" })).toBeVisible();
+  await expect(organizationCrumb(page, "Owner Org")).toBeVisible();
+  // Identity setup is advanced and optional: it lives in Settings, not on the
+  // first screen an owner sees.
   await expect(
     page.getByRole("button", { name: "Cấu hình identity" })
-  ).toBeVisible();
-  await expect(page.getByText(identityReadinessTitle)).toBeVisible();
-  // The sign-in is a client-side navigation, so this document needs its own wait.
+  ).toHaveCount(0);
+  await expect(page.getByText(identityReadinessTitle)).toHaveCount(0);
+  await page.goto("/app/console/orgs/owner-id/settings");
   await waitForHydration(page);
   await page.getByRole("button", { name: "Cấu hình identity" }).click();
   const identityDialog = page.getByRole("dialog");
@@ -121,22 +130,26 @@ test("an owner can configure identity and manage API keys", async ({
   ).toBeVisible();
   await identityDialog.getByRole("button", { name: "Đóng" }).click();
   await waitForHydration(page);
-  await page.getByRole("link", { name: "Quản lý API keys" }).click();
+  const rail = page.getByRole("navigation", { name: "Console" });
+  await rail.getByRole("link", { name: "API Keys" }).click();
   await expect(page).toHaveURL(/\/console\/orgs\/owner-id\/api-keys$/);
-  await expect(page.getByRole("heading", { name: "Owner Org" })).toBeVisible();
-  await expect(
-    page
-      .getByRole("navigation", { name: "Organization" })
-      .getByRole("link", { name: "API keys" })
-  ).toHaveAttribute("aria-current", "page");
+  await expect(organizationCrumb(page, "Owner Org")).toBeVisible();
+  await expect(rail.getByRole("link", { name: "API Keys" })).toHaveAttribute(
+    "aria-current",
+    "page"
+  );
 });
 
 test("an admin can open the API-key inventory", async ({ page, request }) => {
   await setup(request, [org("admin-id", "Admin Org", "admin")]);
   await signIn(page);
   await expect(page).toHaveURL(/\/console\/orgs\/admin-id$/);
-  await expect(page.getByRole("heading", { name: "Admin Org" })).toBeVisible();
-  await page.getByRole("link", { name: "Quản lý API keys" }).click();
+  await expect(organizationCrumb(page, "Admin Org")).toBeVisible();
+  await waitForHydration(page);
+  await page
+    .getByRole("navigation", { name: "Console" })
+    .getByRole("link", { name: "API Keys" })
+    .click();
   await expect(page).toHaveURL(/\/console\/orgs\/admin-id\/api-keys$/);
 });
 
@@ -149,10 +162,17 @@ test("a member sees the roster without owner actions", async ({
   await expect(page).toHaveURL(/\/console\/orgs\/member-id$/);
   await expect(page.getByText("Vai trò: Thành viên")).toBeVisible();
   await expect(page.getByRole("button", { name: "Đổi tên" })).toHaveCount(0);
-  // Members do not manage API keys, so they get no section to switch to.
+  // Members read usage and grading quality, but manage no keys, billing or
+  // webhooks.
+  const sections = page.getByRole("navigation", { name: "Console" });
   await expect(
-    page.getByRole("navigation", { name: "Organization" })
-  ).toHaveCount(0);
+    sections.getByRole("link", { name: "Usage & Logs" })
+  ).toBeVisible();
+  await expect(
+    sections.getByRole("link", { name: "Chất lượng chấm" })
+  ).toBeVisible();
+  for (const name of ["API Keys", "Playground", "Billing & Credit"])
+    await expect(sections.getByRole("link", { name })).toHaveCount(0);
 });
 
 test("a suspended organization shows its status", async ({ page, request }) => {
@@ -239,16 +259,10 @@ test("create uses server BFF and ignores a double click", async ({
     .locator("form.auth-form")
     .getByRole("button", { name: "Tạo Organization" });
   await submit.dblclick();
-  await expect(page).toHaveURL(
-    /\/console\/orgs\/org-created-12345678\?identity=open&onboarding=1$/,
-    { timeout: 15_000 }
-  );
-  await expect(page.getByRole("dialog")).toBeVisible();
-  await page.getByRole("link", { name: /Thiết lập sau/ }).click();
-  await expect(page).toHaveURL(
-    /\/console\/orgs\/org-created-12345678\/api-keys$/,
-    { timeout: 15_000 }
-  );
+  await expect(page).toHaveURL(/\/console\/orgs\/org-created-12345678$/, {
+    timeout: 15_000,
+  });
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   const log = await request
     .get(`${mockUrl}/__test__/organizations/requests`)
     .then((r) => r.json());
@@ -276,9 +290,7 @@ test("successful creations clear the attempt and use a fresh key next time", asy
     .locator("form.auth-form")
     .getByRole("button", { name: "Tạo Organization" })
     .click();
-  await expect(page).toHaveURL(
-    /\/console\/orgs\/org-created-12345678\?identity=open&onboarding=1$/
-  );
+  await expect(page).toHaveURL(/\/console\/orgs\/org-created-12345678$/);
   expect(
     await page.evaluate(() =>
       sessionStorage.getItem("aihub:organization-creation-attempt")
@@ -292,9 +304,7 @@ test("successful creations clear the attempt and use a fresh key next time", asy
     .locator("form.auth-form")
     .getByRole("button", { name: "Tạo Organization" })
     .click();
-  await expect(page).toHaveURL(
-    /\/console\/orgs\/org-created-00000002\?identity=open&onboarding=1$/
-  );
+  await expect(page).toHaveURL(/\/console\/orgs\/org-created-00000002$/);
 
   const log = await request
     .get(`${mockUrl}/__test__/organizations/requests`)
@@ -336,9 +346,7 @@ test("an idempotency conflict keeps the attempt for a manual retry", async ({
     .locator("form.auth-form")
     .getByRole("button", { name: "Tạo Organization" })
     .click();
-  await expect(page).toHaveURL(
-    /\/console\/orgs\/org-created-12345678\?identity=open&onboarding=1$/
-  );
+  await expect(page).toHaveURL(/\/console\/orgs\/org-created-12345678$/);
   const log = await request
     .get(`${mockUrl}/__test__/organizations/requests`)
     .then((r) => r.json());
@@ -373,9 +381,7 @@ test("uncertain Organization creation can be retried safely", async ({
     .locator("form.auth-form")
     .getByRole("button", { name: "Tạo Organization" })
     .click();
-  await expect(page).toHaveURL(
-    /\/console\/orgs\/org-created-12345678\?identity=open&onboarding=1$/
-  );
+  await expect(page).toHaveURL(/\/console\/orgs\/org-created-12345678$/);
   const state = await request
     .get(`${mockUrl}/__test__/organizations/state`)
     .then((r) => r.json());
@@ -460,9 +466,7 @@ test("an expired Organization creation attempt can be resolved before starting a
     .locator("form.auth-form")
     .getByRole("button", { name: "Tạo Organization" })
     .click();
-  await expect(page).toHaveURL(
-    /\/console\/orgs\/org-created-12345678\?identity=open&onboarding=1$/
-  );
+  await expect(page).toHaveURL(/\/console\/orgs\/org-created-12345678$/);
   const createRequests = await request
     .get(`${mockUrl}/__test__/organizations/requests`)
     .then((r) => r.json())
@@ -530,7 +534,7 @@ test("owner can save a JWKS URL and the readiness reminder clears", async ({
   await expect(page.locator(".identity-form [role=status]")).toContainText(
     "Đã lưu identity configuration"
   );
-  await page.goto("/app/console/orgs/identity-url");
+  await page.goto("/app/console/orgs/identity-url/settings");
   await expect(page.getByText(identityReadinessTitle)).toHaveCount(0);
   await expect(
     page.getByRole("button", { name: "Cấu hình identity" })
@@ -544,33 +548,6 @@ test("owner can save a JWKS URL and the readiness reminder clears", async ({
         item.path === "identity-config" && item.method === "PUT"
     )
   ).toBeTruthy();
-});
-
-test("saving identity during onboarding proceeds directly to API keys", async ({
-  page,
-  request,
-}) => {
-  await setup(request);
-  await signIn(page);
-  await openCreationForm(page);
-  await page.getByLabel("Tên Organization").fill("Setup during onboarding");
-  await page
-    .locator("form.auth-form")
-    .getByRole("button", { name: "Tạo Organization" })
-    .click();
-  await expect(page).toHaveURL(
-    /\/org-created-12345678\?identity=open&onboarding=1$/
-  );
-  await page.getByLabel("Issuer").fill("https://onboard.example.test");
-  await page
-    .getByRole("textbox", { name: "JWKS URL" })
-    .fill("https://onboard.example.test/keys");
-  await page
-    .getByRole("button", { name: "Lưu identity configuration" })
-    .click();
-  await expect(page).toHaveURL(
-    /\/console\/orgs\/org-created-12345678\/api-keys$/
-  );
 });
 
 test("owner can use inline public JWKS and private JWK is blocked before request", async ({
@@ -646,6 +623,8 @@ test("identity readiness recommends signed verification, stays role-safe, and su
 }) => {
   await setup(request, [org("identity-member", "Member Identity", "member")]);
   await signIn(page);
+  await page.goto("/app/console/orgs/identity-member/settings");
+  await waitForHydration(page);
   const readinessNotice = page.getByRole("status");
   await expect(
     readinessNotice.getByText(identityReadinessTitle, { exact: true })
@@ -707,7 +686,7 @@ test("stable identity source reason codes have separate safe messages", async ({
     .getByRole("textbox", { name: "JWKS URL" })
     .fill("https://reasons.example.test/keys");
   for (const [code, message] of [
-    ["IDENTITY_JWKS_SOURCE_UNAVAILABLE", "AIHUB không thể truy cập JWKS URL"],
+    ["IDENTITY_JWKS_SOURCE_UNAVAILABLE", "EduAI không thể truy cập JWKS URL"],
     ["IDENTITY_JWKS_INVALID", "Public JWKS không hợp lệ"],
     ["ORGANIZATION_IDENTITY_ISSUER_CONFLICT", "Issuer này đã được dùng"],
   ]) {
@@ -961,7 +940,7 @@ test("a 403 while loading identity settings refreshes the roster and hides all c
         ).length
     );
   await signIn(page);
-  await page.goto("/app/console/orgs/identity-get-forbidden");
+  await page.goto("/app/console/orgs/identity-get-forbidden/settings");
   await waitForHydration(page);
   await page.getByRole("button", { name: "Cấu hình identity" }).click();
   await expect(
@@ -1004,7 +983,7 @@ test("active owner can rename; backend denial and foreign IDs use generic denial
   await page.getByRole("button", { name: "Đổi tên" }).click();
   await page.getByLabel("Tên mới").fill("After");
   await page.getByRole("button", { name: "Lưu tên mới" }).click();
-  await expect(page.getByRole("heading", { name: "After" })).toBeVisible({
+  await expect(organizationCrumb(page, "After")).toBeVisible({
     timeout: 15_000,
   });
 
@@ -1065,7 +1044,7 @@ test("the Organization header switches to another Organization", async ({
   await page.goto("/app/console/orgs/switch-a");
   await waitForHydration(page);
 
-  const switcher = page.getByText("Chuyển Organization", { exact: true });
+  const switcher = page.getByLabel(/^Chuyển Organization/);
   await switcher.click();
   const menu = page.getByRole("navigation", { name: "Organizations" });
   await expect(menu.getByRole("link", { name: /Alpha Org/ })).toHaveAttribute(
@@ -1088,7 +1067,7 @@ test("the Organization header switches to another Organization", async ({
   await switcher.click();
   await menu.getByRole("link", { name: /Beta Org/ }).click();
   await expect(page).toHaveURL(/\/console\/orgs\/switch-b$/);
-  await expect(page.getByRole("heading", { name: "Beta Org" })).toBeVisible();
+  await expect(organizationCrumb(page, "Beta Org")).toBeVisible();
 });
 
 // Its own test, in a fresh browser context: signing in again on a page that
@@ -1099,6 +1078,6 @@ test("an Organization header offers no switcher to someone in one Organization",
 }) => {
   await setup(request, [org("switch-only", "Only Org")]);
   await signIn(page);
-  await expect(page.getByRole("heading", { name: "Only Org" })).toBeVisible();
-  await expect(page.getByText("Chuyển Organization")).toHaveCount(0);
+  await expect(organizationCrumb(page, "Only Org")).toBeVisible();
+  await expect(page.getByLabel(/^Chuyển Organization/)).toHaveCount(0);
 });

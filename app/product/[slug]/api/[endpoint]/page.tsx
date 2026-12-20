@@ -29,9 +29,9 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const ref = PRODUCT_DOCS[slug]?.reference[endpoint];
   const meta = product?.endpoints.find((e) => e.slug === endpoint);
   if (!product || !ref || !meta)
-    return { title: "Không tìm thấy endpoint — AIHub" };
+    return { title: "Không tìm thấy endpoint — EduAI" };
   return {
-    title: `${meta.name} — ${product.name} — AIHub`,
+    title: `${meta.name} — ${product.name} — EduAI`,
     description: meta.summary,
   };
 }

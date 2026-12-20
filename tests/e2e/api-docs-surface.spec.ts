@@ -23,10 +23,16 @@ test("Site header leads to the API product catalog and never to /specs", async (
     { width: 1280, height: 800 },
   ]) {
     await page.setViewportSize(viewport);
-    await page.goto("/");
+    await page.goto("/pricing");
     await expect(header.locator('a[href="/specs"]')).toHaveCount(0);
   }
 
+  // The shared site header links to the API product catalog via "Document".
+  await header.getByRole("link", { name: "Document" }).click();
+  await expect(page).toHaveURL(/\/product$/);
+
+  await page.goto("/docs");
+  await expect(header.locator('a[href="/specs"]')).toHaveCount(0);
   await header.getByRole("link", { name: "Document" }).click();
   await expect(page).toHaveURL(/\/product$/);
 });
@@ -270,7 +276,7 @@ test("/docs gives reliability guidance by operation and error", async ({
   ).toContainText("401");
 });
 
-test("/docs offers no browser grading action and makes no AIHUB API request", async ({
+test("/docs offers no browser grading action and makes no EduAI API request", async ({
   page,
 }) => {
   const apiRequests: string[] = [];

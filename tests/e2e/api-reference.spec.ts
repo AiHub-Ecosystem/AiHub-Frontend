@@ -146,7 +146,7 @@ test("Writing Scoring overview names the production host and its requirements", 
   await expect(facts).toContainText("X-User-Identity");
 });
 
-test("Writing Task 1 reference shows the request contract and AIHUB's published chart", async ({
+test("Writing Task 1 reference shows the request contract and EduAI's published chart", async ({
   page,
 }) => {
   await page.goto("/app/product/scoring/api/grade-task1");
@@ -179,8 +179,8 @@ test("Writing Task 1 reference shows the request contract and AIHUB's published 
   );
   const notes = page.locator(".aihub-notes");
   await expect(notes).not.toContainText("URL giữ chỗ");
-  await expect(notes).toContainText("biểu đồ mẫu AIHUB công bố");
-  // The published chart is AIHUB's example, not the reader's.
+  await expect(notes).toContainText("biểu đồ mẫu EduAI công bố");
+  // The published chart is EduAI's example, not the reader's.
   await expect(notes).toContainText("thay bằng ảnh biểu đồ của bạn");
   await expect(notes).toContainText("trả kết quả không chính xác");
 });
@@ -556,7 +556,7 @@ test("Speaking questions documents its answer audio and short-lived URL", async 
   await expect(notes).not.toContainText("minh hoạ");
 });
 
-test("Speaking URL fallback states the host AIHUB will accept", async ({
+test("Speaking URL fallback states the host EduAI will accept", async ({
   page,
 }) => {
   await page.goto("/app/product/speaking/api/speaking-grading-json");
@@ -573,7 +573,7 @@ test("Speaking URL fallback states the host AIHUB will accept", async ({
   await expect(endpointNotes(page)).toContainText("s3.wispace.app");
 });
 
-test("Speaking lists the failures AIHUB can return and the shared retry policy", async ({
+test("Speaking lists the failures EduAI can return and the shared retry policy", async ({
   page,
 }) => {
   await page.goto("/app/product/speaking/api/speaking-grading");

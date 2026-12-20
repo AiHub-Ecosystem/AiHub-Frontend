@@ -1,0 +1,29 @@
+/* Be Vietnam Pro 800 is self-hosted via next/font/google in app/layout.tsx (--font-be-vietnam-pro). */
+
+.eduai-logo {
+  position: relative;
+  display: inline-flex;
+  align-items: baseline;
+  padding-top: 0.42em;
+  color: #14152b;
+  font-family:
+    var(--font-be-vietnam-pro), "Be Vietnam Pro", ui-sans-serif, system-ui,
+    sans-serif;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1;
+  white-space: nowrap;
+}
+.eduai-logo .eduai-cap {
+  position: absolute;
+  top: -0.02em;
+  left: -0.14em;
+  transform: rotate(-14deg);
+  overflow: visible;
+}
+.eduai-logo-ai {
+  color: #f79009;
+}
+.eduai-logo--dark {
+  color: #fff;
+}

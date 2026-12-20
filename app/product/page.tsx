@@ -1,11 +1,16 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { API_CATEGORIES, STATUS_LABELS, type ApiProduct } from "@/data/api-products";
+import {
+  API_CATEGORIES,
+  STATUS_LABELS,
+  type ApiProduct,
+} from "@/data/api-products";
 import "../aihub.css";
 
 export const metadata: Metadata = {
-  title: "Document — AIHub",
-  description: "Tài liệu các API AI của AIHub — tổng quan, cách tích hợp và API reference.",
+  title: "Document — EduAI",
+  description:
+    "Tài liệu các API AI của EduAI — tổng quan, cách tích hợp và API reference.",
 };
 
 function ProductCard({ slug, product }: { slug: string; product: ApiProduct }) {
@@ -40,7 +45,11 @@ function ProductCard({ slug, product }: { slug: string; product: ApiProduct }) {
   }
 
   return (
-    <Link className="aihub-card" data-status={product.status} href={`/product/${slug}`}>
+    <Link
+      className="aihub-card"
+      data-status={product.status}
+      href={`/product/${slug}`}
+    >
       {body}
     </Link>
   );
@@ -51,10 +60,10 @@ export default function Page() {
     <div className="aihub">
       <div className="aihub-shell">
         <p className="aihub-eyebrow">Document</p>
-        <h1 className="aihub-title">Tài liệu API của AIHub</h1>
+        <h1 className="aihub-title">Tài liệu API của EduAI</h1>
         <p className="aihub-lede">
-          Chọn một sản phẩm để xem tổng quan, các bước tích hợp và API reference — cùng dữ liệu
-          dùng để tra cứu khi lập trình.
+          Chọn một sản phẩm để xem tổng quan, các bước tích hợp và API reference
+          — cùng dữ liệu dùng để tra cứu khi lập trình.
         </p>
 
         {API_CATEGORIES.map((category) => (
@@ -65,7 +74,11 @@ export default function Page() {
             </div>
             <div className="aihub-grid">
               {category.products.map((product) => (
-                <ProductCard key={product.slug} slug={product.slug} product={product} />
+                <ProductCard
+                  key={product.slug}
+                  slug={product.slug}
+                  product={product}
+                />
               ))}
             </div>
           </section>

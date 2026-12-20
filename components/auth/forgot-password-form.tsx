@@ -76,7 +76,7 @@ export function ForgotPasswordForm() {
 
   return (
     <section className="auth-card" aria-labelledby="forgot-password-title">
-      <p className="aihub-eyebrow">AIHub Console</p>
+      <p className="aihub-eyebrow">EduAI Console</p>
       <h1 className="aihub-title" id="forgot-password-title">
         {accepted ? "Kiểm tra email" : "Quên mật khẩu"}
       </h1>

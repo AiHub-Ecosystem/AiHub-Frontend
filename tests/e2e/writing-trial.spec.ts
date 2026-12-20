@@ -222,7 +222,7 @@ for (const outcome of [
   {
     code: "DATABASE_UNAVAILABLE",
     status: 503,
-    message: "Yêu cầu bị AIHUB từ chối.",
+    message: "Yêu cầu bị EduAI từ chối.",
     allowRetry: true,
   },
   {
@@ -250,7 +250,7 @@ for (const outcome of [
     await page.route(gradeRoute, (route) =>
       route.fulfill({
         status: outcome.status,
-        json: { error: { code: outcome.code, message: "AIHUB declined" } },
+        json: { error: { code: outcome.code, message: "EduAI declined" } },
       })
     );
     await page.goto("/app/demo/scoring");

@@ -27,7 +27,7 @@ describe("errorFromPayload", () => {
       })
     ).toMatchObject({
       code: "SOMETHING_NEW_UPSTREAM",
-      message: "Yêu cầu bị AIHUB từ chối.",
+      message: "Yêu cầu bị EduAI từ chối.",
     });
   });
 

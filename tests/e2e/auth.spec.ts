@@ -148,7 +148,7 @@ test("browser proof key survives reload and is scoped to the User Account", asyn
     .poll(async () => (await lastExchange(request))?.clientProofKey)
     .toEqual(first);
 
-  await page.getByText("Tài khoản", { exact: true }).click();
+  await page.locator(".account-menu > summary").click();
   await page.getByRole("button", { name: "Đăng xuất", exact: true }).click();
   await expect(page).toHaveURL(/\/app\/login(\?|$)/);
   await signIn(page, request, "another@example.test");
@@ -228,7 +228,7 @@ test("an exchange without dpop_bound keeps Bearer sign-in working", async ({
   expect((await lastExchange(request))?.proofKeyValid).toBe(true);
 });
 
-test("sign-in keeps AIHUB credentials server-side and logout clears the session", async ({
+test("sign-in keeps EduAI credentials server-side and logout clears the session", async ({
   page,
   request,
 }) => {
@@ -236,7 +236,7 @@ test("sign-in keeps AIHUB credentials server-side and logout clears the session"
   await configureConsoleRoster(request);
   await page.goto("/app/login?next=https%3A%2F%2Fattacker.test%2Fcollect");
   await expect(
-    page.getByRole("link", { name: "Đăng nhập", exact: true })
+    page.getByRole("heading", { name: "Đăng nhập", exact: true })
   ).toBeVisible();
   await expect(
     page.getByRole("link", { name: "Đăng ký", exact: true })
@@ -251,7 +251,7 @@ test("sign-in keeps AIHUB credentials server-side and logout clears the session"
     page.getByRole("heading", { name: "Organizations", exact: true })
   ).toBeVisible();
   await expect(
-    page.getByRole("link", { name: "Console", exact: true })
+    page.getByRole("link", { name: /Console/ })
   ).toBeVisible();
   await expect(
     page.getByRole("link", { name: "Đăng nhập", exact: true })
@@ -283,12 +283,12 @@ test("sign-in keeps AIHUB credentials server-side and logout clears the session"
   await expect(
     page.getByRole("heading", { name: "Organizations", exact: true })
   ).toBeVisible();
-  await page.getByText("Tài khoản", { exact: true }).click();
+  await page.locator(".account-menu > summary").click();
   await page.getByRole("button", { name: "Đăng xuất", exact: true }).click();
   // The signed-out home is the landing app in production; Customer Web alone sends / to the console, which asks for sign-in.
   await expect(page).toHaveURL(/\/app\/login(\?|$)/);
   await expect(
-    page.getByRole("link", { name: "Đăng nhập", exact: true })
+    page.getByRole("heading", { name: "Đăng nhập", exact: true })
   ).toBeVisible();
   await expect(
     page.getByRole("link", { name: "Đăng ký", exact: true })
@@ -967,7 +967,7 @@ test("credential failures share one message and rate limits show a retry delay",
   );
 });
 
-test("rejects foreign or missing Origin and shares AIHUB sessions across app instances", async ({
+test("rejects foreign or missing Origin and shares EduAI sessions across app instances", async ({
   request,
 }) => {
   await resetAuthMock(request);
@@ -1047,7 +1047,7 @@ test("rejects foreign or missing Origin and shares AIHUB sessions across app ins
   ).toHaveLength(1);
 });
 
-test("a rejected session exchange ends the session and logout clears it during an AIHUB outage", async ({
+test("a rejected session exchange ends the session and logout clears it during an EduAI outage", async ({
   page,
   request,
 }) => {
@@ -1074,7 +1074,7 @@ test("a rejected session exchange ends the session and logout clears it during a
   await request.post(`${mockUrl}/__test__/auth/mode`, {
     data: { logoutDown: true },
   });
-  await page.getByText("Tài khoản", { exact: true }).click();
+  await page.locator(".account-menu > summary").click();
   await page.getByRole("button", { name: "Đăng xuất", exact: true }).click();
   // The signed-out home is the landing app in production; Customer Web alone sends / to the console, which asks for sign-in.
   await expect(page).toHaveURL(/\/app\/login(\?|$)/);

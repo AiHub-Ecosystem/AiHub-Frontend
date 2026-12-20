@@ -25,7 +25,7 @@ afterEach(() => {
 });
 
 describe("Customer Web registration BFF", () => {
-  it("creates a pending User Account through AIHUB without signing in", async () => {
+  it("creates a pending User Account through EduAI without signing in", async () => {
     process.env.CUSTOMER_WEB_ORIGIN = "http://localhost:3100";
     process.env.AIHUB_BASE_URL = "http://127.0.0.1:3101";
     const upstreamFetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(
@@ -64,7 +64,7 @@ describe("Customer Web registration BFF", () => {
     );
   });
 
-  it("rejects a Username outside the AIHUB contract before calling AIHUB", async () => {
+  it("rejects a Username outside the EduAI contract before calling EduAI", async () => {
     process.env.CUSTOMER_WEB_ORIGIN = "http://localhost:3100";
     const upstreamFetch = vi.spyOn(globalThis, "fetch");
 
@@ -79,7 +79,7 @@ describe("Customer Web registration BFF", () => {
     expect(upstreamFetch).not.toHaveBeenCalled();
   });
 
-  it("rejects passwords outside the backend length policy before calling AIHUB", async () => {
+  it("rejects passwords outside the backend length policy before calling EduAI", async () => {
     process.env.CUSTOMER_WEB_ORIGIN = "http://localhost:3100";
     const upstreamFetch = vi.spyOn(globalThis, "fetch");
 

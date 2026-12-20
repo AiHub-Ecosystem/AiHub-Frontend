@@ -11,10 +11,16 @@ import {
 } from "@/lib/auth-session";
 import { ClearStaleSession } from "@/components/clear-stale-session";
 import { LoginForm } from "@/components/auth/login-form";
+import {
+  DEMO_ACCOUNT_EMAIL,
+  DEMO_ACCOUNT_PASSWORD,
+  isDemoSessionToken,
+} from "@/lib/demo-auth";
 import "../aihub.css";
 import "../auth.css";
+import { EduaiLogo } from "@/components/brand/eduai-logo";
 
-export const metadata: Metadata = { title: "Đăng nhập — AIHub" };
+export const metadata: Metadata = { title: "Đăng nhập — EduAI" };
 
 type LoginPageProps = {
   searchParams: Promise<{
@@ -42,16 +48,20 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
     !!sessionId && (!isWebSessionId(sessionId) || forcedSignIn);
   let hasActiveSession = false;
   if (isWebSessionId(sessionId) && !forcedSignIn) {
-    try {
-      hasActiveSession = !!(await getCurrentWebSession(
-        sessionId,
-        endUserIp,
-        proofKey,
-        requestHeaders
-      ));
-      clearStaleCookie = !hasActiveSession;
-    } catch {
-      // AIHUB is unavailable: keep the sign-in form usable and retain the cookie.
+    if (isDemoSessionToken(sessionId)) {
+      hasActiveSession = true;
+    } else {
+      try {
+        hasActiveSession = !!(await getCurrentWebSession(
+          sessionId,
+          endUserIp,
+          proofKey,
+          requestHeaders
+        ));
+        clearStaleCookie = !hasActiveSession;
+      } catch {
+        // EduAI is unavailable: keep the sign-in form usable and retain the cookie.
+      }
     }
   }
   if (hasActiveSession) redirect(next.replace(/^\/app(?=\/|$)/, ""));
@@ -68,13 +78,19 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
       {clearStaleCookie && <ClearStaleSession />}
       <main className="aihub auth-page">
         <div className="aihub-shell auth-shell">
+          <div className="auth-brand">
+            <EduaiLogo />
+            <span aria-hidden="true" className="auth-brand-muted">
+              / Console
+            </span>
+          </div>
           <section className="auth-card" aria-labelledby="login-title">
-            <p className="aihub-eyebrow">AIHub Console</p>
+            <p className="aihub-eyebrow">EduAI Console</p>
             <h1 className="aihub-title" id="login-title">
               Đăng nhập
             </h1>
             <p className="aihub-lede">
-              Đăng nhập bằng tài khoản AIHub của bạn để tiếp tục.
+              Đăng nhập bằng tài khoản EduAI của bạn để tiếp tục.
             </p>
             {verified && (
               <p className="aihub-lede" role="status">
@@ -82,6 +98,33 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
               </p>
             )}
             <LoginForm next={next} error={error} retry={retry} />
+            {process.env.NODE_ENV !== "production" && (
+              <form
+                action="/app/api/auth/login"
+                method="post"
+                style={{ marginTop: 12 }}
+              >
+                <input type="hidden" name="next" value={next} />
+                <input type="hidden" name="return_to" value="/app/login" />
+                <input type="hidden" name="email" value={DEMO_ACCOUNT_EMAIL} />
+                <input
+                  type="hidden"
+                  name="password"
+                  value={DEMO_ACCOUNT_PASSWORD}
+                />
+                <button className="auth-register-btn" type="submit">
+                  Đăng nhập nhanh (Demo: {DEMO_ACCOUNT_EMAIL})
+                </button>
+              </form>
+            )}
+            <div className="auth-register-cta">
+              <p className="auth-secondary">
+                Chưa có tài khoản? Tạo User Account để sử dụng EduAI Console.
+              </p>
+              <a className="auth-register-btn" href="/app/register">
+                Đăng ký
+              </a>
+            </div>
           </section>
         </div>
       </main>

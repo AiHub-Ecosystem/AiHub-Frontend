@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import Link from "next/link";
+import "@/components/brand/eduai-logo.css";
 import { cookies, headers } from "next/headers";
 import {
   clientProofKeyFromHeaders,
@@ -24,7 +25,7 @@ function withAppBasePath(html: string) {
   return html.replace(/\b(href|src)="\/(?!\/|app\/|["#])/g, '$1="/app/');
 }
 
-/** Nav gốc của Meltano, viết lại theo cấu trúc AIHub. */
+/** Nav gốc của Meltano, viết lại theo cấu trúc EduAI. */
 const NAV_REWRITES = [
   {
     find: '<li class="has-sub has-sub-items mobile-menu-item--active"><a href="/product">',
@@ -36,7 +37,7 @@ const NAV_REWRITES = [
     replaceWith:
       '<li><a href="/docs">Guides</a></li><li><a href="/demo">Demo</a></li>',
   },
-  // Tạm ẩn Connectors và Company khỏi nav — chưa có nội dung AIHub cho 2 mục
+  // Tạm ẩn Connectors và Company khỏi nav — chưa có nội dung EduAI cho 2 mục
   // này. Route vẫn còn, chỉ ẩn lối vào từ nav; xoá replaceWith rỗng để bật lại.
   {
     find: '<li class="hide-m"><a href="/connectors">Connectors</a></li>',
@@ -66,26 +67,26 @@ const TEXT_REWRITES = [
 const FOOTER_TEXT_REWRITES = [
   {
     find: '<p class="p3">Stay current with all things Meltano</p>',
-    replaceWith: '<p class="p3">Stay current with all things AiHub</p>',
+    replaceWith: '<p class="p3">Stay current with all things EduAI</p>',
   },
   {
     find: '<div class="footer-col"><div class="footer-col-info"><p class="footer-col-title">Product</p><ul><li><a href="/product"><p class="footer-list-title">Overview</p><p class="footer-list-info">The only EL tool built for data engineers</p></a></li><li><a href="https://sdk.meltano.com/en/latest/" target=""><p class="footer-list-title">Meltano/SDK</p><p class="footer-list-info">Build a connector for any data source under the sun</p></a></li><li><a href="https://edk.meltano.com/en/latest/" target=""><p class="footer-list-title">Meltano/EDK</p><p class="footer-list-info">Integrate any existing data tool for any data source</p></a></li><li><a href="https://hub.meltano.com/extractors/" target=""><p class="footer-list-title">Meltano/Hub</p><p class="footer-list-info">Connectors for 600+ sources and destinations</p></a></li><li><a href="/meltano-vs-fivetran"><p class="footer-list-title">Meltano vs Fivetran</p><p class="footer-list-info">See how much you&#x27;d save by leaving Fivetran</p></a></li></ul></div></div>',
     replaceWith:
-      '<div class="footer-col"><div class="footer-col-info"><p class="footer-col-title">Product</p><ul><li><a href="/product"><p class="footer-list-title">Overview</p><p class="footer-list-info">AI API ecosystem platform for education</p></a></li><li><a href="/product/exercise-generation"><p class="footer-list-title">Exercise Generation</p><p class="footer-list-info">Generate targeted writing exercises from learner errors</p></a></li><li><a href="/demo"><p class="footer-list-title">Interactive Demo</p><p class="footer-list-info">Experience AiHub APIs directly in your browser</p></a></li><li><a href="/product"><p class="footer-list-title">API Reference</p><p class="footer-list-info">Complete OpenAPI contracts and schema definitions</p></a></li></ul></div></div>',
+      '<div class="footer-col"><div class="footer-col-info"><p class="footer-col-title">Product</p><ul><li><a href="/product"><p class="footer-list-title">Overview</p><p class="footer-list-info">AI API ecosystem platform for education</p></a></li><li><a href="/product/exercise-generation"><p class="footer-list-title">Exercise Generation</p><p class="footer-list-info">Generate targeted writing exercises from learner errors</p></a></li><li><a href="/demo"><p class="footer-list-title">Interactive Demo</p><p class="footer-list-info">Experience EduAI APIs directly in your browser</p></a></li><li><a href="/product"><p class="footer-list-title">API Reference</p><p class="footer-list-info">Complete OpenAPI contracts and schema definitions</p></a></li></ul></div></div>',
   },
   {
     find: '<div class="footer-col"><div class="footer-col-info"><p class="footer-col-title">Resources</p><ul><li><a href="https://docs.meltano.com/" target="_blank"><p class="footer-list-title">Documentation</p><p class="footer-list-info">Learn how to use Meltano and where to get started</p></a></li><li><a href="/community"><p class="footer-list-title">Community</p><p class="footer-list-info">Join 5,500+ data professionals on Slack and GitHub</p></a></li><li><a href="/blog"><p class="footer-list-title">Blog</p><p class="footer-list-info">Stay up to date on Meltano &amp; data engineering</p></a></li><li><a href="/case-studies"><p class="footer-list-title">Case studies</p><p class="footer-list-info">Real-world stories from teams building with Meltano</p></a></li><li><a href="/podcasts"><p class="footer-list-title">Podcasts</p><p class="footer-list-info">Conversations with data engineers and practitioners</p></a></li></ul></div></div>',
     replaceWith:
-      '<div class="footer-col"><div class="footer-col-info"><p class="footer-col-title">Resources</p><ul><li><a href="/docs"><p class="footer-list-title">Hướng dẫn tích hợp</p><p class="footer-list-info">Từng bước đưa AiHub vào hệ thống của bạn</p></a></li><li><a href="/product"><p class="footer-list-title">API reference</p><p class="footer-list-info">Endpoint, request schema và lỗi của từng API</p></a></li><li><a href="/community"><p class="footer-list-title">Community</p><p class="footer-list-info">Join developers and educators building with AiHub</p></a></li><li><a href="/blog"><p class="footer-list-title">Blog</p><p class="footer-list-info">Stay up to date on AiHub &amp; AI engineering</p></a></li><li><a href="/case-studies"><p class="footer-list-title">Case studies</p><p class="footer-list-info">Real-world stories from teams building with AiHub</p></a></li><li><a href="/podcasts"><p class="footer-list-title">Podcasts</p><p class="footer-list-info">Conversations with AI engineers and practitioners</p></a></li></ul></div></div>',
+      '<div class="footer-col"><div class="footer-col-info"><p class="footer-col-title">Resources</p><ul><li><a href="/docs"><p class="footer-list-title">Hướng dẫn tích hợp</p><p class="footer-list-info">Từng bước đưa EduAI vào hệ thống của bạn</p></a></li><li><a href="/product"><p class="footer-list-title">API reference</p><p class="footer-list-info">Endpoint, request schema và lỗi của từng API</p></a></li><li><a href="/community"><p class="footer-list-title">Community</p><p class="footer-list-info">Join developers and educators building with EduAI</p></a></li><li><a href="/blog"><p class="footer-list-title">Blog</p><p class="footer-list-info">Stay up to date on EduAI &amp; AI engineering</p></a></li><li><a href="/case-studies"><p class="footer-list-title">Case studies</p><p class="footer-list-info">Real-world stories from teams building with EduAI</p></a></li><li><a href="/podcasts"><p class="footer-list-title">Podcasts</p><p class="footer-list-info">Conversations with AI engineers and practitioners</p></a></li></ul></div></div>',
   },
   {
     find: '<div class="footer-col"><div class="footer-col-info"><p class="footer-col-title">Company</p><ul><li><a href="/about"><p class="footer-list-title">About</p><p class="footer-list-info">Meltano is an open source project by Matatika</p></a></li><li><a href="/contact"><p class="footer-list-title">Contact</p><p class="footer-list-info">The Meltano team is here to help. Ask us anything, or give us your feedback!</p></a></li></ul></div></div>',
     replaceWith:
-      '<div class="footer-col"><div class="footer-col-info"><p class="footer-col-title">Company</p><ul><li><a href="/about"><p class="footer-list-title">About</p><p class="footer-list-info">AiHub is an AI API ecosystem platform</p></a></li><li><a href="/contact"><p class="footer-list-title">Contact</p><p class="footer-list-info">The AiHub team is here to help. Ask us anything, or give us your feedback!</p></a></li></ul></div></div>',
+      '<div class="footer-col"><div class="footer-col-info"><p class="footer-col-title">Company</p><ul><li><a href="/about"><p class="footer-list-title">About</p><p class="footer-list-info">EduAI is an AI API ecosystem platform</p></a></li><li><a href="/contact"><p class="footer-list-title">Contact</p><p class="footer-list-info">The EduAI team is here to help. Ask us anything, or give us your feedback!</p></a></li></ul></div></div>',
   },
   {
     find: '<a href="/">© Meltano 2026</a>',
-    replaceWith: '<a href="/">© AiHub 2026</a>',
+    replaceWith: '<a href="/">© EduAI 2026</a>',
   },
   {
     find: 'href="https://github.com/meltano/meltano"',
@@ -93,7 +94,7 @@ const FOOTER_TEXT_REWRITES = [
   },
   {
     find: 'aria-label="Meltano on GitHub"',
-    replaceWith: 'aria-label="AiHub on GitHub"',
+    replaceWith: 'aria-label="EduAI on GitHub"',
   },
   {
     find: 'href="https://meltano.com/slack"',
@@ -101,20 +102,20 @@ const FOOTER_TEXT_REWRITES = [
   },
   {
     find: 'aria-label="Meltano Community on Slack"',
-    replaceWith: 'aria-label="AiHub Community on Slack"',
+    replaceWith: 'aria-label="EduAI Community on Slack"',
   },
   {
     find: 'href="https://twitter.com/meltanodata"',
     replaceWith: 'href="https://twitter.com"',
   },
-  { find: 'aria-label="Meltano on X"', replaceWith: 'aria-label="AiHub on X"' },
+  { find: 'aria-label="Meltano on X"', replaceWith: 'aria-label="EduAI on X"' },
   {
     find: 'href="https://www.linkedin.com/company/meltano/ "',
     replaceWith: 'href="https://linkedin.com"',
   },
   {
     find: 'aria-label="Meltano on LinkedIn"',
-    replaceWith: 'aria-label="AiHub on LinkedIn"',
+    replaceWith: 'aria-label="EduAI on LinkedIn"',
   },
   {
     find: 'href="https://www.youtube.com/@meltano"',
@@ -122,7 +123,7 @@ const FOOTER_TEXT_REWRITES = [
   },
   {
     find: 'aria-label="Matatika on YouTube"',
-    replaceWith: 'aria-label="AiHub on YouTube"',
+    replaceWith: 'aria-label="EduAI on YouTube"',
   },
   {
     find: 'href="https://www.crunchbase.com/organization/matatika"',
@@ -130,19 +131,27 @@ const FOOTER_TEXT_REWRITES = [
   },
   {
     find: 'aria-label="Matatika on Crunchbase"',
-    replaceWith: 'aria-label="AiHub on Crunchbase"',
+    replaceWith: 'aria-label="EduAI on Crunchbase"',
   },
   {
     find: '<a href="https://docs.meltano.com/" target="_blank" class="portal-bottom portal-meltano" rel="noreferrer" aria-label="Open Meltano documentation">',
     replaceWith:
-      '<a href="/product" class="portal-bottom portal-meltano" aria-label="Xem tài liệu AiHub">',
+      '<a href="/product" class="portal-bottom portal-meltano" aria-label="Xem tài liệu EduAI">',
   },
 ];
 
 function wordmark(fontSize: number) {
+  // Cùng hình với <EduaiLogo />; chuỗi HTML vì header/footer được chèn bằng
+  // dangerouslySetInnerHTML. CSS lấy từ components/brand/eduai-logo.css.
   return (
-    `<span class="aihub-logo-text" style="font-weight:800;font-size:${fontSize}px;letter-spacing:-0.02em;` +
-    `font-family:inherit;line-height:1">Ai<span style="color:#3a64fa">Hub</span></span>`
+    `<span class="eduai-logo" style="font-size:${fontSize}px">` +
+    `<svg aria-hidden="true" class="eduai-cap" width="0.9em" viewBox="0 0 64 44" fill="none">` +
+    `<path d="M14 20v11c0 4 8 7 18 7s18-3 18-7V20l-18 7z" fill="#14152b" opacity="0.85"/>` +
+    `<path d="M0 14 32 2l32 12-32 12z" fill="#14152b"/>` +
+    `<path d="M32 14 52 20v12" stroke="#F79009" stroke-width="2.5" stroke-linecap="round"/>` +
+    `<circle cx="52" cy="34" r="3.2" fill="#F79009"/>` +
+    `<circle cx="32" cy="14" r="2.6" fill="#F79009"/></svg>` +
+    `<span class="eduai-logo-edu">Edu</span><span class="eduai-logo-ai">AI</span></span>`
   );
 }
 
@@ -177,12 +186,12 @@ function replaceLogo(header: string): string {
     header,
     'aria-label="Go to Meltano homepage"',
     22,
-    "Về trang chủ AiHub"
+    "Về trang chủ EduAI"
   );
 }
 
 function replaceFooterLogo(footer: string): string {
-  return replaceLogoBlock(footer, 'class="footer-logo"', 20, "AiHub");
+  return replaceLogoBlock(footer, 'class="footer-logo"', 20, "EduAI");
 }
 
 /**
@@ -310,7 +319,7 @@ export async function SiteHeader() {
         requestHeaders
       ));
     } catch {
-      // AIHUB trouble should not make public pages unavailable.
+      // EduAI trouble should not make public pages unavailable.
     }
   }
   if (chrome) {
@@ -323,7 +332,7 @@ export async function SiteHeader() {
     <header>
       <div className="container">
         <div className="menu ml-margins">
-          <Link href="/">AIHub</Link>
+          <Link href="/">EduAI</Link>
           <nav className="main-nav">
             <ul>
               {FALLBACK_NAV.map((item) => (
