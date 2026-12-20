@@ -148,7 +148,7 @@ test("browser proof key survives reload and is scoped to the User Account", asyn
     .poll(async () => (await lastExchange(request))?.clientProofKey)
     .toEqual(first);
 
-  await page.getByText("Tài khoản", { exact: true }).click();
+  await page.locator(".account-menu > summary").click();
   await page.getByRole("button", { name: "Đăng xuất", exact: true }).click();
   await expect(page).toHaveURL(/\/app\/login(\?|$)/);
   await signIn(page, request, "another@example.test");
@@ -236,10 +236,10 @@ test("sign-in keeps EduAI credentials server-side and logout clears the session"
   await configureConsoleRoster(request);
   await page.goto("/app/login?next=https%3A%2F%2Fattacker.test%2Fcollect");
   await expect(
-    page.locator("header").getByRole("link", { name: "Đăng nhập", exact: true })
+    page.getByRole("heading", { name: "Đăng nhập", exact: true })
   ).toBeVisible();
   await expect(
-    page.locator("header").getByRole("link", { name: "Đăng ký", exact: true })
+    page.getByRole("link", { name: "Đăng ký", exact: true })
   ).toBeVisible();
 
   await waitForHydration(page);
@@ -283,15 +283,15 @@ test("sign-in keeps EduAI credentials server-side and logout clears the session"
   await expect(
     page.getByRole("heading", { name: "Organizations", exact: true })
   ).toBeVisible();
-  await page.getByText("Tài khoản", { exact: true }).click();
+  await page.locator(".account-menu > summary").click();
   await page.getByRole("button", { name: "Đăng xuất", exact: true }).click();
   // The signed-out home is the landing app in production; Customer Web alone sends / to the console, which asks for sign-in.
   await expect(page).toHaveURL(/\/app\/login(\?|$)/);
   await expect(
-    page.locator("header").getByRole("link", { name: "Đăng nhập", exact: true })
+    page.getByRole("heading", { name: "Đăng nhập", exact: true })
   ).toBeVisible();
   await expect(
-    page.locator("header").getByRole("link", { name: "Đăng ký", exact: true })
+    page.getByRole("link", { name: "Đăng ký", exact: true })
   ).toBeVisible();
   expect(
     (await page.context().cookies()).some(
@@ -1074,7 +1074,7 @@ test("a rejected session exchange ends the session and logout clears it during a
   await request.post(`${mockUrl}/__test__/auth/mode`, {
     data: { logoutDown: true },
   });
-  await page.getByText("Tài khoản", { exact: true }).click();
+  await page.locator(".account-menu > summary").click();
   await page.getByRole("button", { name: "Đăng xuất", exact: true }).click();
   // The signed-out home is the landing app in production; Customer Web alone sends / to the console, which asks for sign-in.
   await expect(page).toHaveURL(/\/app\/login(\?|$)/);
