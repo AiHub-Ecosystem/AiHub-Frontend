@@ -1,0 +1,188 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const auth = vi.hoisted(() => ({
+  authenticatedAihubFetch: vi.fn(),
+  originIsAllowed: vi.fn(),
+  rejectedWebSessionCookie: vi.fn(),
+  requireWebSession: vi.fn(),
+  webSessionClearHeaders: vi.fn((headers: HeadersInit) => new Headers(headers)),
+  webSessionIdFromRequest: vi.fn(),
+}));
+
+vi.mock("@/lib/auth-session", () => auth);
+
+import { GET as getUsage } from "@/app/api/organizations/[organizationId]/usage/route";
+import { GET as getBilling } from "@/app/api/organizations/[organizationId]/billing/route";
+import { POST as topUp } from "@/app/api/organizations/[organizationId]/billing/top-ups/route";
+import { GET as getQuality } from "@/app/api/organizations/[organizationId]/quality/route";
+import {
+  GET as getWebhooks,
+  PUT as putWebhook,
+} from "@/app/api/organizations/[organizationId]/webhooks/route";
+import { POST as rotateSecret } from "@/app/api/organizations/[organizationId]/webhooks/signing-secret/rotate/route";
+import { POST as testDelivery } from "@/app/api/organizations/[organizationId]/webhooks/test-deliveries/route";
+import {
+  PREVIEW_TEST_SIGNING_SECRET,
+  verifyWebhookSignature,
+} from "@/lib/webhook-signature";
+
+function roster(role: string, status = "active") {
+  return Response.json({
+    data: {
+      organizations: [
+        {
+          organization_id: "org-1",
+          name: "Org",
+          status,
+          entitlements: [],
+          membership: { role },
+        },
+      ],
+    },
+  });
+}
+
+const context = (organizationId = "org-1") => ({
+  params: Promise.resolve({ organizationId }),
+});
+
+function request(method = "GET", body?: unknown) {
+  return new Request("http://localhost/app/api/organizations/org-1/x", {
+    method,
+    headers: { Origin: "http://localhost", "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+}
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  auth.originIsAllowed.mockReturnValue(true);
+  auth.requireWebSession.mockResolvedValue(null);
+  auth.rejectedWebSessionCookie.mockReturnValue(null);
+  auth.webSessionClearHeaders.mockImplementation(
+    (headers: HeadersInit) => new Headers(headers)
+  );
+  auth.webSessionIdFromRequest.mockReturnValue("s".repeat(43));
+});
+
+describe("Console preview BFF", () => {
+  it("labels usage as preview data and checks membership on the pinned roster", async () => {
+    auth.authenticatedAihubFetch.mockResolvedValue(roster("member"));
+    const response = await getUsage(request(), context());
+    expect(response.status).toBe(200);
+    expect(response.headers.get("X-AIHUB-Data-Source")).toBe("preview");
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    const body = await response.json();
+    expect(body.source).toBe("preview");
+    expect(body.data.daily).toHaveLength(14);
+    expect(auth.authenticatedAihubFetch).toHaveBeenCalledWith(
+      expect.any(Request),
+      "s".repeat(43),
+      "/v1/organizations/me/members"
+    );
+  });
+
+  it("answers 404 for an Organization the caller does not belong to", async () => {
+    auth.authenticatedAihubFetch.mockResolvedValue(roster("owner"));
+    expect((await getQuality(request(), context("org-2"))).status).toBe(404);
+  });
+
+  it("keeps billing and webhooks from plain members", async () => {
+    auth.authenticatedAihubFetch.mockResolvedValue(roster("member"));
+    expect((await getBilling(request(), context())).status).toBe(403);
+    auth.authenticatedAihubFetch.mockResolvedValue(roster("member"));
+    expect((await getWebhooks(request(), context())).status).toBe(403);
+  });
+
+  it("lets an owner of a suspended Organization see billing but not webhooks", async () => {
+    auth.authenticatedAihubFetch.mockResolvedValue(
+      roster("owner", "suspended")
+    );
+    expect((await getBilling(request(), context())).status).toBe(200);
+    auth.authenticatedAihubFetch.mockResolvedValue(
+      roster("owner", "suspended")
+    );
+    expect((await getWebhooks(request(), context())).status).toBe(403);
+  });
+
+  it("returns the session refusal without touching EduAI", async () => {
+    auth.requireWebSession.mockResolvedValue(
+      new Response(null, { status: 401 })
+    );
+    expect((await getUsage(request(), context())).status).toBe(401);
+    expect(auth.authenticatedAihubFetch).not.toHaveBeenCalled();
+  });
+
+  it("refuses a cross-origin mutation before reading the session", async () => {
+    auth.originIsAllowed.mockReturnValue(false);
+    expect((await rotateSecret(request("POST"), context())).status).toBe(403);
+    expect(auth.requireWebSession).not.toHaveBeenCalled();
+  });
+
+  it("builds VietQR instructions whose memo carries the Organization ID", async () => {
+    auth.authenticatedAihubFetch.mockResolvedValue(roster("admin"));
+    const response = await topUp(
+      request("POST", { amount_vnd: 6_990_000 }),
+      context()
+    );
+    expect(response.status).toBe(201);
+    const { data } = await response.json();
+    expect(data.amount_vnd).toBe(6_990_000);
+    expect(data.transfer_memo).toMatch(/^EduAI ORG1 [0-9A-F]{6}$/);
+    auth.authenticatedAihubFetch.mockResolvedValue(roster("admin"));
+    expect(
+      (await topUp(request("POST", { amount_vnd: 1 }), context())).status
+    ).toBe(400);
+  });
+
+  it("returns a signing secret once on the first save, masked afterwards", async () => {
+    auth.authenticatedAihubFetch.mockResolvedValue(roster("owner"));
+    const first = await (
+      await putWebhook(
+        request("PUT", {
+          callback_url: "https://example.edu.vn/hook",
+          issue_signing_secret: true,
+        }),
+        context()
+      )
+    ).json();
+    expect(first.data.signing_secret).toMatch(/^whsec_/);
+    expect(first.data.endpoint.signing_secret_masked).toMatch(/^whsec_•+/);
+    auth.authenticatedAihubFetch.mockResolvedValue(roster("owner"));
+    const second = await (
+      await putWebhook(
+        request("PUT", { callback_url: "https://example.edu.vn/hook" }),
+        context()
+      )
+    ).json();
+    expect(second.data.signing_secret).toBeUndefined();
+    auth.authenticatedAihubFetch.mockResolvedValue(roster("owner"));
+    expect(
+      (
+        await putWebhook(
+          request("PUT", { callback_url: "http://example.edu.vn" }),
+          context()
+        )
+      ).status
+    ).toBe(400);
+  });
+
+  it("signs the test delivery with the published test secret, verifiable by receivers", async () => {
+    auth.authenticatedAihubFetch.mockResolvedValue(roster("owner"));
+    const response = await testDelivery(
+      request("POST", { callback_url: "https://example.edu.vn/hook" }),
+      context()
+    );
+    expect(response.status).toBe(201);
+    const { data } = await response.json();
+    expect(data.delivery.status_code).toBeNull();
+    expect(
+      verifyWebhookSignature({
+        header: data.request.headers["X-EduAI-Signature"],
+        rawBody: data.request.body,
+        secret: PREVIEW_TEST_SIGNING_SECRET,
+        nowSeconds: Math.floor(Date.now() / 1000),
+      })
+    ).toEqual({ ok: true });
+  });
+});

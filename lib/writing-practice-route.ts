@@ -38,7 +38,7 @@ function noStore(json: unknown, status: number, setCookie?: string) {
 /**
  * The common boundary of the practice BFF routes: same-origin only, one
  * server-side session per browser (its token in an HttpOnly cookie), and the
- * AIHUB error kept intact so the iframe can show its code and retry hint.
+ * EduAI error kept intact so the iframe can show its code and retry hint.
  */
 export async function handlePracticeRequest(
   request: Request,

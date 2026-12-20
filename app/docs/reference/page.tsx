@@ -4,7 +4,7 @@ import { ReferenceBody } from "@/components/docs/reference-body";
 import "../../aihub.css";
 import "../../auth.css";
 
-export const metadata: Metadata = { title: "API Reference — AIHub" };
+export const metadata: Metadata = { title: "API Reference — EduAI" };
 export const dynamic = "force-dynamic";
 
 export default async function DocsReferencePage() {

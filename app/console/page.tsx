@@ -5,7 +5,7 @@ import { ConsoleRedirectBody } from "@/components/console/console-bodies";
 import "../aihub.css";
 import "../auth.css";
 
-export const metadata: Metadata = { title: "Console — AIHub" };
+export const metadata: Metadata = { title: "Console — EduAI" };
 export const dynamic = "force-dynamic";
 
 export default async function ConsolePage({

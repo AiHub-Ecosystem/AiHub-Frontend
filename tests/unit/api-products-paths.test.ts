@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { API_CATEGORIES } from "@/data/api-products";
 
-/** AIHUB phục vụ các endpoint công khai dưới tiền tố này; provider khác có tiền tố riêng. */
+/** EduAI phục vụ các endpoint công khai dưới tiền tố này; provider khác có tiền tố riêng. */
 const AIHUB_SERVED_SLUGS = ["scoring", "speaking"];
 
 function endpointsFor(slug: string) {
@@ -28,5 +28,16 @@ describe("API catalog paths", () => {
     expect(endpointsFor("speaking").map((endpoint) => endpoint.path)).toContain(
       "/v1/ielts/speaking/questions?part={part}"
     );
+  });
+});
+
+describe("Async grading catalog", () => {
+  it("documents every /v2 endpoint it lists, and only /v2 paths", async () => {
+    const { PRODUCT_DOCS } = await import("@/data/api-reference");
+    const endpoints = endpointsFor("async-grading");
+    expect(endpoints.map((endpoint) => endpoint.slug).sort()).toEqual(
+      Object.keys(PRODUCT_DOCS["async-grading"].reference).sort()
+    );
+    for (const endpoint of endpoints) expect(endpoint.path).toMatch(/^\/v2\//);
   });
 });

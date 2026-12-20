@@ -65,14 +65,14 @@ const SPEAKING_FLOW_STAGES = [
     direction: "right",
   },
   {
-    title: "Hệ thống của bạn gửi bài nói lên AIHUB để chấm",
-    detail: "Hệ thống của bạn gửi bản ghi âm và câu hỏi đến AIHUB để chấm.",
+    title: "Hệ thống của bạn gửi bài nói lên EduAI để chấm",
+    detail: "Hệ thống của bạn gửi bản ghi âm và câu hỏi đến EduAI để chấm.",
     direction: "right",
   },
   {
     title: "Nghe và đánh giá câu trả lời",
     detail:
-      "AIHUB ghi lại nội dung câu trả lời, sau đó chấm độ trôi chảy, từ vựng, ngữ pháp và phát âm.",
+      "EduAI ghi lại nội dung câu trả lời, sau đó chấm độ trôi chảy, từ vựng, ngữ pháp và phát âm.",
     direction: "none",
   },
   {
@@ -213,7 +213,7 @@ function SpeakingFlowOverview() {
                 <span>giữ mã API</span>
               </div>
               <div>
-                <strong>AIHub</strong>
+                <strong>EduAI</strong>
                 <span>chấm Speaking</span>
               </div>
             </div>
@@ -805,7 +805,7 @@ export default function SpeakingWorkbench() {
 
   /**
    * Speaking's own grading call is a multipart upload this page makes, so the
-   * copyable artifact is the JSON endpoint with AIHUB's Published sample answer.
+   * copyable artifact is the JSON endpoint with EduAI's Published sample answer.
    * That recording answers one question only, so the body keeps its part and
    * question rather than the one selected on screen.
    */
@@ -938,7 +938,7 @@ export default function SpeakingWorkbench() {
         throw {
           code: "AI_SERVICE_CONTRACT_VIOLATION",
           message:
-            "AIHUB chưa xác nhận cách nhận diện người dùng. Hãy thử lại; nếu lỗi tiếp tục, liên hệ bộ phận hỗ trợ.",
+            "EduAI chưa xác nhận cách nhận diện người dùng. Hãy thử lại; nếu lỗi tiếp tục, liên hệ bộ phận hỗ trợ.",
         } satisfies PublicError;
       }
       setUserIdentityMode(payload.data.user_identity_mode);
@@ -1266,7 +1266,7 @@ export default function SpeakingWorkbench() {
       if (!isSpeakingGradingEnvelope(payload))
         throw {
           code: "AI_SERVICE_CONTRACT_VIOLATION",
-          message: "Kết quả từ AIHUB không đúng định dạng.",
+          message: "Kết quả từ EduAI không đúng định dạng.",
         } satisfies PublicError;
       setResult({ part, envelope: payload, mode: "live" });
     } catch (caught) {
@@ -1308,7 +1308,7 @@ export default function SpeakingWorkbench() {
     keyCheckResponse.mode === "mock";
   const responseHeaderSummary = (trace: HttpTrace | null) =>
     trace
-      ? `AIHUB · HTTP ${trace.status}\nContent-Type: ${trace.contentType ?? "(không có)"}\nCache-Control: ${trace.cacheControl ?? "(không có)"}`
+      ? `EduAI · HTTP ${trace.status}\nContent-Type: ${trace.contentType ?? "(không có)"}\nCache-Control: ${trace.cacheControl ?? "(không có)"}`
       : "Chưa nhận được thông tin phản hồi.";
 
   const requestForStep = () => {

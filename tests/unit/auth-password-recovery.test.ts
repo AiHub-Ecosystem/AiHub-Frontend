@@ -23,7 +23,7 @@ afterEach(() => {
 
 describe("Password Recovery BFF", () => {
   it.each(["https://attacker.test", null])(
-    "rejects foreign or missing Origin before contacting AIHUB (%s)",
+    "rejects foreign or missing Origin before contacting EduAI (%s)",
     async (origin) => {
       process.env.CUSTOMER_WEB_ORIGIN = appOrigin;
       process.env.AIHUB_BASE_URL = "http://127.0.0.1:3101";
@@ -106,7 +106,7 @@ describe("Password Recovery BFF", () => {
 
 describe("Password Reset BFF", () => {
   it.each(["https://attacker.test", null])(
-    "rejects foreign or missing Origin before contacting AIHUB (%s)",
+    "rejects foreign or missing Origin before contacting EduAI (%s)",
     async (origin) => {
       process.env.CUSTOMER_WEB_ORIGIN = appOrigin;
       process.env.AIHUB_BASE_URL = "http://127.0.0.1:3101";

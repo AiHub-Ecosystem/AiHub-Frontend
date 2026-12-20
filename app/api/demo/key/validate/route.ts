@@ -218,7 +218,7 @@ export async function POST(request: Request) {
         error: {
           code: "AI_SERVICE_CONTRACT_VIOLATION",
           message:
-            "AIHUB chưa trả đủ thông tin để xác thực. Hãy thử lại; nếu lỗi tiếp tục, liên hệ bộ phận hỗ trợ.",
+            "EduAI chưa trả đủ thông tin để xác thực. Hãy thử lại; nếu lỗi tiếp tục, liên hệ bộ phận hỗ trợ.",
         },
         meta: { request_id: requestId },
       },

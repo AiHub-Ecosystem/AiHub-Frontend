@@ -1,5 +1,5 @@
 /**
- * The chart AIHUB publishes for this example (aihub-be ADR-0060): a plain,
+ * The chart EduAI publishes for this example (aihub-be ADR-0060): a plain,
  * unsigned GET, because the grading service fetches it outside the caller's
  * request. The question and essay below describe this chart.
  */
@@ -13,7 +13,7 @@ export const MAX_IMAGE_URL_CHARS = 2_000;
  * upstream schema: https, no whitespace, no embedded credentials, at most
  * 2 000 characters.
  *
- * The grading service fetches the chart, so AIHUB never fetches it and has no
+ * The grading service fetches the chart, so EduAI never fetches it and has no
  * host allowlist for it. Pinning one here would reject every real submission —
  * a chart on the caller's own server has to grade. HTTPS and no embedded
  * credentials are the whole contract.
@@ -72,4 +72,4 @@ export const WRITING_TASK1_CHART_TYPES = [
  * fetches it, grades regardless, and returns a confident wrong result.
  */
 export const WRITING_TASK1_IMAGE_NOTE =
-  "image_url trong ví dụ trỏ tới biểu đồ mẫu AIHUB công bố, nên lệnh chạy được ngay. Khi chấm bài thật, thay bằng ảnh biểu đồ của bạn và đảm bảo AIHUB có thể truy cập ảnh. Nếu không tải được ảnh, yêu cầu vẫn có thể trả kết quả không chính xác.";
+  "image_url trong ví dụ trỏ tới biểu đồ mẫu EduAI công bố, nên lệnh chạy được ngay. Khi chấm bài thật, thay bằng ảnh biểu đồ của bạn và đảm bảo EduAI có thể truy cập ảnh. Nếu không tải được ảnh, yêu cầu vẫn có thể trả kết quả không chính xác.";

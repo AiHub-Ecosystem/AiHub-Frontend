@@ -21,9 +21,9 @@ import "../aihub.css";
 import "./docs.css";
 
 export const metadata: Metadata = {
-  title: "Hướng dẫn tích hợp — AIHub",
+  title: "Hướng dẫn tích hợp — EduAI",
   description:
-    "Các bước kết nối AIHUB, thử chấm Writing miễn phí và đưa tính năng chấm vào ứng dụng của bạn.",
+    "Các bước kết nối EduAI, thử chấm Writing miễn phí và đưa tính năng chấm vào ứng dụng của bạn.",
 };
 
 const IDENTITY_MODES = [
@@ -239,7 +239,7 @@ const ERRORS = [
     code: "QUOTA_EXCEEDED",
     cause: "Hết hạn mức của kỳ hiện tại.",
     action:
-      "Đừng retry ngay: chờ tới lúc hạn mức hồi (có thể là đầu tháng UTC sau) hoặc liên hệ AIHUB.",
+      "Đừng retry ngay: chờ tới lúc hạn mức hồi (có thể là đầu tháng UTC sau) hoặc liên hệ EduAI.",
   },
   {
     status: "502 / 503",
@@ -253,7 +253,7 @@ const ERRORS = [
     status: "503",
     code: "IDENTITY_PROVIDER_UNAVAILABLE",
     cause:
-      "AIHUB không đọc được Identity configuration (cả hai dạng định danh đều có thể gặp), hoặc không lấy được khoá public từ nguồn JWKS (chỉ dạng ký).",
+      "EduAI không đọc được Identity configuration (cả hai dạng định danh đều có thể gặp), hoặc không lấy được khoá public từ nguồn JWKS (chỉ dạng ký).",
     action:
       "Retry. Với dạng ký, kiểm tra nguồn JWKS đã cấu hình. API key không có lỗi.",
   },
@@ -267,7 +267,7 @@ const ERRORS = [
   {
     status: "500",
     code: "INTERNAL_ERROR",
-    cause: "Lỗi phía AIHUB.",
+    cause: "Lỗi phía EduAI.",
     action: "Retry sau, báo request_id nếu lặp lại.",
   },
 ];
@@ -305,7 +305,7 @@ export default function Page() {
               Đưa tính năng chấm AI vào ứng dụng của bạn
             </h1>
             <p className="aihub-lede">
-              AIHUB chấm bài viết và bài nói IELTS ngay trong ứng dụng của bạn.
+              EduAI chấm bài viết và bài nói IELTS ngay trong ứng dụng của bạn.
               Xem cách bắt đầu, cách thử và khi nào phát sinh chi phí.
             </p>
             <div className="docs-hero-actions">
@@ -324,7 +324,7 @@ export default function Page() {
             <p className="docs-route-title">Lộ trình của bạn</p>
             <ol>
               <li>
-                <span>Đăng ký AIHUB</span>
+                <span>Đăng ký EduAI</span>
                 <small>Tạo tài khoản cho doanh nghiệp</small>
               </li>
               <li>
@@ -348,7 +348,7 @@ export default function Page() {
             <p className="aihub-eyebrow">Dành cho người phụ trách sản phẩm</p>
             <h2 id="docs-overview-title">Bạn cần biết trước khi bắt đầu</h2>
             <p>
-              Người học tiếp tục làm bài trong ứng dụng của bạn; AIHUB nhận bài,
+              Người học tiếp tục làm bài trong ứng dụng của bạn; EduAI nhận bài,
               chấm và gửi kết quả về để bạn hiển thị.
             </p>
           </div>
@@ -356,7 +356,7 @@ export default function Page() {
             <div>
               <h3>Ai cần tham gia?</h3>
               <p>
-                Bạn tạo tài khoản AIHUB. Đội kỹ thuật kết nối ứng dụng để gửi
+                Bạn tạo tài khoản EduAI. Đội kỹ thuật kết nối ứng dụng để gửi
                 bài làm và nhận kết quả.
               </p>
             </div>
@@ -435,7 +435,7 @@ export default function Page() {
               <aside className="docs-notice docs-notice--security">
                 <strong>Giữ khóa an toàn</strong>
                 <p>
-                  Chỉ gọi AIHUB từ máy chủ của bạn. Không đưa API key hoặc mã
+                  Chỉ gọi EduAI từ máy chủ của bạn. Không đưa API key hoặc mã
                   xác minh có chữ ký vào trình duyệt hay ứng dụng di động.
                 </p>
               </aside>
@@ -444,7 +444,7 @@ export default function Page() {
             <section className="aihub-category" id="dinh-danh">
               <div className="aihub-category-head">
                 <h2 className="aihub-category-name">
-                  AIHUB biết người học nào đang dùng bằng cách nào?
+                  EduAI biết người học nào đang dùng bằng cách nào?
                 </h2>
                 <p className="aihub-category-desc">
                   Mặc định, bạn gửi một mã người học ổn định. Chỉ cần thêm chữ
@@ -485,7 +485,7 @@ export default function Page() {
               <ul className="aihub-list">
                 <li>
                   <strong>Đúng định dạng:</strong> 1–256 ký tự ASCII hiển thị,
-                  không có khoảng trắng. AIHUB so sánh đúng như bạn gửi:{" "}
+                  không có khoảng trắng. EduAI so sánh đúng như bạn gửi:{" "}
                   <code>Student@X.com</code> và <code>student@x.com</code> là
                   hai người dùng.
                 </li>
@@ -496,7 +496,7 @@ export default function Page() {
                 </li>
                 <li>
                   <strong>Tránh dùng email:</strong> Nên dùng ID không mang
-                  nghĩa (opaque). AIHUB lưu mã trong bản ghi sử dụng và chuyển
+                  nghĩa (opaque). EduAI lưu mã trong bản ghi sử dụng và chuyển
                   tiếp nguyên văn trong quá trình xử lý; email sẽ trở thành dữ
                   liệu cá nhân.
                 </li>
@@ -504,7 +504,7 @@ export default function Page() {
               <aside className="docs-notice docs-notice--security">
                 <strong>Khi nào cần xác minh nâng cao?</strong>
                 <p>
-                  AIHUB tin Declared User ID dựa trên API key: ai giữ khóa của
+                  EduAI tin Declared User ID dựa trên API key: ai giữ khóa của
                   tổ chức đều có thể gửi mã của bất kỳ người học nào. Nếu cần
                   xác minh máy chủ của bạn đã bảo lãnh cho từng người học, hãy
                   bật Signed User Assertion bên dưới.
@@ -530,7 +530,7 @@ export default function Page() {
                   <code>issuer</code> và đúng một nguồn khoá public: URL JWKS
                   HTTPS truy cập công khai được (<code>jwks_url</code>), hoặc
                   JWKS public dán trực tiếp (<code>public_keys_jwks</code>).
-                  Không bao giờ gửi private key cho AIHUB; private key ở lại
+                  Không bao giờ gửi private key cho EduAI; private key ở lại
                   backend của bạn. Có thể đặt thêm{" "}
                   <code>allowed_algorithms</code> (RS256, ES256) và{" "}
                   <code>max_assertion_ttl_seconds</code>.
@@ -604,7 +604,7 @@ export default function Page() {
                 Nếu API key của Organization bật xác minh chữ ký, khách hàng có
                 thể cấu hình endpoint trên backend của mình để cấp assertion
                 ngắn hạn cho một test user cố định, không dùng trong production.
-                Endpoint do Organization chọn; AIHUB không ký thay và không nhận
+                Endpoint do Organization chọn; EduAI không ký thay và không nhận
                 private key.
               </p>
               <ul className="aihub-list">
@@ -622,7 +622,7 @@ export default function Page() {
                   xác origin <code>https://aihubproduction.com</code>, không
                   wildcard và không mở preview/local origin. Endpoint tự chọn
                   test user cố định, dùng quyền tối thiểu và giới hạn tần suất;
-                  request không có secret của AIHUB để xác thực người gọi.
+                  request không có secret của EduAI để xác thực người gọi.
                 </li>
                 <li>
                   <strong>Response thành công:</strong> trả JSON với{" "}
@@ -639,7 +639,7 @@ export default function Page() {
                   <code>sub</code> là test user cố định, <code>jti</code> duy
                   nhất, <code>iat</code>/<code>exp</code> tính bằng giây và hạn
                   dùng không vượt cấu hình Organization (1–3600 giây). Demo chỉ
-                  kiểm tra cấu trúc và thời hạn; AIHUB vẫn xác minh chữ ký và
+                  kiểm tra cấu trúc và thời hạn; EduAI vẫn xác minh chữ ký và
                   claims trên mọi thao tác live.
                 </li>
                 <li>
@@ -694,7 +694,7 @@ export default function Page() {
                     Tổ chức là nơi quản lý khóa truy cập và cách nhận diện người
                     học. Tạo ở <Link href="/console/orgs">Console</Link>. Mỗi
                     tài khoản tự tạo tối đa ba tổ chức; cần thêm thì liên hệ
-                    AIHUB.
+                    EduAI.
                   </p>
                 </li>
                 <li>
@@ -703,7 +703,7 @@ export default function Page() {
                     Vào trang API keys của Organization, bấm{" "}
                     <strong>Tạo API key</strong>, đặt tên và tick đúng scope cần
                     dùng. Scope chưa bật cho Organization sẽ bị khoá — liên hệ
-                    AIHUB để mở. Lưu raw key vào secret manager rồi đóng dialog;
+                    EduAI để mở. Lưu raw key vào secret manager rồi đóng dialog;
                     sẽ không xem lại được.
                   </p>
                 </li>
@@ -905,7 +905,7 @@ export default function Page() {
                   </div>
                   <p>
                     Tính theo tháng UTC. Hạn mức chung gồm cả lượt demo của
-                    AIHUB nên có thể hết trước hạn mức của tổ chức bạn.
+                    EduAI nên có thể hết trước hạn mức của tổ chức bạn.
                   </p>
                 </div>
               </div>
@@ -931,7 +931,7 @@ export default function Page() {
               <p className="aihub-prose">
                 <strong>Bạn không cần gọi đường dẫn này.</strong>{" "}
                 <code>POST /v1/sandbox/assertions</code> chỉ dành cho
-                Organization demo của AIHUB và khóa Sandbox do máy chủ AIHUB
+                Organization demo của EduAI và khóa Sandbox do máy chủ EduAI
                 giữ. Khóa của bạn không gọi được đường dẫn này. Nếu tổ chức bật
                 xác minh có chữ ký, hãy ký bằng khóa riêng của chính bạn.
               </p>
@@ -946,7 +946,7 @@ export default function Page() {
                   <strong>Writing</strong> bắt buộc có{" "}
                   <code>Idempotency-Key</code>, lưu trạng thái replay 24 giờ.
                   Key dài 1–255 byte UTF-8. Retry thì dùng lại đúng key và đúng
-                  body: AIHUB trả kết quả đã lưu thay vì chấm lại. Đổi body,
+                  body: EduAI trả kết quả đã lưu thay vì chấm lại. Đổi body,
                   hoặc gửi lại khi request cũ vẫn đang chạy, có thể trả{" "}
                   <code>409 IDEMPOTENCY_CONFLICT</code>.
                 </li>
@@ -958,7 +958,7 @@ export default function Page() {
                 <li>
                   <strong>Lưu mã để được hỗ trợ:</strong> Kết quả thành công có
                   dạng <code>{"{ data, meta }"}</code>. Giữ{" "}
-                  <code>meta.request_id</code> của mỗi lần gọi để AIHUB tra khi
+                  <code>meta.request_id</code> của mỗi lần gọi để EduAI tra khi
                   cần. Không gửi API key, assertion, bài viết hay âm thanh cho
                   hỗ trợ.
                 </li>
@@ -1041,10 +1041,20 @@ export default function Page() {
                   </p>
                   <span className="aihub-cta">Mở Console ›</span>
                 </Link>
+                <Link className="aihub-card" href="/docs/async-grading">
+                  <h3 className="aihub-card-name">
+                    Chấm bất đồng bộ &amp; webhook
+                  </h3>
+                  <p className="aihub-card-desc">
+                    Beta: tạo job, nhận kết quả qua webhook có chữ ký và xác
+                    minh bằng Node.js hoặc Python.
+                  </p>
+                  <span className="aihub-cta">Đọc hướng dẫn ›</span>
+                </Link>
                 <Link className="aihub-card" href="/demo">
                   <h3 className="aihub-card-name">Demo trên trình duyệt</h3>
                   <p className="aihub-card-desc">
-                    Xem backend gọi AIHUB thế nào mà không cần key của bạn.
+                    Xem backend gọi EduAI thế nào mà không cần key của bạn.
                   </p>
                   <span className="aihub-cta">Mở demo ›</span>
                 </Link>
@@ -1052,7 +1062,7 @@ export default function Page() {
                   <h3 className="aihub-card-name">Cần trợ giúp?</h3>
                   <p className="aihub-card-desc">
                     Gửi kèm <code>request_id</code> từ <code>meta</code> để
-                    AIHUB tra nhanh.
+                    EduAI tra nhanh.
                   </p>
                   <span className="aihub-cta">Liên hệ ›</span>
                 </Link>

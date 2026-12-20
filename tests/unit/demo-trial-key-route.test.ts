@@ -70,7 +70,7 @@ describe("Writing trial issuance BFF", () => {
     expect(headers.get("X-AIHUB-Visitor-IP")).toBe("198.51.100.25");
   });
 
-  it("rejects a caller body or foreign origin before calling AIHUB", async () => {
+  it("rejects a caller body or foreign origin before calling EduAI", async () => {
     expect(
       (await POST(request({ body: '{"organization_id":"chosen"}' }))).status
     ).toBe(400);

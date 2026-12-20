@@ -59,7 +59,7 @@ afterEach(() => {
 });
 
 describe("key persistence before dispatch", () => {
-  it("reserves the grade key before calling AIHUB", async () => {
+  it("reserves the grade key before calling EduAI", async () => {
     let pendingAtDispatch: string[] = [];
     fetchMock.mockImplementation(async () => {
       pendingAtDispatch = listPending(session).map((item) => item.key);

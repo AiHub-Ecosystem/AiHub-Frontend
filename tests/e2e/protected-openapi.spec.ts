@@ -50,7 +50,7 @@ test("anonymous users sign in before Scalar and can download the protected contr
   await page.waitForLoadState("networkidle");
   expect(forbidden).toEqual([]);
   // Docs is outside Console, so ReferenceBody itself must install the proof key
-  // the BFF needs to bind the web session and satisfy AIHUB's DPoP enforcement.
+  // the BFF needs to bind the web session and satisfy EduAI's DPoP enforcement.
   await expect
     .poll(async () =>
       page

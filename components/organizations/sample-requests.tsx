@@ -334,7 +334,7 @@ export function SampleRequests({
               </>
             ) : (
               <p className="qs-callout qs-callout--muted" role="status">
-                AIHUB chưa có staging host công khai; API key này không cho phép
+                EduAI chưa có staging host công khai; API key này không cho phép
                 Environment nào có host công khai nên chưa thể chạy lệnh mẫu.
               </p>
             )}

@@ -124,7 +124,7 @@ export function ResetPasswordForm() {
 
   return (
     <section className="auth-card" aria-labelledby="reset-password-title">
-      <p className="aihub-eyebrow">AIHub Console</p>
+      <p className="aihub-eyebrow">EduAI Console</p>
       <h1 className="aihub-title" id="reset-password-title">
         {phase === "success" ? "Đổi mật khẩu thành công" : "Đặt mật khẩu mới"}
       </h1>

@@ -212,7 +212,7 @@ export function ApiKeyCreateForm({
                     {!option.available && (
                       <span className="api-key-unavailable">
                         {option.service} chưa được bật cho Organization. Liên hệ
-                        AIHUB để cấp quyền.
+                        EduAI để cấp quyền.
                       </span>
                     )}
                   </span>

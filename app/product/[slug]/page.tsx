@@ -14,8 +14,8 @@ export function generateStaticParams() {
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params;
   const product = findProduct(slug);
-  if (!product) return { title: "Không tìm thấy sản phẩm — AIHub" };
-  return { title: `${product.name} — AIHub`, description: product.tagline };
+  if (!product) return { title: "Không tìm thấy sản phẩm — EduAI" };
+  return { title: `${product.name} — EduAI`, description: product.tagline };
 }
 
 export default async function Page({ params }: Props) {

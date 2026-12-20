@@ -113,7 +113,7 @@ export function identityValidationMessage(code: string): string {
     case "IDENTITY_JWKS_URL_UNSAFE":
       return "JWKS URL không an toàn. Hãy dùng HTTPS trên host công khai mà Organization kiểm soát.";
     case "IDENTITY_JWKS_SOURCE_UNAVAILABLE":
-      return "AIHUB không thể truy cập JWKS URL. Hãy kiểm tra endpoint và khả năng truy cập công khai.";
+      return "EduAI không thể truy cập JWKS URL. Hãy kiểm tra endpoint và khả năng truy cập công khai.";
     case "IDENTITY_JWKS_INVALID":
       return "Public JWKS không hợp lệ hoặc không có key phù hợp. Hãy kiểm tra nội dung JSON.";
     default:

@@ -53,14 +53,14 @@ const MESSAGE_BY_CODE: Record<WritingErrorCode, string> = {
  */
 const UPSTREAM_MESSAGES: Record<string, string> = {
   RATE_LIMITED: "Bạn gửi hơi nhanh. Chờ một chút rồi thử gửi lại.",
-  CONCURRENCY_LIMIT: "AIHUB đang xử lý một bài khác. Chờ xong rồi thử lại.",
+  CONCURRENCY_LIMIT: "EduAI đang xử lý một bài khác. Chờ xong rồi thử lại.",
   QUOTA_EXCEEDED:
     "Demo đã hết hạn mức chấm trong tháng. Hạn mức hồi lại lúc 00:00 UTC ngày 1 tháng sau.",
   FORBIDDEN: "API key chưa được cấp quyền chấm Writing trong môi trường này.",
   UNAUTHORIZED: "API key không hợp lệ hoặc đã hết hạn.",
   ENVIRONMENT_NOT_ALLOWED: "Key không được phép cho môi trường demo đã chọn.",
   USER_IDENTITY_REQUIRED:
-    "Thiếu User Identity. Demo luôn gửi kèm, nên lỗi này chỉ xảy ra khi cấu hình phía AIHUB có vấn đề.",
+    "Thiếu User Identity. Demo luôn gửi kèm, nên lỗi này chỉ xảy ra khi cấu hình phía EduAI có vấn đề.",
   INVALID_USER_IDENTITY:
     "User Identity không hợp lệ. Nếu dùng Signed User Assertion, hãy lấy token mới từ máy chủ của tổ chức.",
   IDEMPOTENCY_CONFLICT:
@@ -71,7 +71,7 @@ const UPSTREAM_MESSAGES: Record<string, string> = {
   AI_SERVICE_UNAVAILABLE: "Hiện chưa thể chấm bài. Vui lòng thử lại sau.",
   AI_SERVICE_ERROR: "Không thể hoàn tất yêu cầu chấm bài. Thử lại sau.",
   INTERNAL_ERROR:
-    "Lỗi phía AIHUB. Bấm lại nút chấm; nếu vẫn lỗi, báo lại kèm request_id.",
+    "Lỗi phía EduAI. Bấm lại nút chấm; nếu vẫn lỗi, báo lại kèm request_id.",
 };
 
 function noStore(json: unknown, status: number) {

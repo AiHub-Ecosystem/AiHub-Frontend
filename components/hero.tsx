@@ -8,10 +8,10 @@ export function Hero() {
         <h1>
           Hệ sinh thái API AI cho Giáo dục với
           <br />
-          <em>AiHub</em>
+          <em>EduAI</em>
         </h1>
         <p>
-          AiHub cung cấp các giải pháp API AI chuyên sâu cho các tổ chức giáo dục & EdTech —
+          EduAI cung cấp các giải pháp API AI chuyên sâu cho các tổ chức giáo dục & EdTech —
           <br className="hidden sm:block" /> từ sinh bài tập cá nhân hoá, chấm điểm tự động, đến trợ lý học tập AI thông minh.
         </p>
         <Link

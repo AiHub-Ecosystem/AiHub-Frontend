@@ -1,0 +1,275 @@
+/* Console pages for usage, billing, webhooks and grading quality. */
+
+.org-tabs {
+  overflow-x: auto;
+}
+
+.org-tab--prototype {
+  margin-left: auto;
+  color: var(--aihub-soft);
+  font-style: italic;
+}
+
+.ops-stack {
+  display: grid;
+  gap: 18px;
+  margin-top: 18px;
+}
+
+.ops-card {
+  min-width: 0;
+}
+
+.ops-preview {
+  margin: 18px 0 0;
+  padding: 10px 14px;
+  border: 1px dashed #b54708;
+  border-radius: 10px;
+  background: #fff8f0;
+  color: #7a2e0e;
+  font-size: 14px;
+}
+
+.ops-alert {
+  margin: 10px 0 0;
+  padding: 10px 14px;
+  border-radius: 10px;
+  font-size: 14px;
+}
+
+.ops-alert--warn {
+  background: #fffaeb;
+  color: #93370d;
+}
+
+.ops-alert--error {
+  background: #fef3f2;
+  color: #b42318;
+}
+
+.ops-meter {
+  height: 12px;
+  margin: 10px 0;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--aihub-badge-muted-bg);
+}
+
+.ops-meter > span {
+  display: block;
+  height: 100%;
+  background: var(--aihub-brand);
+}
+
+.ops-meter--warning > span {
+  background: #dc6803;
+}
+
+.ops-meter--exceeded > span {
+  background: #d92d20;
+}
+
+.ops-bars {
+  display: flex;
+  gap: 6px;
+  align-items: flex-end;
+  height: 180px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ops-bars > li {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  justify-content: flex-end;
+  height: 100%;
+  min-width: 0;
+}
+
+.ops-bar {
+  display: block;
+  border-radius: 4px 4px 0 0;
+  background: var(--aihub-brand);
+}
+
+.ops-bar-label {
+  margin-top: 4px;
+  color: var(--aihub-soft);
+  font-size: 11px;
+  text-align: center;
+}
+
+.ops-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.ops-table-wrap {
+  overflow-x: auto;
+}
+
+.ops-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.ops-table th,
+.ops-table td {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--aihub-line);
+  text-align: left;
+  vertical-align: top;
+}
+
+.ops-table thead th {
+  color: var(--aihub-soft);
+  font-weight: 650;
+}
+
+.ops-pill {
+  display: inline-block;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.ops-pill--ok {
+  background: #ecfdf3;
+  color: #067647;
+}
+
+.ops-pill--warn {
+  background: #fffaeb;
+  color: #93370d;
+}
+
+.ops-pill--error {
+  background: #fef3f2;
+  color: #b42318;
+}
+
+.ops-pill--muted {
+  background: var(--aihub-badge-muted-bg);
+  color: #344054;
+}
+
+.ops-plans {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px;
+  margin: 12px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ops-plan {
+  padding: 14px;
+  border: 1px solid var(--aihub-line);
+  border-radius: 12px;
+}
+
+.ops-plan[aria-current="true"] {
+  border-color: var(--aihub-brand);
+}
+
+.ops-plan h3 {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin: 0 0 6px;
+  font-size: 16px;
+}
+
+.ops-plan p {
+  margin: 4px 0;
+  font-size: 14px;
+}
+
+.ops-plan-price {
+  font-weight: 700;
+}
+
+.ops-inline-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: flex-end;
+  margin: 10px 0;
+}
+
+.ops-inline-form label {
+  display: grid;
+  flex: 1 1 260px;
+  gap: 4px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.ops-inline-form input,
+.ops-inline-form select {
+  padding: 9px 11px;
+  border: 1px solid var(--aihub-line);
+  border-radius: 8px;
+  font: inherit;
+}
+
+.ops-field-error {
+  margin: 0;
+  color: #b42318;
+  font-size: 14px;
+}
+
+.ops-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.ops-secret {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border: 1px solid #fec84b;
+  border-radius: 10px;
+  background: #fffaeb;
+}
+
+.ops-secret-value {
+  display: block;
+  margin-top: 6px;
+  overflow-wrap: anywhere;
+}
+
+.ops-transfer {
+  margin-top: 12px;
+}
+
+.ops-qr {
+  display: grid;
+  place-items: center;
+  width: 120px;
+  height: 120px;
+  margin: 12px 0;
+  border: 2px dashed var(--aihub-line);
+  border-radius: 8px;
+  color: var(--aihub-soft);
+  font-weight: 700;
+}
+
+.ops-code {
+  overflow-x: auto;
+  padding: 12px;
+  border-radius: 8px;
+  background: #101828;
+  color: #f2f4f7;
+  font-size: 12px;
+  white-space: pre;
+}

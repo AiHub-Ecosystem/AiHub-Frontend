@@ -44,7 +44,7 @@ const ibmPlexMono = IBM_Plex_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "AIHub",
+  title: "EduAI",
   description: "Marketplace và developer portal cho các API AI.",
 };
 

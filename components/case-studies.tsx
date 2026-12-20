@@ -3,7 +3,7 @@ import Link from "next/link";
 
 const stories = [
   {
-    title: "The Little Bike Company Boosts Monthly Productivity by 20% with AiHub’s Streamlined Solution",
+    title: "The Little Bike Company Boosts Monthly Productivity by 20% with EduAI’s Streamlined Solution",
     href: "/blog/the-little-bike-company-boosts-monthly-productivity-by-20-with-matatikas-streamlined-solution",
     image: "case-little-bike.png",
   },

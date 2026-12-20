@@ -29,7 +29,7 @@ describe("Writing grading error response", () => {
     expect(await response.json()).toMatchObject({
       error: {
         code: "CONTRACT_TEST_NEW_ERROR",
-        message: "Yêu cầu bị AIHUB từ chối.",
+        message: "Yêu cầu bị EduAI từ chối.",
         retryable: true,
         retry_after_ms: 1_500,
       },

@@ -51,7 +51,7 @@ function productionLike() {
 
 /**
  * Attach the server-only BFF credential and the rightmost address appended by
- * the trusted ingress proxy; AIHUB uses that address for visitor-scoped abuse
+ * the trusted ingress proxy; EduAI uses that address for visitor-scoped abuse
  * counters instead of grouping all demo visitors under one BFF egress IP.
  */
 export function demoBffHeaders(

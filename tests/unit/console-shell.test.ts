@@ -1,0 +1,252 @@
+import { describe, expect, it } from "vitest";
+import {
+  consoleNav,
+  consoleSearchIndex,
+  initials,
+  navLeaves,
+  railSection,
+  searchConsole,
+} from "@/components/console/console-nav";
+import {
+  overviewStats,
+  quickstartSteps,
+} from "@/components/console/overview-model";
+import { productUsage } from "@/components/console/product-body";
+import { consoleProduct, CONSOLE_PRODUCTS } from "@/data/console-products";
+import { previewUsage } from "@/data/console-preview";
+import type { OrganizationMembership } from "@/lib/organizations";
+import contract from "@/data/aihub-contract/openapi.json";
+
+const org = (
+  role: OrganizationMembership["membershipRole"],
+  status: OrganizationMembership["status"] = "active",
+  extra: Partial<OrganizationMembership> = {}
+): OrganizationMembership => ({
+  id: "org 1",
+  name: "Wispace EdTech",
+  status,
+  membershipRole: role,
+  entitlements: ["writing"],
+  ...extra,
+});
+
+const sections = (organization: OrganizationMembership) =>
+  navLeaves(consoleNav(organization)).map((item) => item.section);
+
+describe("console rail", () => {
+  it("shows every page to an active owner, with encoded links", () => {
+    const nav = consoleNav(org("owner"));
+    expect(nav.map((group) => group.label)).toEqual([
+      null,
+      "Sản phẩm",
+      "Quan sát",
+      "Tổ chức",
+    ]);
+    expect(sections(org("owner"))).toEqual([
+      "overview",
+      "api-keys",
+      "playground",
+      "ielts:kho-de",
+      "ielts:kho-de:writing",
+      "ielts:kho-de:speaking",
+      "ielts:kho-de:reading",
+      "ielts:kho-de:listening",
+      "ielts:cham-chua",
+      "ielts:cham-chua:writing",
+      "ielts:cham-chua:speaking",
+      "ielts:bai-tap",
+      "ielts:bai-tap:writing",
+      "ielts:bai-tap:speaking",
+      "usage",
+      "quality",
+      "billing",
+      "members",
+      "settings",
+    ]);
+    expect(nav[0].items[1].href).toBe("/console/orgs/org%201/api-keys");
+  });
+
+  it("hides key and billing pages from a member", () => {
+    const visible = sections(org("member"));
+    expect(visible).not.toContain("api-keys");
+    expect(visible).not.toContain("playground");
+    expect(visible).not.toContain("billing");
+    expect(visible).toContain("members");
+  });
+
+  it("keeps billing but drops keys for an admin of a suspended Organization", () => {
+    const visible = sections(org("admin", "suspended"));
+    expect(visible).toContain("billing");
+    expect(visible).not.toContain("api-keys");
+  });
+
+  it("nests the skills under three product groups, like Cloudflare", () => {
+    const groups = consoleNav(org("owner"))[1].items;
+    expect(groups.map((item) => item.label)).toEqual([
+      "Kho đề IELTS",
+      "Chấm chữa IELTS",
+      "Bài tập IELTS",
+    ]);
+    expect(
+      groups.map((item) => item.children?.map((child) => child.label))
+    ).toEqual([
+      ["IELTS Writing", "IELTS Speaking", "IELTS Reading", "IELTS Listening"],
+      ["IELTS Writing", "IELTS Speaking"],
+      ["IELTS Writing", "IELTS Speaking"],
+    ]);
+    expect(groups[1].children?.[0].href).toBe(
+      "/console/orgs/org%201/ielts/cham-chua/writing"
+    );
+    expect(groups[0].href).toBe(groups[0].children?.[0].href);
+  });
+
+  it("tags beta and upcoming skill pages", () => {
+    const skills = (label: string) =>
+      consoleNav(org("owner"))[1].items.find((item) => item.label === label)!
+        .children!;
+    expect(skills("Bài tập IELTS")[0].tag).toEqual({
+      label: "Beta",
+      tone: "beta",
+    });
+    expect(skills("Bài tập IELTS")[1].tag?.tone).toBe("soon");
+    expect(skills("Kho đề IELTS")[0].tag).toBe(undefined);
+  });
+
+  it("marks Settings for the webhooks page", () => {
+    expect(railSection("webhooks")).toBe("settings");
+    expect(railSection("usage")).toBe("usage");
+  });
+});
+
+describe("console search", () => {
+  it("finds pages and endpoints, case-insensitively", () => {
+    const index = consoleSearchIndex(org("owner"));
+    expect(searchConsole(index, "AUDIT")[0]).toMatchObject({
+      label: "Audit log",
+      kind: "Trang",
+    });
+    const speaking = searchConsole(index, "speaking/grading");
+    expect(speaking.every((entry) => entry.kind === "Endpoint")).toBe(true);
+    expect(speaking[0].href).toBe(
+      "/console/orgs/org%201/ielts/cham-chua/speaking"
+    );
+  });
+
+  it("finds a skill page by its group and name", () => {
+    const index = consoleSearchIndex(org("owner"));
+    expect(searchConsole(index, "kho đề ielts · ielts reading")[0]).toMatchObject(
+      {
+        kind: "Trang",
+        href: "/console/orgs/org%201/ielts/kho-de/reading",
+      }
+    );
+  });
+
+  it("does not offer pages the role cannot open", () => {
+    const labels = consoleSearchIndex(org("member")).map(
+      (entry) => entry.label
+    );
+    expect(labels).not.toContain("API Keys");
+    expect(labels).not.toContain("Webhooks");
+  });
+
+  it("caps the results", () => {
+    expect(searchConsole(consoleSearchIndex(org("owner")), "", 3)).toHaveLength(
+      3
+    );
+  });
+});
+
+describe("initials", () => {
+  it("takes two words, or the start of one", () => {
+    expect(initials("Wispace EdTech")).toBe("WE");
+    expect(initials("trieu")).toBe("TR");
+    expect(initials("  ")).toBe("?");
+    expect(initials("đức anh")).toBe("ĐA");
+  });
+});
+
+describe("overview stats", () => {
+  it("summarises the preview usage", () => {
+    const usage = previewUsage(new Date("2026-12-12T03:00:00Z"));
+    const stats = overviewStats(usage);
+    expect(stats.today).toBe(usage.daily.at(-1)?.calls);
+    expect(stats.p90LatencyMs).toBe(52_000);
+    expect(stats.errorRatePercent).toBeGreaterThan(0);
+    expect(stats.changePercent).not.toBeNull();
+  });
+
+  it("has no change without seven earlier days", () => {
+    const stats = overviewStats({
+      period: { start: "2026-12-11", end: "2026-12-12" },
+      plan: { name: "Sandbox", monthly_call_limit: 25 },
+      used: 3,
+      daily: [
+        { date: "2026-12-11", calls: 1 },
+        { date: "2026-12-12", calls: 2 },
+      ],
+      by_endpoint: [],
+    });
+    expect(stats).toEqual({
+      today: 2,
+      changePercent: null,
+      p90LatencyMs: 0,
+      errors: 0,
+      errorRatePercent: 0,
+    });
+  });
+});
+
+describe("quickstart steps", () => {
+  it("ticks only what the Console can read", () => {
+    const steps = quickstartSteps(
+      org("owner", "active", { identityConfigured: true }),
+      2
+    );
+    expect(steps.map((step) => step.done)).toEqual([
+      true,
+      true,
+      true,
+      false,
+      false,
+    ]);
+  });
+
+  it("offers a member no action it cannot take", () => {
+    const steps = quickstartSteps(org("member"), null);
+    expect(steps[1]).toMatchObject({ done: false, action: undefined });
+    expect(steps[2].action).toBeUndefined();
+    expect(steps[4].action).toBeUndefined();
+  });
+});
+
+describe("console products", () => {
+  const paths = Object.keys(
+    (contract as { paths: Record<string, unknown> }).paths
+  );
+
+  it("lists only pinned paths as public endpoints", () => {
+    for (const product of CONSOLE_PRODUCTS)
+      for (const endpoint of product.endpoints.filter(
+        (item) => item.availability === "public"
+      ))
+        expect(paths).toContain(endpoint.path);
+  });
+
+  it("splits usage rows by product", () => {
+    const usage = previewUsage(new Date("2026-12-12T03:00:00Z"));
+    const writing = productUsage(consoleProduct("writing")!, usage);
+    const speaking = productUsage(consoleProduct("speaking")!, usage);
+    const total = usage.by_endpoint.reduce((sum, row) => sum + row.calls, 0);
+    expect(writing.calls + speaking.calls).toBe(total);
+    expect(productUsage(consoleProduct("roadmap")!, usage)).toEqual({
+      calls: 0,
+      errors: 0,
+      p90LatencyMs: null,
+    });
+  });
+
+  it("knows no unknown slug", () => {
+    expect(consoleProduct("benchmark")).toBeUndefined();
+  });
+});

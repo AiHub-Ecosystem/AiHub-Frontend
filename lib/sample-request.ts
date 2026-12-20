@@ -24,7 +24,7 @@ const speakingGradingPath = "/v1/ielts/speaking/grading";
 
 /**
  * Public host per Environment. An Environment absent here has no runnable
- * command, because AIHUB publishes no host for it. The backend keeps these as
+ * command, because EduAI publishes no host for it. The backend keeps these as
  * deployment configuration and the Console keeps them here as a constant; see
  * ADR-0009 for that trade-off and the coupling it accepts.
  */
@@ -66,7 +66,7 @@ function powershellKeyLines(rawKey?: string): string[] {
 type JsonRequest = {
   url: string;
   body: object;
-  /** Absent for a request AIHUB accepts no Idempotency-Key on. */
+  /** Absent for a request EduAI accepts no Idempotency-Key on. */
   idempotencyKey?: string;
 };
 
@@ -372,7 +372,7 @@ type SpeakingJsonField = {
 /**
  * The Speaking body table, in the order the body sends its fields, so the
  * table and the command cannot teach two different orders. Required flags
- * follow the AIHUB Speaking grading contract.
+ * follow the EduAI Speaking grading contract.
  */
 const SPEAKING_JSON_FIELDS: SpeakingJsonField[] = [
   {
@@ -395,7 +395,7 @@ const SPEAKING_JSON_FIELDS: SpeakingJsonField[] = [
     value: SPEAKING_SAMPLE_ANSWER_REQUEST.question_id,
     required: true,
     meaning:
-      "Một câu hỏi thật trong danh mục Speaking của AIHUB; lấy câu hỏi khác từ GET /v1/ielts/speaking/questions và thay bằng câu hỏi bạn trả lời.",
+      "Một câu hỏi thật trong danh mục Speaking của EduAI; lấy câu hỏi khác từ GET /v1/ielts/speaking/questions và thay bằng câu hỏi bạn trả lời.",
   },
   {
     field: "prompt_text",
@@ -445,7 +445,7 @@ function resolveIdentity(
         value: "<user-assertion>",
         meaning:
           "User Assertion có chữ ký từ identity provider của Organization.",
-        note: "X-User-Identity phải là User Assertion có chữ ký từ identity provider của Organization. Nếu AIHUB đã vô hiệu hóa cấu hình, có thể gửi End-User ID trực tiếp.",
+        note: "X-User-Identity phải là User Assertion có chữ ký từ identity provider của Organization. Nếu EduAI đã vô hiệu hóa cấu hình, có thể gửi End-User ID trực tiếp.",
       };
 }
 
@@ -625,10 +625,10 @@ function buildSpeaking(context: BuildContext): SampleRequest {
     identityNote: identity.note,
     expectedOutcomeFields: ["scorability", "estimated_band", "transcript"],
     firstCriterion: "scorability",
-    note: "Ví dụ này gửi Published sample answer của AIHUB nên chạy được ngay, không cần tệp nào trên máy bạn. Để chấm audio của bạn, hãy upload tệp lên POST /v1/ielts/speaking/grading, hoặc truyền audio_url của bạn trên host s3.wispace.app. AIHUB chưa hỗ trợ Idempotency-Key cho Speaking. Chạy lại lệnh này sẽ chấm bài và tính phí thêm một lần nữa.",
+    note: "Ví dụ này gửi Published sample answer của EduAI nên chạy được ngay, không cần tệp nào trên máy bạn. Để chấm audio của bạn, hãy upload tệp lên POST /v1/ielts/speaking/grading, hoặc truyền audio_url của bạn trên host s3.wispace.app. EduAI chưa hỗ trợ Idempotency-Key cho Speaking. Chạy lại lệnh này sẽ chấm bài và tính phí thêm một lần nữa.",
     usageNote: usageNote(host),
     billing: billing(host),
-    // No Idempotency-Key: AIHUB accepts none on Speaking yet.
+    // No Idempotency-Key: EduAI accepts none on Speaking yet.
     ...jsonCommands(
       host
         ? {
@@ -674,7 +674,7 @@ function buildSpeakingUpload(
     identityNote: identity.note,
     expectedOutcomeFields: ["scorability", "estimated_band", "transcript"],
     firstCriterion: "scorability",
-    note: "Thay ./answer.wav bằng tệp audio của bạn, và question_id, prompt_text bằng câu hỏi mà tệp đó trả lời. Lệnh dùng -F nên curl tự sinh Content-Type multipart kèm boundary; không cần và không nên đặt header này. AIHUB chưa hỗ trợ Idempotency-Key cho Speaking. Chạy lại lệnh này sẽ chấm bài và tính phí thêm một lần nữa.",
+    note: "Thay ./answer.wav bằng tệp audio của bạn, và question_id, prompt_text bằng câu hỏi mà tệp đó trả lời. Lệnh dùng -F nên curl tự sinh Content-Type multipart kèm boundary; không cần và không nên đặt header này. EduAI chưa hỗ trợ Idempotency-Key cho Speaking. Chạy lại lệnh này sẽ chấm bài và tính phí thêm một lần nữa.",
     usageNote: usageNote(host),
     billing: billing(host),
     ...formCommands(

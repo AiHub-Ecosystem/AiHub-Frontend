@@ -259,7 +259,7 @@ export function ExerciseGenerationDemo() {
             <p className="aihub-crumb-static">Các bước tích hợp API</p>
             <h1 className="aihub-title">Tạo bài tập</h1>
             <p className="aihub-lede">
-              Demo các bước tích hợp giải pháp Tạo bài tập của AIHub — chọn tiêu
+              Demo các bước tích hợp giải pháp Tạo bài tập của EduAI — chọn tiêu
               chí, lấy dữ liệu tham chiếu, rồi sinh bài tập bám đúng lỗi cần
               luyện.
             </p>
@@ -653,7 +653,7 @@ export function ExerciseGenerationDemo() {
           <div className="aihub-split-right">
             <div className="aihub-card-top" style={{ marginBottom: 4 }}>
               <h2 className="aihub-category-name" style={{ margin: 0 }}>
-                AIHub Demo — Tạo bài tập
+                EduAI Demo — Tạo bài tập
               </h2>
               <span className="aihub-badge" data-status="stable">
                 Stable

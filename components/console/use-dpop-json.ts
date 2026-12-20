@@ -5,7 +5,8 @@ import { dpopFetch } from "@/lib/dpop-fetch";
 
 export const REFRESH_EVENT = "aihub:dpop-refresh";
 
-export function useDpopJson<T>(url: string) {
+/** Fetches JSON through DPoP; a null url fetches nothing (the caller may not open it). */
+export function useDpopJson<T>(url: string | null) {
   const [data, setData] = useState<T | null>(null);
   const [loading, setLoading] = useState(true);
   const [reload, setReload] = useState(0);
@@ -17,6 +18,7 @@ export function useDpopJson<T>(url: string) {
   }, []);
 
   useEffect(() => {
+    if (url === null) return;
     let active = true;
     dpopFetch(url, { cache: "no-store" })
       .then(async (response) => {
@@ -36,5 +38,6 @@ export function useDpopJson<T>(url: string) {
     };
   }, [url, reload]);
 
-  return { data, loading };
+  // No url: nothing to wait for, and nothing left over from an earlier one.
+  return url === null ? { data: null, loading: false } : { data, loading };
 }

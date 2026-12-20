@@ -1,7 +1,7 @@
 // Issue #100 spike: tRPC at the browser-to-Customer Web BFF seam.
 //
 // One scenario matrix, run twice: once against the current REST route and once
-// against the tRPC prototype. The fake AIHUB upstream is the E2E mock, so the
+// against the tRPC prototype. The fake EduAI upstream is the E2E mock, so the
 // upstream side of every case is contract-validated against the pinned OpenAPI.
 //
 // Nothing here runs in production: the prototype lives in `spikes/`, is not
@@ -54,7 +54,7 @@ describe.each(["rest", "trpc"])(
     const call = (body: unknown, headers: Record<string, string>) =>
       (name === "rest" ? seam.rest : seam.trpc).create(body, headers);
 
-    it("refuses a cross-origin request with 403 and never calls AIHUB", async () => {
+    it("refuses a cross-origin request with 403 and never calls EduAI", async () => {
       const before = await seam.createRequests();
       const response = await call(
         { name: "Org" },
@@ -64,7 +64,7 @@ describe.each(["rest", "trpc"])(
       expect(await seam.createRequests()).toHaveLength(before.length);
     });
 
-    it("rejects an invalid Organization name with 400 before calling AIHUB", async () => {
+    it("rejects an invalid Organization name with 400 before calling EduAI", async () => {
       const before = await seam.createRequests();
       const response = await call({ name: "   " }, browserHeaders());
       expect(response.status).toBe(400);
@@ -74,7 +74,7 @@ describe.each(["rest", "trpc"])(
       expect(await seam.createRequests()).toHaveLength(before.length);
     });
 
-    it("rejects an invalid idempotency key with 400 before calling AIHUB", async () => {
+    it("rejects an invalid idempotency key with 400 before calling EduAI", async () => {
       const before = await seam.createRequests();
       const response = await call(
         { name: "Org" },

@@ -3,8 +3,9 @@ import { requirePageWebSession } from "@/lib/page-session";
 import { IdentityBody } from "@/components/console/console-bodies";
 import "../../../../aihub.css";
 import "../../../../auth.css";
+import "../../../../console-shell.css";
 
-export const metadata: Metadata = { title: "User identity — AIHub" };
+export const metadata: Metadata = { title: "User identity — EduAI" };
 export const dynamic = "force-dynamic";
 
 export default async function OrganizationIdentityPage({

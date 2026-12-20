@@ -6,8 +6,9 @@ import "../../../../auth.css";
 import "../../../../api-keys.css";
 import "../../../../quickstart.css";
 import "../../../../console.css";
+import "../../../../console-shell.css";
 
-export const metadata: Metadata = { title: "API keys — AIHub" };
+export const metadata: Metadata = { title: "API keys — EduAI" };
 export const dynamic = "force-dynamic";
 
 export default async function OrganizationApiKeysPage({

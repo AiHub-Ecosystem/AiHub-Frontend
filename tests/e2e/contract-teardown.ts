@@ -4,7 +4,7 @@ export default async function contractTeardown() {
   );
   if (!response.ok)
     throw new Error(
-      `AIHUB mock contract check failed to report: ${response.status}`
+      `EduAI mock contract check failed to report: ${response.status}`
     );
   const body = (await response.json()) as {
     errors?: Array<{
@@ -16,7 +16,7 @@ export default async function contractTeardown() {
   };
   if (body.errors?.length)
     throw new Error(
-      `AIHUB mock responses violate the pinned contract:\n${body.errors
+      `EduAI mock responses violate the pinned contract:\n${body.errors
         .map(
           (error) =>
             `${error.method} ${error.pathname} ${error.status}: ${error.errors?.join("; ")}`

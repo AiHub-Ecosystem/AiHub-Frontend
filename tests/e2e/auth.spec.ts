@@ -228,7 +228,7 @@ test("an exchange without dpop_bound keeps Bearer sign-in working", async ({
   expect((await lastExchange(request))?.proofKeyValid).toBe(true);
 });
 
-test("sign-in keeps AIHUB credentials server-side and logout clears the session", async ({
+test("sign-in keeps EduAI credentials server-side and logout clears the session", async ({
   page,
   request,
 }) => {
@@ -290,8 +290,12 @@ test("sign-in keeps AIHUB credentials server-side and logout clears the session"
   await expect(
     page.getByRole("link", { name: "Đăng nhập", exact: true })
   ).toBeVisible();
+  // The home page nav labels its sign-up link "Lấy API key"; what matters
+  // after logout is that sign-up is offered again.
   await expect(
-    page.getByRole("link", { name: "Đăng ký", exact: true })
+    page
+      .getByRole("navigation", { name: "Chính" })
+      .locator('a[href="/register"]')
   ).toBeVisible();
   expect(
     (await page.context().cookies()).some(
@@ -967,7 +971,7 @@ test("credential failures share one message and rate limits show a retry delay",
   );
 });
 
-test("rejects foreign or missing Origin and shares AIHUB sessions across app instances", async ({
+test("rejects foreign or missing Origin and shares EduAI sessions across app instances", async ({
   request,
 }) => {
   await resetAuthMock(request);
@@ -1047,7 +1051,7 @@ test("rejects foreign or missing Origin and shares AIHUB sessions across app ins
   ).toHaveLength(1);
 });
 
-test("a rejected session exchange ends the session and logout clears it during an AIHUB outage", async ({
+test("a rejected session exchange ends the session and logout clears it during an EduAI outage", async ({
   page,
   request,
 }) => {

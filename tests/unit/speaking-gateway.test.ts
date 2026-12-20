@@ -119,7 +119,7 @@ function stubUpstream() {
 }
 
 describe("Speaking JSON request", () => {
-  it("accepts every field the AIHUB contract accepts", async () => {
+  it("accepts every field the EduAI contract accepts", async () => {
     const parsed = await parseSpeakingJsonRequest(
       jsonRequest(
         baseSpeakingRequest({

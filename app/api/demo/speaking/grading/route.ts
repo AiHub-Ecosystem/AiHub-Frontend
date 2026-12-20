@@ -50,7 +50,7 @@ const UPSTREAM_MESSAGES: Record<string, string> = {
   INVALID_USER_IDENTITY:
     "User Identity không hợp lệ. Nếu dùng Signed User Assertion, hãy lấy token mới từ máy chủ của tổ chức.",
   RATE_LIMITED: "Bạn gửi hơi nhanh. Chờ một chút rồi thử lại.",
-  CONCURRENCY_LIMIT: "AIHUB đang xử lý một bài khác. Chờ xong rồi thử lại.",
+  CONCURRENCY_LIMIT: "EduAI đang xử lý một bài khác. Chờ xong rồi thử lại.",
   QUOTA_EXCEEDED: "Môi trường đã hết hạn mức chấm trong tháng.",
   AI_SERVICE_TIMEOUT: "Chấm Speaking vượt thời gian cho phép. Thử lại sau.",
   AI_SERVICE_UNAVAILABLE: "Hiện chưa thể chấm Speaking. Vui lòng thử lại sau.",

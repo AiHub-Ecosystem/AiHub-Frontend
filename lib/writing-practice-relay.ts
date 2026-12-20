@@ -65,7 +65,7 @@ export interface PracticeError {
   readonly retry_after_ms?: number;
 }
 
-/** An AIHUB error as the `error` message the iframe shows. */
+/** An EduAI error as the `error` message the iframe shows. */
 export function errorPayload(error: PracticeError) {
   return {
     code: error.code,
@@ -76,7 +76,7 @@ export function errorPayload(error: PracticeError) {
 }
 
 /**
- * Whether the host may retry automatically: only when AIHUB marked it
+ * Whether the host may retry automatically: only when EduAI marked it
  * retryable, and never for the permanent practice conflicts (ADR-0254).
  */
 export function canRetryAutomatically(error: PracticeError): boolean {

@@ -36,7 +36,7 @@ afterEach(() => {
 
 describe("Customer Web sign-in BFF", () => {
   it.each(["https://attacker.test", null])(
-    "rejects foreign or missing Origin (%s) before contacting AIHUB",
+    "rejects foreign or missing Origin (%s) before contacting EduAI",
     async (origin) => {
       process.env.CUSTOMER_WEB_ORIGIN = "http://localhost:3100";
       const fetch = vi.spyOn(globalThis, "fetch");
@@ -223,7 +223,7 @@ describe("Customer Web sign-in BFF", () => {
     process.env.AIHUB_WEB_SESSION_CLIENT_SECRET = "server-only-secret";
     const fetch = vi
       .spyOn(globalThis, "fetch")
-      .mockRejectedValue(new Error("AIHUB unavailable"));
+      .mockRejectedValue(new Error("EduAI unavailable"));
     vi.spyOn(console, "warn").mockImplementation(() => {});
 
     const response = await logout(

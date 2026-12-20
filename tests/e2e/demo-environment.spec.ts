@@ -538,7 +538,7 @@ test("a logout in another tab clears the key the demo is holding", async ({
     waitUntil: "domcontentloaded",
   });
   await waitForHydration(otherTab);
-  await otherTab.locator("details.account-menu > summary").click();
+  await otherTab.getByLabel("Tài khoản", { exact: true }).click();
   await otherTab.getByRole("button", { name: "Đăng xuất" }).first().click();
 
   await expect(page.getByLabel("Mã API (không bắt buộc)")).toHaveValue("");

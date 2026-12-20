@@ -1,5 +1,5 @@
 /**
- * Danh mục API của AIHub. Dùng chung cho `/product` và `/demo`.
+ * Danh mục API của EduAI. Dùng chung cho `/product` và `/demo`.
  *
  * Mô tả sản phẩm hiện là bản nháp, chờ Product duyệt lại.
  */
@@ -108,6 +108,55 @@ export const API_CATEGORIES: ApiCategory[] = [
             path: "/create-longwriting-exercise",
             summary:
               "Sinh một bài viết đoạn thân bài 50–100 từ khắc phục đồng thời nhiều lỗi thuộc các tiêu chí khác nhau.",
+          },
+        ],
+      },
+      {
+        slug: "async-grading",
+        name: "Chấm bất đồng bộ & webhook",
+        tagline: "Gửi bài, nhận kết quả qua webhook có chữ ký",
+        description:
+          "Tạo job chấm Writing, nhận job_id ngay rồi lấy kết quả qua webhook hoặc poll. Kết quả có độ tin cậy, cờ cần giáo viên xem lại và điểm yếu theo taxonomy. Beta: chưa có trong API contract đã ghim.",
+        status: "beta",
+        hasDemo: false,
+        demoReady: false,
+        endpoints: [
+          {
+            slug: "create-writing-job",
+            name: "Tạo job chấm Writing",
+            method: "POST",
+            path: "/v2/jobs/writing",
+            summary: "Nhận bài Task 1/Task 2, trả 202 kèm job_id.",
+          },
+          {
+            slug: "get-job",
+            name: "Đọc trạng thái và kết quả job",
+            method: "GET",
+            path: "/v2/jobs/{job_id}",
+            summary:
+              "queued → processing → succeeded/failed; kèm result, model_version, latency và chi phí.",
+          },
+          {
+            slug: "list-jobs",
+            name: "Liệt kê job cần xem lại",
+            method: "GET",
+            path: "/v2/jobs?needs_review={needs_review}&limit={limit}",
+            summary:
+              "Hàng chờ giáo viên: job độ tin cậy thấp, bài quá ngắn hoặc lạc đề.",
+          },
+          {
+            slug: "create-override",
+            name: "Ghi điểm giáo viên sửa",
+            method: "POST",
+            path: "/v2/overrides",
+            summary: "Lưu band giáo viên chấm lại để đo độ khớp với AI.",
+          },
+          {
+            slug: "quality-agreement",
+            name: "Báo cáo độ khớp AI–giáo viên",
+            method: "GET",
+            path: "/v2/quality/agreement",
+            summary: "Tỷ lệ khớp ±0,5 band so với mốc 75% và 85%.",
           },
         ],
       },

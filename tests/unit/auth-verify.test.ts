@@ -166,7 +166,7 @@ describe("Customer Web email verification BFF", () => {
   });
 
   it.each(["", "x".repeat(513), null])(
-    "rejects missing or out-of-range token (%s) without contacting AIHUB",
+    "rejects missing or out-of-range token (%s) without contacting EduAI",
     async (token) => {
       process.env.CUSTOMER_WEB_ORIGIN = origin;
       const fetch = vi.spyOn(globalThis, "fetch");

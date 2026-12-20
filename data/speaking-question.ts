@@ -1,5 +1,5 @@
 /**
- * A Speaking question from AIHUB's published catalog, as
+ * A Speaking question from EduAI's published catalog, as
  * GET /v1/ielts/speaking/questions returns it.
  */
 export type SpeakingQuestion = {
@@ -12,7 +12,7 @@ export type SpeakingQuestion = {
  * Real Speaking questions the Console's examples name, copied from production
  * `GET /v1/ielts/speaking/questions?part=1`. This is a copy of backend data
  * with no synchronization: the catalog's IDs are slugs of its audio object
- * names, so renaming or removing an object on AIHUB's side leaves these
+ * names, so renaming or removing an object on EduAI's side leaves these
  * examples naming a question that no longer exists. Update this list when the
  * catalog changes; nothing else will notice.
  */
@@ -38,7 +38,7 @@ export const SPEAKING_SAMPLE_QUESTION = SPEAKING_CATALOG_EXAMPLE[0];
  * The Published sample answer for SPEAKING_SAMPLE_QUESTION: a stable, unsigned
  * public copy of one answer recording, so a copied Sample request runs with
  * nothing on the holder's machine but the key. Copied from aihub-be ADR-0062
- * with no synchronization, like the Speaking question above: if AIHUB moves or
+ * with no synchronization, like the Speaking question above: if EduAI moves or
  * removes the object, the examples keep sending this URL and nothing here
  * fails. Update it by hand when the backend's copy changes.
  */

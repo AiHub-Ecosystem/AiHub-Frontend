@@ -133,7 +133,7 @@ export function ChartImageUpload({
       if (!grant) {
         throw {
           code: "AI_SERVICE_CONTRACT_VIOLATION",
-          message: "Không đọc được thông tin tải ảnh từ AIHUB.",
+          message: "Không đọc được thông tin tải ảnh từ EduAI.",
         } satisfies PublicError;
       }
 
@@ -190,7 +190,7 @@ export function ChartImageUpload({
       if (!imageUrl) {
         throw {
           code: "AI_SERVICE_CONTRACT_VIOLATION",
-          message: "AIHUB chưa trả về đường dẫn ảnh hợp lệ.",
+          message: "EduAI chưa trả về đường dẫn ảnh hợp lệ.",
         } satisfies PublicError;
       }
       onUploaded(imageUrl);

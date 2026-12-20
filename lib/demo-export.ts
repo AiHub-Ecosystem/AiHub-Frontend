@@ -21,7 +21,7 @@ export type DemoExportRequest = {
   /** Everything except X-API-Key, which this module owns. */
   headers: { name: string; value: string }[];
   body: unknown;
-  /** Absent where AIHUB accepts none, such as Speaking. */
+  /** Absent where EduAI accepts none, such as Speaking. */
   idempotencyKey?: string;
 };
 
@@ -146,7 +146,7 @@ function agentPrompt(url: string, request: DemoExportRequest): string {
     headers.push(`- Idempotency-Key: ${request.idempotencyKey}`);
 
   return [
-    `Soạn lệnh gửi bài đến AIHUB ${request.title} trong môi trường ${demoInterfaceEnvironmentLabel(request.environment)} để tôi tự chạy hoặc nhập vào Postman.`,
+    `Soạn lệnh gửi bài đến EduAI ${request.title} trong môi trường ${demoInterfaceEnvironmentLabel(request.environment)} để tôi tự chạy hoặc nhập vào Postman.`,
     "",
     "Không gửi bài lên mạng, không chạy lệnh trên máy và không đọc mã bí mật từ máy.",
     "Chỉ trả về đúng ba lệnh hoàn chỉnh, mỗi lệnh đặt trong một khung riêng:",

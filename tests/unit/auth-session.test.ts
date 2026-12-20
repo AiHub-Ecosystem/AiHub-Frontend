@@ -62,7 +62,7 @@ afterEach(() => {
   delete process.env.CUSTOMER_WEB_ORIGIN;
 });
 
-describe("AIHUB Web Session BFF", () => {
+describe("EduAI Web Session BFF", () => {
   it("aborts the upstream call when the caller timeout elapses", async () => {
     process.env.AIHUB_BASE_URL = "http://127.0.0.1:3101";
     let signal: AbortSignal | undefined;
@@ -145,7 +145,7 @@ describe("AIHUB Web Session BFF", () => {
     expect(unavailable.headers.get("set-cookie")).toBeNull();
   });
 
-  it("uses the exchanged JWT only for the authenticated AIHUB request", async () => {
+  it("uses the exchanged JWT only for the authenticated EduAI request", async () => {
     process.env.CUSTOMER_WEB_ORIGIN = origin;
     process.env.AIHUB_BASE_URL = "http://127.0.0.1:3101";
     process.env.AIHUB_WEB_SESSION_CLIENT_SECRET = "server-only-secret";
@@ -267,7 +267,7 @@ describe("AIHUB Web Session BFF", () => {
     expect(session?.dpopBound).toBe(false);
   });
 
-  it("retries unbound when an older AIHUB image rejects the proof key field", async () => {
+  it("retries unbound when an older EduAI image rejects the proof key field", async () => {
     process.env.AIHUB_BASE_URL = "http://127.0.0.1:3101";
     const legacyToken = "v".repeat(43);
     const fetch = vi
