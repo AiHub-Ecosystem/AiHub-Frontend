@@ -11,6 +11,7 @@ import {
   expiredLegacyWebSessionCookie,
 } from "@/lib/auth-session";
 import { readAihubAuthError } from "@/lib/auth-bff";
+import { DEMO_SESSION_TOKEN, isDemoCredentials } from "@/lib/demo-auth";
 import { proofScopeCookie } from "@/lib/public-proof-key.mjs";
 
 const noStore = { "Cache-Control": "no-store" };
@@ -71,6 +72,23 @@ export async function POST(request: Request) {
     password.length > 256
   ) {
     return new Response(null, { status: 400, headers: noStore });
+  }
+
+  if (isDemoCredentials(email, password)) {
+    const headers = new Headers({
+      ...noStore,
+      Location: new URL(next, customerWebOrigin()).toString(),
+    });
+    headers.append(
+      "Set-Cookie",
+      webSessionCookie(DEMO_SESSION_TOKEN, WEB_SESSION_TTL_SECONDS)
+    );
+    headers.append("Set-Cookie", expiredLegacyWebSessionCookie());
+    headers.append("Set-Cookie", proofScopeCookie(email.trim().toLowerCase()));
+    return new Response(null, {
+      status: 303,
+      headers,
+    });
   }
 
   let upstream: Response;

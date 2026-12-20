@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { aihubFetch, type BffRequestHeaders } from "@/lib/aihub-fetch";
+import { isDemoSessionToken } from "@/lib/demo-auth";
 import aihubLimits from "@/data/aihub-contract/limits.json";
 import {
   appendExpiredWebSessionCookies,
@@ -327,6 +328,7 @@ export async function requireWebSession(request: Request) {
   };
 
   if (!isWebSessionId(token)) return authRequired(headers);
+  if (isDemoSessionToken(token)) return null;
 
   try {
     if (

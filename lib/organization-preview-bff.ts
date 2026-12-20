@@ -6,6 +6,10 @@ import {
   webSessionClearHeaders,
   webSessionIdFromRequest,
 } from "@/lib/auth-session";
+import {
+  DEMO_ORGANIZATION_ROSTER,
+  isDemoSessionToken,
+} from "@/lib/demo-auth";
 import { dpopHandshakeResponse } from "@/lib/dpop-handshake";
 import {
   parseOrganizationRoster,
@@ -70,6 +74,20 @@ export async function authorizeOrganizationPreview(
     return {
       response: new Response(null, { status: 404, headers: previewNoStore }),
     };
+
+  const sessionId = webSessionIdFromRequest(request)!;
+  if (isDemoSessionToken(sessionId)) {
+    const organization = DEMO_ORGANIZATION_ROSTER.find(
+      (entry) => entry.id === organizationId
+    );
+    if (!organization)
+      return {
+        response: new Response(null, { status: 404, headers: previewNoStore }),
+      };
+    if (!allowed(organization, access))
+      return { response: error("FORBIDDEN", 403) };
+    return { organization };
+  }
 
   let upstream: Response;
   try {

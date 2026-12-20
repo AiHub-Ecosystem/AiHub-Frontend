@@ -1,3 +1,7 @@
+import {
+  DEMO_ORGANIZATION_ROSTER_PAYLOAD,
+  isDemoSessionToken,
+} from "@/lib/demo-auth";
 import { dpopHandshakeResponse } from "@/lib/dpop-handshake";
 import {
   authenticatedAihubFetch,
@@ -11,6 +15,12 @@ export async function GET(request: Request) {
   const denied = await requireWebSession(request);
   if (denied) return denied;
   const sessionId = webSessionIdFromRequest(request)!;
+  if (isDemoSessionToken(sessionId)) {
+    return Response.json(DEMO_ORGANIZATION_ROSTER_PAYLOAD, {
+      status: 200,
+      headers: { "Cache-Control": "no-store" },
+    });
+  }
   try {
     const upstream = await authenticatedAihubFetch(
       request,

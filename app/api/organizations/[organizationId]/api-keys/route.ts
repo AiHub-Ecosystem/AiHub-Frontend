@@ -4,6 +4,7 @@ import {
   requireWebSession,
   webSessionIdFromRequest,
 } from "@/lib/auth-session";
+import { isDemoSessionToken } from "@/lib/demo-auth";
 import {
   apiKeyNoStore,
   apiKeyRequestUnavailable,
@@ -25,6 +26,12 @@ export async function GET(request: Request, context: RouteContext) {
   const { organizationId } = await context.params;
   if (!validOrganizationId(organizationId))
     return new Response(null, { status: 404, headers: apiKeyNoStore });
+  const sessionId = webSessionIdFromRequest(request)!;
+  if (isDemoSessionToken(sessionId))
+    return Response.json(
+      { data: { api_keys: [] } },
+      { status: 200, headers: apiKeyNoStore }
+    );
 
   try {
     const upstream = await authenticatedAihubFetch(
