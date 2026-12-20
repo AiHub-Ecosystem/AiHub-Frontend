@@ -5,7 +5,12 @@ export const DEMO_ACCOUNT_PASSWORD = "AiHubDemo2026!";
 // Must match isWebSessionId (/^[A-Za-z0-9_-]{43}$/).
 export const DEMO_SESSION_TOKEN = "demo_session_aihub_local_dev_token_00000001";
 
+function isDemoAuthEnabled() {
+  return process.env.NODE_ENV !== "production";
+}
+
 export function isDemoCredentials(email: string, password: string) {
+  if (!isDemoAuthEnabled()) return false;
   return (
     email.trim().toLowerCase() === DEMO_ACCOUNT_EMAIL &&
     password.trim() === DEMO_ACCOUNT_PASSWORD
@@ -13,6 +18,7 @@ export function isDemoCredentials(email: string, password: string) {
 }
 
 export function isDemoSessionToken(token: string | null | undefined) {
+  if (!isDemoAuthEnabled()) return false;
   return token === DEMO_SESSION_TOKEN;
 }
 
