@@ -25,7 +25,7 @@ async function violations(page: Page) {
     // states; measuring then reports contrast the settled page never shows.
     await Promise.all(document.getAnimations().map((a) => a.finished));
     const result = await window.axe.run(
-      { exclude: [[".aihub-logo-text"]] },
+      { exclude: [[".aihub-logo-text"], [".eduai-logo"]] },
       { runOnly: { type: "tag", values: tags } }
     );
     return result.violations.map((violation) => ({

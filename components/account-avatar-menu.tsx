@@ -17,14 +17,39 @@ import { broadcastLogout } from "@/lib/logout-signal";
 
 const CONTENT_TYPES: readonly string[] = AVATAR_CONTENT_TYPES;
 const REQUEST_TIMEOUT_MS = 15_000;
-const subscribe = () => () => {};
 const getAvatarRoot = () =>
+  document.querySelector<HTMLElement>("[data-cx] [data-account-avatar-root]") ??
   document.querySelector<HTMLElement>("[data-account-avatar-root]");
 const getServerAvatarRoot = () => null;
+const subscribe = (onChange: () => void) => {
+  let current = getAvatarRoot();
+  const observer = new MutationObserver(() => {
+    const next = getAvatarRoot();
+    if (next !== current) {
+      current = next;
+      onChange();
+    }
+  });
+  observer.observe(document.body, { childList: true, subtree: true });
+  return () => observer.disconnect();
+};
 const subscribeToAvatarMenu = (onChange: () => void) => {
-  const details = getAvatarRoot()?.closest("details");
+  let details = getAvatarRoot()?.closest("details") ?? null;
   details?.addEventListener("toggle", onChange);
-  return () => details?.removeEventListener("toggle", onChange);
+  const observer = new MutationObserver(() => {
+    const next = getAvatarRoot()?.closest("details") ?? null;
+    if (next !== details) {
+      details?.removeEventListener("toggle", onChange);
+      details = next;
+      details?.addEventListener("toggle", onChange);
+      onChange();
+    }
+  });
+  observer.observe(document.body, { childList: true, subtree: true });
+  return () => {
+    details?.removeEventListener("toggle", onChange);
+    observer.disconnect();
+  };
 };
 const getAvatarMenuOpen = () =>
   getAvatarRoot()?.closest<HTMLDetailsElement>("details")?.open ?? false;

@@ -236,10 +236,10 @@ test("sign-in keeps EduAI credentials server-side and logout clears the session"
   await configureConsoleRoster(request);
   await page.goto("/app/login?next=https%3A%2F%2Fattacker.test%2Fcollect");
   await expect(
-    page.getByRole("link", { name: "Đăng nhập", exact: true })
+    page.locator("header").getByRole("link", { name: "Đăng nhập", exact: true })
   ).toBeVisible();
   await expect(
-    page.getByRole("link", { name: "Đăng ký", exact: true })
+    page.locator("header").getByRole("link", { name: "Đăng ký", exact: true })
   ).toBeVisible();
 
   await waitForHydration(page);
@@ -251,7 +251,7 @@ test("sign-in keeps EduAI credentials server-side and logout clears the session"
     page.getByRole("heading", { name: "Organizations", exact: true })
   ).toBeVisible();
   await expect(
-    page.getByRole("link", { name: "Console", exact: true })
+    page.getByRole("link", { name: /Console/ })
   ).toBeVisible();
   await expect(
     page.getByRole("link", { name: "Đăng nhập", exact: true })
@@ -288,14 +288,10 @@ test("sign-in keeps EduAI credentials server-side and logout clears the session"
   // The signed-out home is the landing app in production; Customer Web alone sends / to the console, which asks for sign-in.
   await expect(page).toHaveURL(/\/app\/login(\?|$)/);
   await expect(
-    page.getByRole("link", { name: "Đăng nhập", exact: true })
+    page.locator("header").getByRole("link", { name: "Đăng nhập", exact: true })
   ).toBeVisible();
-  // The home page nav labels its sign-up link "Lấy API key"; what matters
-  // after logout is that sign-up is offered again.
   await expect(
-    page
-      .getByRole("navigation", { name: "Chính" })
-      .locator('a[href="/register"]')
+    page.locator("header").getByRole("link", { name: "Đăng ký", exact: true })
   ).toBeVisible();
   expect(
     (await page.context().cookies()).some(

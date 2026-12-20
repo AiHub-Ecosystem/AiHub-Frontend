@@ -24,7 +24,6 @@ import { useDpopJson } from "@/components/console/use-dpop-json";
 import { SessionActivity } from "@/components/session-activity";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { EduaiLogo } from "@/components/brand/eduai-logo";
-import { broadcastLogout } from "@/lib/logout-signal";
 import {
   membershipRoleLabel,
   organizationDestination,
@@ -446,31 +445,23 @@ export function ConsoleShell({
               <path d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z" />
             </svg>
           </button>
-          <details className="cx-account" onKeyDown={closeOnEscape}>
+          <details className="cx-account account-menu" onKeyDown={closeOnEscape}>
             <summary aria-label="Tài khoản" className="cx-ibtn">
               <span aria-hidden="true" className="cx-avatar">
                 {username ? initials(username) : "·"}
               </span>
+              <span className="cx-sr-only">Tài khoản</span>
             </summary>
             <div className="cx-menu cx-menu--right">
               {username && (
                 <p className="cx-menu-head">
-                  <b>{username}</b>
                   <span className="cx-muted">
                     {membershipRoleLabel(organization.membershipRole)} ·{" "}
                     {organization.name}
                   </span>
                 </p>
               )}
-              <form
-                action="/app/api/auth/logout"
-                method="post"
-                onSubmit={broadcastLogout}
-              >
-                <button className="cx-menu-item" type="submit">
-                  Đăng xuất
-                </button>
-              </form>
+              <div data-account-avatar-root="" />
             </div>
           </details>
         </div>

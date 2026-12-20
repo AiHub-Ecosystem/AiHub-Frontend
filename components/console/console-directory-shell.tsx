@@ -12,7 +12,6 @@ import {
 } from "@/components/console/console-shell";
 import { initials } from "@/components/console/console-nav";
 import { SessionActivity } from "@/components/session-activity";
-import { broadcastLogout } from "@/lib/logout-signal";
 
 /**
  * The Console frame for pages that sit above any one Organization (the
@@ -85,27 +84,15 @@ export function ConsoleDirectoryShell({
               <path d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z" />
             </svg>
           </button>
-          <details className="cx-account" onKeyDown={closeOnEscape}>
+          <details className="cx-account account-menu" onKeyDown={closeOnEscape}>
             <summary aria-label="Tài khoản" className="cx-ibtn">
               <span aria-hidden="true" className="cx-avatar">
                 {username ? initials(username) : "·"}
               </span>
+              <span className="cx-sr-only">Tài khoản</span>
             </summary>
             <div className="cx-menu cx-menu--right">
-              {username && (
-                <p className="cx-menu-head">
-                  <b>{username}</b>
-                </p>
-              )}
-              <form
-                action="/app/api/auth/logout"
-                method="post"
-                onSubmit={broadcastLogout}
-              >
-                <button className="cx-menu-item" type="submit">
-                  Đăng xuất
-                </button>
-              </form>
+              <div data-account-avatar-root="" />
             </div>
           </details>
         </div>

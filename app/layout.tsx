@@ -4,6 +4,7 @@ import { IBM_Plex_Mono, Plus_Jakarta_Sans } from "next/font/google";
 import { HydrationMarker } from "@/components/hydration-marker";
 import { AccountAvatarMenu } from "@/components/account-avatar-menu";
 import { MirrorInteractions } from "@/components/mirror-interactions";
+import { SiteChromeGate } from "@/components/site-chrome-gate";
 import { SiteFooter, SiteHeader } from "@/components/site-chrome";
 import "./meltano-source.css";
 import "./chrome-overrides.css";
@@ -65,10 +66,14 @@ export default function RootLayout({
       </head>
       <body>
         <MirrorInteractions />
-        <SiteHeader />
+        <SiteChromeGate>
+          <SiteHeader />
+        </SiteChromeGate>
         <AccountAvatarMenu />
         {children}
-        <SiteFooter />
+        <SiteChromeGate>
+          <SiteFooter />
+        </SiteChromeGate>
         <HydrationMarker />
       </body>
     </html>
