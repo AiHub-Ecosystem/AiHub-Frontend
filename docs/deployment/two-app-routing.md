@@ -16,5 +16,7 @@ The shared workflow maps each caller to its image and Compose service, transfers
 
 The extraction sequence and verification checklist are recorded in [the repository extraction plan](landing-repository-extraction.md).
 
+The Sandbox BFF runtime (`frontend-sandbox`) and its own Web Session client secret are described in [the Sandbox BFF runtime procedure](frontend-sandbox-runtime.md).
+
 Customer Web's BFF request-ID mapping, trusted-ingress requirements and
 operator-only log retention are documented in [the request correlation procedure](request-correlation.md).
