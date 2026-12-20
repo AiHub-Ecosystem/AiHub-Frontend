@@ -259,10 +259,9 @@ test("create uses server BFF and ignores a double click", async ({
     .locator("form.auth-form")
     .getByRole("button", { name: "Tạo Organization" });
   await submit.dblclick();
-  await expect(page).toHaveURL(
-    /\/console\/orgs\/org-created-12345678$/,
-    { timeout: 15_000 }
-  );
+  await expect(page).toHaveURL(/\/console\/orgs\/org-created-12345678$/, {
+    timeout: 15_000,
+  });
   await expect(page.getByRole("dialog")).toHaveCount(0);
   const log = await request
     .get(`${mockUrl}/__test__/organizations/requests`)
@@ -291,9 +290,7 @@ test("successful creations clear the attempt and use a fresh key next time", asy
     .locator("form.auth-form")
     .getByRole("button", { name: "Tạo Organization" })
     .click();
-  await expect(page).toHaveURL(
-    /\/console\/orgs\/org-created-12345678$/
-  );
+  await expect(page).toHaveURL(/\/console\/orgs\/org-created-12345678$/);
   expect(
     await page.evaluate(() =>
       sessionStorage.getItem("aihub:organization-creation-attempt")
@@ -307,9 +304,7 @@ test("successful creations clear the attempt and use a fresh key next time", asy
     .locator("form.auth-form")
     .getByRole("button", { name: "Tạo Organization" })
     .click();
-  await expect(page).toHaveURL(
-    /\/console\/orgs\/org-created-00000002$/
-  );
+  await expect(page).toHaveURL(/\/console\/orgs\/org-created-00000002$/);
 
   const log = await request
     .get(`${mockUrl}/__test__/organizations/requests`)
@@ -351,9 +346,7 @@ test("an idempotency conflict keeps the attempt for a manual retry", async ({
     .locator("form.auth-form")
     .getByRole("button", { name: "Tạo Organization" })
     .click();
-  await expect(page).toHaveURL(
-    /\/console\/orgs\/org-created-12345678$/
-  );
+  await expect(page).toHaveURL(/\/console\/orgs\/org-created-12345678$/);
   const log = await request
     .get(`${mockUrl}/__test__/organizations/requests`)
     .then((r) => r.json());
@@ -388,9 +381,7 @@ test("uncertain Organization creation can be retried safely", async ({
     .locator("form.auth-form")
     .getByRole("button", { name: "Tạo Organization" })
     .click();
-  await expect(page).toHaveURL(
-    /\/console\/orgs\/org-created-12345678$/
-  );
+  await expect(page).toHaveURL(/\/console\/orgs\/org-created-12345678$/);
   const state = await request
     .get(`${mockUrl}/__test__/organizations/state`)
     .then((r) => r.json());
@@ -475,9 +466,7 @@ test("an expired Organization creation attempt can be resolved before starting a
     .locator("form.auth-form")
     .getByRole("button", { name: "Tạo Organization" })
     .click();
-  await expect(page).toHaveURL(
-    /\/console\/orgs\/org-created-12345678$/
-  );
+  await expect(page).toHaveURL(/\/console\/orgs\/org-created-12345678$/);
   const createRequests = await request
     .get(`${mockUrl}/__test__/organizations/requests`)
     .then((r) => r.json())
@@ -634,6 +623,8 @@ test("identity readiness recommends signed verification, stays role-safe, and su
 }) => {
   await setup(request, [org("identity-member", "Member Identity", "member")]);
   await signIn(page);
+  await page.goto("/app/console/orgs/identity-member/settings");
+  await waitForHydration(page);
   const readinessNotice = page.getByRole("status");
   await expect(
     readinessNotice.getByText(identityReadinessTitle, { exact: true })
@@ -949,7 +940,7 @@ test("a 403 while loading identity settings refreshes the roster and hides all c
         ).length
     );
   await signIn(page);
-  await page.goto("/app/console/orgs/identity-get-forbidden");
+  await page.goto("/app/console/orgs/identity-get-forbidden/settings");
   await waitForHydration(page);
   await page.getByRole("button", { name: "Cấu hình identity" }).click();
   await expect(

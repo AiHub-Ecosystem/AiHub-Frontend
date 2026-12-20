@@ -7,7 +7,7 @@
  * dialogs): page CSS stays loaded after client-side navigation, and the
  * mirror CSS styles bare elements site-wide.
  */
-@import url("https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600&display=swap");
+/* Fonts are self-hosted via next/font/google in app/layout.tsx (--font-hanken-grotesk, --font-plus-jakarta, --font-ibm-plex-mono). */
 
 /* The Console is full-screen: hide the shared site chrome while it is open. */
 .cx-sr-only {

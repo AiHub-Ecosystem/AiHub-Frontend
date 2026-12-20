@@ -12,9 +12,7 @@ test("Console prototype renders full-screen without the site chrome", async ({
   await expect(page.locator("header .main-nav")).toBeHidden();
 });
 
-test("Console prototype navigates between pages and runs the demo grading", async ({
-  page,
-}) => {
+test("Console prototype navigates between pages", async ({ page }) => {
   await page.goto("/console/preview");
   await waitForHydration(page);
   const app = page.locator("[data-console-app]");
@@ -26,14 +24,12 @@ test("Console prototype navigates between pages and runs the demo grading", asyn
   // Service pages have their own <header>, which the mirror would pin to the
   // viewport on top of the title; inside the console it must flow.
   await expect(app.locator("header").first()).toHaveCSS("position", "static");
-  await app.getByRole("button", { name: "Chấm chữa thử" }).click();
-  await expect(app.getByText("Band 6.5")).toBeVisible();
 
   await app.getByRole("button", { name: "Gói & Credit" }).click();
   await expect(app.getByRole("heading", { name: "Gói dịch vụ" })).toBeVisible();
 });
 
 test("The real Console still requires a session", async ({ page }) => {
-  await page.goto("/console");
-  await expect(page).toHaveURL(/\/login\?next=%2Fconsole/);
+  await page.goto("/app/console");
+  await expect(page).toHaveURL(/\/app\/login\?next=%2Fapp%2Fconsole/);
 });

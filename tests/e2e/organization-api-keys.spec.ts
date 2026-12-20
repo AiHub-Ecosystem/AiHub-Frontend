@@ -1110,7 +1110,7 @@ test("a staging-only key's Quickstart explains there is no host to call", async 
 
   const task1 = page.getByRole("tabpanel", { name: "Writing Task 1" });
   await expect(
-    task1.getByText(/AIHUB chưa có staging host công khai/)
+    task1.getByText(/EduAI chưa có staging host công khai/)
   ).toBeVisible();
   await expect(page.getByTestId("sample-request-command")).toHaveCount(0);
   await expect(page.getByText(/tính vào hạn mức sử dụng/)).toHaveCount(0);
