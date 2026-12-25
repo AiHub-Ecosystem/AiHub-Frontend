@@ -293,6 +293,7 @@ function questionSection(
 ): HTMLElement {
   const section = element("section");
   section.className = "question";
+  section.dataset["question"] = String(question.questions_no);
   section.append(element("h2", `Question ${question.questions_no}`));
   section.append(element("p", question.question_text));
   const hints = Array.isArray(question.hint)
@@ -327,18 +328,24 @@ function appendRuns(target: HTMLElement, runs: readonly FeedbackRun[]): void {
   }
 }
 
-/** The outcome of the last action, with the grader's feedback under it. */
-export function renderNotice(
-  container: HTMLElement,
-  text: string,
-  feedback = ""
+/** Puts a question's latest grade under it, replacing the previous one. */
+export function renderFeedback(
+  root: HTMLElement,
+  questionNo: number,
+  summary: string,
+  text: string
 ): void {
-  container.hidden = text === "";
-  const summary = element("p", text);
-  summary.className = "summary";
-  const details = element("div");
-  details.className = "feedback";
-  for (const { tag, lines, start } of parseFeedback(feedback)) {
+  const section = root.querySelector(`[data-question="${questionNo}"]`);
+  if (!section) {
+    return;
+  }
+  section.querySelector(".feedback")?.remove();
+  const panel = element("div");
+  panel.className = "feedback";
+  if (summary !== "") {
+    panel.append(element("strong", summary));
+  }
+  for (const { tag, lines, start } of parseFeedback(text)) {
     const block = element(tag);
     if (start !== undefined) {
       block.setAttribute("start", String(start));
@@ -350,12 +357,11 @@ export function renderNotice(
         block.append(target);
       }
     }
-    details.append(block);
+    panel.append(block);
   }
-  container.replaceChildren(
-    ...(text === "" ? [] : [summary]),
-    ...(details.hasChildNodes() ? [details] : [])
-  );
+  if (panel.hasChildNodes()) {
+    section.append(panel);
+  }
 }
 
 /** Shows the stored attempts of a standalone exercise; hidden without one. */

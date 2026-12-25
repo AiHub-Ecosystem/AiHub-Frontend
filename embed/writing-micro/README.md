@@ -60,6 +60,7 @@ annotation spans, and reorder letters by option position (continuing past `D`).
 
 `grade.result` carries the grader's `comment`. Its bold, italic and flat lists are
 shown as such from bundle 1.1.1; anything else, HTML included, stays literal text.
+From 1.1.2 it appears under its question and stays there after a submit.
 
 Within version 1, message types are only added. A breaking change moves to
 `version: 2`, with both supported during migration.

@@ -140,18 +140,14 @@ button[aria-pressed="true"] {
 
 #notice {
   margin-top: 1.25rem;
-  padding: 0.875rem 1rem;
-  border-radius: 0.5rem;
-  background: var(--surface);
-}
-
-.summary {
-  margin: 0;
   font-weight: 600;
 }
 
 .feedback {
-  margin-top: 0.75rem;
+  margin-top: 1rem;
+  padding: 0.875rem 1rem;
+  border-radius: 0.5rem;
+  background: var(--surface);
   color: var(--body);
 }
 

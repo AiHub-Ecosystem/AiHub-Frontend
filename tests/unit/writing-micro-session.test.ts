@@ -29,6 +29,7 @@ function setup() {
   const view: SessionView = {
     render: (value) => rendered.push(String(value.meta.instruction)),
     notice: (text) => notices.push(text),
+    feedback: () => {},
     history: () => {},
   };
   const session = new Session((type) => {
@@ -105,6 +106,7 @@ describe("cleared short_writing answer", () => {
       {
         render: () => {},
         notice: (text) => notices.push(text),
+        feedback: () => {},
         history: () => {},
       }
     );
@@ -141,7 +143,12 @@ describe("blank gap_filling answer", () => {
         payloads.push({ type, ...payload });
         return "message-id";
       },
-      { render: () => {}, notice: () => {}, history: () => {} }
+      {
+        render: () => {},
+        notice: () => {},
+        feedback: () => {},
+        history: () => {},
+      }
     );
     session.accept("init", 1, { data: gap });
     session.answer(1, "");
@@ -213,6 +220,7 @@ describe("standalone Long Writing", () => {
       {
         render: () => {},
         notice: () => {},
+        feedback: () => {},
         history: (attempts) => histories.push(attempts),
       }
     );

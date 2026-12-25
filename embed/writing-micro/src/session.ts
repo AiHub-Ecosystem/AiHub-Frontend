@@ -15,10 +15,18 @@ import type { AttemptSummary, Snapshot } from "./types.js";
 
 export interface SessionView {
   render(snapshot: Snapshot): void;
-  /** `feedback` is the grader's own text, shown under the summary. */
-  notice(text: string, feedback?: string): void;
+  notice(text: string): void;
+  /** The grade of one question; it stays until that question is graded again. */
+  feedback(questionNo: number, summary: string, text: string): void;
   /** Stored attempts, newest first; null for an exercise without a history. */
   history(attempts: readonly AttemptSummary[] | null): void;
+}
+
+interface PendingRequest {
+  readonly action: string;
+  readonly key: string;
+  /** Set for a grade only. */
+  readonly questionNo?: number;
 }
 
 type ActionType = "grade.request" | "attempt.submit.request";
@@ -34,7 +42,7 @@ export class Session {
   private readonly collected = new Map<number, unknown>();
   private attempts: AttemptSummary[] | null = null;
   /** Sent message id to the action it carried and its idempotency key. */
-  private readonly pending = new Map<string, { action: string; key: string }>();
+  private readonly pending = new Map<string, PendingRequest>();
   /**
    * The key of an action whose retryable failure left its outcome unknown.
    * Repeating exactly that action reuses the key, so AIHUB replays a stored
@@ -102,10 +110,11 @@ export class Session {
       messageType === "grade.result" ||
       messageType === "attempt.submit.result"
     ) {
-      if (!this.settle(correlationId)) {
+      const request = this.settle(correlationId);
+      if (!request) {
         return;
       }
-      this.showResult(messageType, payload);
+      this.showResult(request, payload);
       if (messageType === "attempt.submit.result") {
         this.recordAttempt(payload);
       }
@@ -132,10 +141,11 @@ export class Session {
       this.view.notice(`Answer for question ${questionNo} is invalid.`);
       return;
     }
-    this.dispatch("grade.request", {
-      question_no: questionNo,
-      user_answer: userAnswer,
-    });
+    this.dispatch(
+      "grade.request",
+      { question_no: questionNo, user_answer: userAnswer },
+      questionNo
+    );
   }
 
   submit(): void {
@@ -162,7 +172,11 @@ export class Session {
     this.view.notice("This answer is too large to send. Shorten it and retry.");
   }
 
-  private dispatch(type: ActionType, body: Record<string, unknown>): boolean {
+  private dispatch(
+    type: ActionType,
+    body: Record<string, unknown>,
+    questionNo?: number
+  ): boolean {
     const action = JSON.stringify([type, body]);
     const key = this.retryKeys.get(action) ?? createMessageId();
     const messageId = this.send(
@@ -172,14 +186,12 @@ export class Session {
     if (!messageId) {
       return false;
     }
-    this.pending.set(messageId, { action, key });
+    this.pending.set(messageId, { action, key, questionNo });
     this.retryKeys.delete(action);
     return true;
   }
 
-  private settle(
-    messageId: string | undefined
-  ): { action: string; key: string } | undefined {
+  private settle(messageId: string | undefined): PendingRequest | undefined {
     if (messageId === undefined) {
       return undefined;
     }
@@ -212,7 +224,7 @@ export class Session {
   }
 
   private showResult(
-    type: "grade.result" | "attempt.submit.result",
+    { questionNo }: PendingRequest,
     payload: Record<string, unknown>
   ): void {
     const fields = isPlainObject(payload["result"])
@@ -223,7 +235,7 @@ export class Session {
       parts.push(`Score: ${fields["score"]}`);
     }
     if (
-      type === "attempt.submit.result" &&
+      questionNo === undefined &&
       typeof fields["correct_count"] === "number" &&
       typeof fields["total"] === "number"
     ) {
@@ -235,13 +247,16 @@ export class Session {
     if (typeof fields["aggregate"] === "number") {
       parts.push(`Average score: ${fields["aggregate"]}`);
     }
-    this.view.notice(
-      parts.length > 0
-        ? parts.join(" · ")
-        : type === "grade.result"
-          ? "Grading finished."
-          : "Attempt submitted.",
-      typeof fields["comment"] === "string" ? fields["comment"] : undefined
+    const summary = parts.join(" · ");
+    if (questionNo === undefined) {
+      this.view.notice(summary || "Attempt submitted.");
+      return;
+    }
+    this.view.notice(`Question ${questionNo} graded. ${summary}`.trim());
+    this.view.feedback(
+      questionNo,
+      summary,
+      typeof fields["comment"] === "string" ? fields["comment"] : ""
     );
   }
 

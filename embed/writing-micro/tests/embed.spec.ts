@@ -621,7 +621,7 @@ test("clearing every highlight sends an empty span list", async ({ page }) => {
   expect(await submittedAnswers(page, view)).toEqual({ "1": [] });
 });
 
-test("grader feedback is formatted, and its HTML stays text", async ({
+test("grader feedback sits under its question, stays text and survives a submit", async ({
   page,
 }) => {
   const view = await openBundle(page);
@@ -652,11 +652,36 @@ test("grader feedback is formatted, and its HTML stays text", async ({
   });
 
   const status = view.getByRole("status");
-  await expect(status.locator(".summary")).toHaveText("Score: 5");
-  await expect(status.locator("strong")).toHaveText("Strengths:");
-  await expect(status.getByRole("listitem")).toHaveText([
-    "Clear.",
-    "<img src=x onerror=alert(1)>",
-  ]);
-  await expect(status.locator("img")).toHaveCount(0);
+  await expect(status).toHaveText("Question 1 graded. Score: 5");
+  const sections = view.locator("section.question");
+  const feedback = sections.first().locator(".feedback");
+  const expectFeedback = async () => {
+    await expect(feedback.locator("strong")).toHaveText([
+      "Score: 5",
+      "Strengths:",
+    ]);
+    await expect(feedback.getByRole("listitem")).toHaveText([
+      "Clear.",
+      "<img src=x onerror=alert(1)>",
+    ]);
+  };
+  await expectFeedback();
+  await expect(feedback.locator("img")).toHaveCount(0);
+  await expect(sections.last().locator(".feedback")).toHaveCount(0);
+
+  await submittedAnswers(page, view);
+  const submitted = (await received(page)).find(
+    (item) => item.data.type === "attempt.submit.request"
+  )!.data as { message_id: string };
+  await postToBundle(page, {
+    protocol: "wispace-micro",
+    version: 1,
+    type: "attempt.submit.result",
+    message_id: "77777777-7777-4777-8777-777777777777",
+    correlation_id: submitted.message_id,
+    revision: 1,
+    payload: { status: "unverified" },
+  });
+  await expect(status).toHaveText("Status: unverified");
+  await expectFeedback();
 });
