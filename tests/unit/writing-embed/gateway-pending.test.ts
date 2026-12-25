@@ -121,6 +121,20 @@ describe("key persistence before dispatch", () => {
 });
 
 describe("create retry", () => {
+  it("fails at once, without a request, when the BFF credential is missing", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("E2E_TESTING", "");
+    vi.stubEnv("AIHUB_WEB_SESSION_CLIENT_SECRET", "");
+
+    await expect(
+      createLongWritingExercise(request(), session, {
+        writingTask: 1,
+        errorCodes: ["LR03", "GRA02"],
+      })
+    ).rejects.toMatchObject({ name: "DemoBoundaryError" });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it("honours Retry-After with the same key and never retries a session conflict", async () => {
     let calls = 0;
     fetchMock.mockImplementation(async () => {

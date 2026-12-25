@@ -110,6 +110,9 @@ async function upstream(
     body?: Record<string, unknown>;
   }
 ): Promise<Record<string, unknown>> {
+  // Resolved before the request: a missing BFF credential is a configuration
+  // error, and retrying it as a lost connection would only hide it.
+  const bffHeaders = demoBffHeaders(request);
   let response: Response;
   try {
     response = await aihubFetch(request.headers, `${baseUrl}${path}`, {
@@ -124,7 +127,7 @@ async function upstream(
         ...(init.idempotencyKey === undefined
           ? {}
           : { "Idempotency-Key": init.idempotencyKey }),
-        ...demoBffHeaders(request),
+        ...bffHeaders,
       },
       ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
       cache: "no-store",

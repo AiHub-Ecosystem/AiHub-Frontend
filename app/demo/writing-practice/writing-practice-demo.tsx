@@ -1,7 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 
 import {
   LONG_WRITING_ERROR_LIMITS,
@@ -48,6 +54,8 @@ interface OpenExercise {
   /** Newest first. */
   readonly attempts: readonly AttemptSummary[];
 }
+
+const subscribeToNothing = () => () => {};
 
 // init is capped at 256 KiB, and a learner looks at recent attempts first.
 const MAX_INIT_ATTEMPTS = 100;
@@ -174,8 +182,12 @@ export function WritingPracticeDemo({
 
   // The BFF serves the iframe from this site's own origin (ADR-0028), so the
   // embed origin and the parent origin are the same.
-  const siteOrigin =
-    typeof window === "undefined" ? "" : window.location.origin;
+  // Empty while hydrating, so the first render matches the server's.
+  const siteOrigin = useSyncExternalStore(
+    subscribeToNothing,
+    () => window.location.origin,
+    () => ""
+  );
 
   const post = useCallback(
     (
