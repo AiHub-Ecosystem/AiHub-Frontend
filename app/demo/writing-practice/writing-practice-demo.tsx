@@ -14,7 +14,11 @@ import {
   LONG_WRITING_EXERCISES,
   type WritingTask,
 } from "@/data/writing-long-exercise";
-import type { DemoEnvironment } from "@/lib/demo-environments";
+import {
+  demoEnvironmentHintFromApiKey,
+  demoEnvironmentName,
+  type DemoEnvironment,
+} from "@/lib/demo-environments";
 import {
   canRetryAutomatically,
   errorPayload,
@@ -149,7 +153,10 @@ export function WritingPracticeDemo({
 }) {
   const { state, setApiKey } = useDemoSession();
   const apiKey = state.apiKey;
-  const environment = state.environment;
+  const environment =
+    demoEnvironmentHintFromApiKey(apiKey.trim()) ?? state.environment;
+  // Without an iframe an exercise could be paid for but never answered.
+  const canPractise = embedEnvironments.includes(environment);
   // The Declared User ID is not a credential: it survives a reload in this
   // tab so the reopened exercise is the same learner's, and a new tab gets a
   // new one. The API key stays memory-only (ADR-0018).
@@ -368,7 +375,7 @@ export function WritingPracticeDemo({
   // Reload recovery: replay pending operations, then reopen the stored
   // exercise; the session UUID and keys live on the BFF, not here.
   useEffect(() => {
-    if (!apiKey || !userIdentity) return;
+    if (!canPractise || !apiKey || !userIdentity) return;
     let cancelled = false;
     (async () => {
       try {
@@ -388,7 +395,7 @@ export function WritingPracticeDemo({
     return () => {
       cancelled = true;
     };
-  }, [apiKey, userIdentity, reopen]);
+  }, [canPractise, apiKey, userIdentity, reopen]);
 
   async function create(path: string, body: Record<string, unknown>) {
     setStatus("Creating…");
@@ -407,6 +414,7 @@ export function WritingPracticeDemo({
 
   const longErrors = LONG_WRITING_EXERCISES[writingTask].errors;
   const canCreateLong =
+    canPractise &&
     !creating &&
     errorCodes.length >= LONG_WRITING_ERROR_LIMITS.min &&
     errorCodes.length <= LONG_WRITING_ERROR_LIMITS.max;
@@ -531,7 +539,7 @@ export function WritingPracticeDemo({
                 <button
                   type="button"
                   className="aihub-btn aihub-btn--ghost"
-                  disabled={creating}
+                  disabled={!canPractise || creating}
                   onClick={() =>
                     create("exercises", {
                       exerciseIndex,
@@ -562,7 +570,7 @@ export function WritingPracticeDemo({
                 <button
                   type="button"
                   className="aihub-btn aihub-btn--ghost"
-                  disabled={creating || reopenId === ""}
+                  disabled={!canPractise || creating || reopenId === ""}
                   onClick={() =>
                     reopen(reopenId).catch((error: BffError) =>
                       setStatus(`Reopen failed: ${error.code}`)
@@ -579,11 +587,10 @@ export function WritingPracticeDemo({
             <p role="status" className="aihub-callout writing-practice-status">
               {status}
             </p>
-            {!embedEnvironments.includes(environment) ? (
+            {!canPractise ? (
               <p>
-                Set AIHUB_{environment.toUpperCase()}_WRITING_EMBED_ID to the
-                embed configuration id issued by the operator to load the
-                iframe.
+                Writing practice is not open for{" "}
+                {demoEnvironmentName(environment)} API keys yet.
               </p>
             ) : (
               // The parent origin exists only in the browser; a server-rendered
