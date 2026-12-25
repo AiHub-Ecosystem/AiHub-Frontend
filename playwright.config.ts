@@ -54,6 +54,8 @@ export default defineConfig({
         E2E_TESTING: "1",
         NEXT_TELEMETRY_DISABLED: "1",
         ...demoEnv,
+        // The second instance leaves this out, to cover a closed environment.
+        AIHUB_PRODUCTION_WRITING_EMBED_ID: "embed-e2e",
       },
       reuseExistingServer: false,
       timeout: 600_000,

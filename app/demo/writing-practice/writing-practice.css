@@ -38,6 +38,12 @@
   overflow-wrap: anywhere;
 }
 
+.writing-practice-billing {
+  display: grid;
+  gap: 12px;
+  margin-top: 16px;
+}
+
 .writing-practice-status:empty {
   display: none;
 }
