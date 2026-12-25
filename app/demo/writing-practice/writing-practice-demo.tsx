@@ -1,8 +1,20 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 
-import { demoEnvironmentHost } from "@/lib/demo-environments";
+import {
+  LONG_WRITING_ERROR_LIMITS,
+  LONG_WRITING_EXERCISES,
+  type WritingTask,
+} from "@/data/writing-long-exercise";
+import type { DemoEnvironment } from "@/lib/demo-environments";
 import {
   canRetryAutomatically,
   errorPayload,
@@ -25,7 +37,59 @@ interface StrippedExercise {
     readonly question_text: string;
     readonly question_image: string | null;
   }[];
-  readonly planned_types: readonly string[];
+  /** Practice-session exercises only; a standalone exercise has no plan. */
+  readonly planned_types?: readonly string[];
+}
+
+/** The attempt fields the host relays; the stored answers stay out of init. */
+interface AttemptSummary {
+  readonly attempt_id: unknown;
+  readonly status: unknown;
+  readonly aggregate: unknown;
+  readonly server_receipt_time: unknown;
+}
+
+interface OpenExercise {
+  readonly exercise: StrippedExercise;
+  /** Newest first. */
+  readonly attempts: readonly AttemptSummary[];
+}
+
+const subscribeToNothing = () => () => {};
+
+// init is capped at 256 KiB, and a learner looks at recent attempts first.
+const MAX_INIT_ATTEMPTS = 100;
+
+function asRecord(value: unknown): Record<string, unknown> {
+  return typeof value === "object" && value !== null
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
+function summarizeAttempt(value: unknown): AttemptSummary {
+  const attempt = asRecord(value);
+  return {
+    attempt_id: attempt["attempt_id"],
+    status: attempt["status"],
+    aggregate: asRecord(attempt["verified_score"])["aggregate"] ?? null,
+    server_receipt_time: attempt["server_receipt_time"],
+  };
+}
+
+/**
+ * The `init` payload. Long Writing uses the standalone variant: its stored id
+ * and history instead of a session plan.
+ */
+function initPayload({ exercise, attempts }: OpenExercise) {
+  const snapshot = { meta: exercise.meta, exercise: exercise.exercise };
+  return exercise.meta.type === "long_writing"
+    ? {
+        variant: "standalone",
+        exercise_id: exercise.meta.exercise_id,
+        ...snapshot,
+        attempts: attempts.slice(0, MAX_INIT_ATTEMPTS),
+      }
+    : { ...snapshot, planned_types: exercise.planned_types };
 }
 
 interface BffError {
@@ -34,8 +98,6 @@ interface BffError {
   readonly retryable?: boolean;
   readonly retry_after_ms?: number;
 }
-
-const EMBED_ID = process.env.NEXT_PUBLIC_AIHUB_WRITING_EMBED_ID ?? "";
 
 interface DemoCredentials {
   readonly apiKey: string;
@@ -79,7 +141,12 @@ async function callPractice(
   return record["data"] as Record<string, unknown>;
 }
 
-export function WritingPracticeDemo() {
+export function WritingPracticeDemo({
+  embedEnvironments,
+}: {
+  /** Environments with a configured embed id. */
+  readonly embedEnvironments: readonly DemoEnvironment[];
+}) {
   const { state, setApiKey } = useDemoSession();
   const apiKey = state.apiKey;
   const environment = state.environment;
@@ -93,11 +160,14 @@ export function WritingPracticeDemo() {
         window.crypto.randomUUID())
   );
   const [exerciseIndex, setExerciseIndex] = useState(1);
-  const [exercise, setExercise] = useState<StrippedExercise | undefined>();
+  const [writingTask, setWritingTask] = useState<WritingTask>(2);
+  const [errorCodes, setErrorCodes] = useState<readonly string[]>([]);
+  const [reopenId, setReopenId] = useState("");
+  const [creating, setCreating] = useState(false);
   const [status, setStatus] = useState("");
   const frame = useRef<HTMLIFrameElement | null>(null);
   const revision = useRef(0);
-  const exerciseRef = useRef<StrippedExercise | undefined>(undefined);
+  const openExercise = useRef<OpenExercise | undefined>(undefined);
   const credentials = useRef({ apiKey, environment, userIdentity });
 
   useEffect(() => {
@@ -107,19 +177,17 @@ export function WritingPracticeDemo() {
   }, [userIdentity]);
 
   useEffect(() => {
-    exerciseRef.current = exercise;
-  }, [exercise]);
-
-  useEffect(() => {
     credentials.current = { apiKey, environment, userIdentity };
   }, [apiKey, environment, userIdentity]);
 
-  const embedBase =
-    process.env.NEXT_PUBLIC_AIHUB_EMBED_BASE_URL ??
-    demoEnvironmentHost(environment);
-  const embedOrigin = new URL(embedBase).origin;
-  const parentOrigin =
-    typeof window === "undefined" ? "" : window.location.origin;
+  // The BFF serves the iframe from this site's own origin (ADR-0028), so the
+  // embed origin and the parent origin are the same.
+  // Empty while hydrating, so the first render matches the server's.
+  const siteOrigin = useSyncExternalStore(
+    subscribeToNothing,
+    () => window.location.origin,
+    () => ""
+  );
 
   const post = useCallback(
     (
@@ -128,22 +196,21 @@ export function WritingPracticeDemo() {
       correlationId?: string
     ) => {
       const source: FrameSource = {
-        origin: embedOrigin,
+        origin: siteOrigin,
         contentWindow: frame.current?.contentWindow ?? null,
       };
       reply(source, type, payload, revision.current, correlationId);
     },
-    [embedOrigin]
+    [siteOrigin]
   );
 
-  const sendInit = useCallback(
-    (current: StrippedExercise) => {
+  const open = useCallback(
+    (next: OpenExercise) => {
+      openExercise.current = next;
+      // A fresh frame starts at revision 0; an already-loaded one gets the
+      // new exercise at the next revision.
       revision.current += 1;
-      post("init", {
-        meta: current.meta,
-        exercise: current.exercise,
-        planned_types: current.planned_types,
-      });
+      post("init", initPayload(next));
     },
     [post]
   );
@@ -154,23 +221,21 @@ export function WritingPracticeDemo() {
         credentials.current,
         `exercises/${exerciseId}`
       );
-      const reopened = data["exercise"] as StrippedExercise;
-      setExercise(reopened);
-      exerciseRef.current = reopened;
-      sendInit(reopened);
-      const attempts = Array.isArray(data["attempts"])
-        ? data["attempts"].length
-        : 0;
-      setStatus(`Reopened ${exerciseId} (${attempts} attempts).`);
+      const attempts = Array.isArray(data["attempts"]) ? data["attempts"] : [];
+      open({
+        exercise: data["exercise"] as StrippedExercise,
+        attempts: attempts.map(summarizeAttempt),
+      });
+      setStatus(`Reopened ${exerciseId} (${attempts.length} attempts).`);
     },
-    [sendInit]
+    [open]
   );
 
   useEffect(() => {
     async function onMessage(event: MessageEvent) {
       const source = frameForEvent(event, [
         {
-          origin: embedOrigin,
+          origin: siteOrigin,
           contentWindow: frame.current?.contentWindow ?? null,
         },
       ]);
@@ -196,10 +261,10 @@ export function WritingPracticeDemo() {
       const exerciseId =
         typeof payload["exercise_id"] === "string"
           ? payload["exercise_id"]
-          : exerciseRef.current?.meta.exercise_id;
+          : openExercise.current?.exercise.meta.exercise_id;
 
       if (envelope.type === "ready") {
-        if (exerciseRef.current) sendInit(exerciseRef.current);
+        if (openExercise.current) open(openExercise.current);
         return;
       }
 
@@ -251,11 +316,20 @@ export function WritingPracticeDemo() {
                   : {}),
               }
         );
-        const verified =
-          typeof data["verified_score"] === "object" &&
-          data["verified_score"] !== null
-            ? (data["verified_score"] as Record<string, unknown>)
-            : {};
+        const verified = asRecord(data["verified_score"]);
+        const opened = openExercise.current;
+        if (!isGrade && opened?.exercise.meta.exercise_id === exerciseId) {
+          // Kept for a frame that reloads and asks for init again.
+          openExercise.current = {
+            ...opened,
+            attempts: [
+              summarizeAttempt(data),
+              ...opened.attempts.filter(
+                (item) => item.attempt_id !== data["attempt_id"]
+              ),
+            ],
+          };
+        }
         post(
           isGrade ? "grade.result" : "attempt.submit.result",
           isGrade
@@ -270,6 +344,7 @@ export function WritingPracticeDemo() {
                 total: verified["total"],
                 aggregate: verified["aggregate"],
                 status: data["status"],
+                server_receipt_time: data["server_receipt_time"],
               },
           envelope.message_id
         );
@@ -288,7 +363,7 @@ export function WritingPracticeDemo() {
 
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, [embedOrigin, post, sendInit]);
+  }, [siteOrigin, post, open]);
 
   // Reload recovery: replay pending operations, then reopen the stored
   // exercise; the session UUID and keys live on the BFF, not here.
@@ -315,88 +390,224 @@ export function WritingPracticeDemo() {
     };
   }, [apiKey, userIdentity, reopen]);
 
-  async function createOrReopen() {
+  async function create(path: string, body: Record<string, unknown>) {
     setStatus("Creating…");
+    setCreating(true);
     try {
-      const data = await callPractice(credentials.current, "exercises", {
-        exerciseIndex,
-        topic: "Environment",
-        writingTask: 2,
-        criterion: "coherence_cohesion",
-        errorCode: "CC03",
-      });
-      const created = data as unknown as StrippedExercise;
-      setExercise(created);
-      exerciseRef.current = created;
-      setStatus(`Exercise ready: ${created.meta.exercise_id ?? "(none)"}`);
-      // A fresh frame starts at revision 0; an already-loaded one gets the
-      // new exercise at the next revision.
-      sendInit(created);
+      const data = await callPractice(credentials.current, path, body);
+      const exercise = data as unknown as StrippedExercise;
+      open({ exercise, attempts: [] });
+      setStatus(`Exercise ready: ${exercise.meta.exercise_id ?? "(none)"}`);
     } catch (error) {
       setStatus(`Exercise creation failed: ${(error as BffError).code}`);
+    } finally {
+      setCreating(false);
     }
   }
 
+  const longErrors = LONG_WRITING_EXERCISES[writingTask].errors;
+  const canCreateLong =
+    !creating &&
+    errorCodes.length >= LONG_WRITING_ERROR_LIMITS.min &&
+    errorCodes.length <= LONG_WRITING_ERROR_LIMITS.max;
+
   return (
-    <main>
-      <h1>Writing practice (iframe demo)</h1>
-      <p>
-        The BFF creates the session UUID and the idempotency keys, keeps them
-        server-side, and relays to EduAI; the iframe never receives answer keys
-        or the API key.
-      </p>
-      <label>
-        API key{" "}
-        <input
-          type="password"
-          autoComplete="off"
-          value={apiKey}
-          onChange={(event) => setApiKey(event.target.value)}
-        />
-      </label>{" "}
-      <label>
-        Declared User ID{" "}
-        <input
-          value={userIdentity}
-          onChange={(event) => setUserIdentity(event.target.value)}
-        />
-      </label>{" "}
-      <label>
-        Exercise index{" "}
-        <input
-          type="number"
-          min={1}
-          value={exerciseIndex}
-          onChange={(event) => setExerciseIndex(Number(event.target.value))}
-        />
-      </label>{" "}
-      <button type="button" onClick={createOrReopen}>
-        Create or reopen
-      </button>
-      <p role="status">{status}</p>
-      {EMBED_ID.length === 0 ? (
-        <p>
-          Set NEXT_PUBLIC_AIHUB_WRITING_EMBED_ID to the embed configuration id
-          issued by the operator to load the iframe.
-        </p>
-      ) : (
-        // The parent origin exists only in the browser; a server-rendered
-        // URL would carry an empty `parent` and the bundle refuses to load.
-        parentOrigin && (
-          <iframe
-            ref={(element) => {
-              frame.current = element;
-            }}
-            title="Writing practice exercise"
-            src={`${embedBase}/embed/writing-micro/v1/?e=${EMBED_ID}&parent=${encodeURIComponent(parentOrigin)}`}
-            // The bundle needs its own origin to keep it, so its
-            // event.origin is the embed origin the parent checks; it stays
-            // cross-origin and cannot reach the parent's DOM.
-            sandbox="allow-scripts allow-same-origin"
-            style={{ width: "100%", height: 480, border: "1px solid #ccc" }}
-          />
-        )
-      )}
-    </main>
+    <div className="aihub">
+      <main className="aihub-shell">
+        <nav className="aihub-crumbs-static">
+          <Link href="/demo">Demo</Link>
+          <span aria-hidden="true">/</span>
+          <span>Writing practice</span>
+        </nav>
+        <div className="aihub-split">
+          <div className="aihub-split-left">
+            <h1 className="aihub-title">Writing practice</h1>
+            <p className="aihub-sublabel writing-practice-intro">
+              Create an exercise here, then answer it in the iframe. The iframe
+              never receives the API key, answer keys or rubrics.
+            </p>
+
+            <div className="aihub-fieldset">
+              <label className="aihub-fieldset-label" htmlFor="wp-api-key">
+                API key
+              </label>
+              <input
+                id="wp-api-key"
+                className="aihub-select"
+                type="password"
+                autoComplete="off"
+                value={apiKey}
+                onChange={(event) => setApiKey(event.target.value)}
+              />
+            </div>
+            <div className="aihub-fieldset">
+              <label className="aihub-fieldset-label" htmlFor="wp-user-id">
+                Declared User ID
+              </label>
+              <input
+                id="wp-user-id"
+                className="aihub-select"
+                value={userIdentity}
+                onChange={(event) => setUserIdentity(event.target.value)}
+              />
+            </div>
+
+            <section className="writing-practice-group">
+              <h2 className="aihub-category-name">Long Writing</h2>
+              <div className="aihub-fieldset">
+                <label className="aihub-fieldset-label" htmlFor="wp-task">
+                  Writing task
+                </label>
+                <select
+                  id="wp-task"
+                  className="aihub-select"
+                  value={writingTask}
+                  onChange={(event) => {
+                    setWritingTask(event.target.value === "1" ? 1 : 2);
+                    setErrorCodes([]);
+                  }}
+                >
+                  <option value={1}>Task 1</option>
+                  <option value={2}>Task 2</option>
+                </select>
+              </div>
+              <fieldset className="aihub-fieldset">
+                <legend className="aihub-fieldset-label">
+                  Errors to practise{" "}
+                  <span className="aihub-fieldset-hint">
+                    (choose {LONG_WRITING_ERROR_LIMITS.min} to{" "}
+                    {LONG_WRITING_ERROR_LIMITS.max})
+                  </span>
+                </legend>
+                <div className="writing-practice-checks">
+                  {longErrors.map((error) => (
+                    <label className="aihub-check" key={error.errorCode}>
+                      <input
+                        type="checkbox"
+                        checked={errorCodes.includes(error.errorCode)}
+                        onChange={(event) =>
+                          setErrorCodes(
+                            event.target.checked
+                              ? [...errorCodes, error.errorCode]
+                              : errorCodes.filter(
+                                  (code) => code !== error.errorCode
+                                )
+                          )
+                        }
+                      />
+                      {error.label}
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+              <button
+                type="button"
+                className="aihub-btn aihub-btn--accent"
+                disabled={!canCreateLong}
+                onClick={() =>
+                  create("long-writing-exercises", { writingTask, errorCodes })
+                }
+              >
+                Create Long Writing exercise
+              </button>
+            </section>
+
+            <section className="writing-practice-group">
+              <h2 className="aihub-category-name">Practice session</h2>
+              <label className="aihub-fieldset-label" htmlFor="wp-index">
+                Exercise index
+              </label>
+              <div className="writing-practice-row">
+                <input
+                  id="wp-index"
+                  className="aihub-select"
+                  type="number"
+                  min={1}
+                  value={exerciseIndex}
+                  onChange={(event) =>
+                    setExerciseIndex(Number(event.target.value))
+                  }
+                />
+                <button
+                  type="button"
+                  className="aihub-btn aihub-btn--ghost"
+                  disabled={creating}
+                  onClick={() =>
+                    create("exercises", {
+                      exerciseIndex,
+                      topic: "Environment",
+                      writingTask: 2,
+                      criterion: "coherence_cohesion",
+                      errorCode: "CC03",
+                    })
+                  }
+                >
+                  Create or reopen
+                </button>
+              </div>
+            </section>
+
+            <section className="writing-practice-group">
+              <h2 className="aihub-category-name">Saved exercise</h2>
+              <label className="aihub-fieldset-label" htmlFor="wp-reopen">
+                Exercise ID
+              </label>
+              <div className="writing-practice-row">
+                <input
+                  id="wp-reopen"
+                  className="aihub-select"
+                  value={reopenId}
+                  onChange={(event) => setReopenId(event.target.value.trim())}
+                />
+                <button
+                  type="button"
+                  className="aihub-btn aihub-btn--ghost"
+                  disabled={creating || reopenId === ""}
+                  onClick={() =>
+                    reopen(reopenId).catch((error: BffError) =>
+                      setStatus(`Reopen failed: ${error.code}`)
+                    )
+                  }
+                >
+                  Reopen by ID
+                </button>
+              </div>
+            </section>
+          </div>
+
+          <div className="aihub-split-right">
+            <p role="status" className="aihub-callout writing-practice-status">
+              {status}
+            </p>
+            {!embedEnvironments.includes(environment) ? (
+              <p>
+                Set AIHUB_{environment.toUpperCase()}_WRITING_EMBED_ID to the
+                embed configuration id issued by the operator to load the
+                iframe.
+              </p>
+            ) : (
+              // The parent origin exists only in the browser; a server-rendered
+              // URL would carry an empty `parent` and the bundle refuses to load.
+              siteOrigin && (
+                <iframe
+                  ref={(element) => {
+                    frame.current = element;
+                  }}
+                  title="Writing practice exercise"
+                  src={`/app/embed/${environment}/writing-micro/v1/index.html?parent=${encodeURIComponent(siteOrigin)}`}
+                  // Without allow-same-origin the frame's origin is opaque and the
+                  // exact-origin checks on both sides would refuse every message.
+                  // Served from this origin the sandbox does not isolate it, so the
+                  // bundle is trusted like the site's own scripts (ADR-0028).
+                  sandbox="allow-scripts allow-same-origin"
+                  className="writing-practice-frame"
+                  style={{ height: 480 }}
+                />
+              )
+            )}
+          </div>
+        </div>
+      </main>
+    </div>
   );
 }

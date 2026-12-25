@@ -1,12 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  createLongWritingExercise,
   createOrReopenPracticeExercise,
   gradePracticeQuestion,
   parseGradeQuestionBody,
   parseSubmitAttemptBody,
   PracticeBoundaryError,
   readPracticeAttemptHistory,
+  reopenPracticeExercise,
   replayPendingOperations,
   submitPracticeAttempt,
 } from "@/lib/writing-practice-gateway";
@@ -119,6 +121,20 @@ describe("key persistence before dispatch", () => {
 });
 
 describe("create retry", () => {
+  it("fails at once, without a request, when the BFF credential is missing", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("E2E_TESTING", "");
+    vi.stubEnv("AIHUB_WEB_SESSION_CLIENT_SECRET", "");
+
+    await expect(
+      createLongWritingExercise(request(), session, {
+        writingTask: 1,
+        errorCodes: ["LR03", "GRA02"],
+      })
+    ).rejects.toMatchObject({ name: "DemoBoundaryError" });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it("honours Retry-After with the same key and never retries a session conflict", async () => {
     let calls = 0;
     fetchMock.mockImplementation(async () => {
@@ -266,5 +282,160 @@ describe("reopen without the history route", () => {
     await expect(
       readPracticeAttemptHistory(request(), exerciseId)
     ).rejects.toMatchObject({ code: "AI_SERVICE_UNAVAILABLE" });
+  });
+});
+
+describe("standalone Long Writing", () => {
+  const longId = "323e4567-e89b-42d3-a456-426614174000";
+  const chart = "https://s3.wispace.app/ielts-task1/ca95bd4ab522946d";
+  const stored = (image: string | null) => ({
+    meta: { type: "long_writing", exercise_id: longId, future_field: "HIDDEN" },
+    exercise: [
+      {
+        questions_no: 1,
+        question_text: "Write.",
+        question_image: image,
+        explanation: "HIDDEN",
+        hint: ["One idea."],
+        correct: { sample_answer: "HIDDEN", ai_grading_rubric: "HIDDEN" },
+      },
+    ],
+  });
+  const body = { writingTask: 1, errorCodes: ["GRA02", "LR03"] };
+  const sentKey = (call: number) =>
+    (
+      (fetchMock.mock.calls[call]![2] as RequestInit).headers as Record<
+        string,
+        string
+      >
+    )["Idempotency-Key"];
+
+  it("creates without a session and returns only the display projection", async () => {
+    fetchMock.mockImplementation(async () =>
+      jsonResponse(200, { data: stored(chart) })
+    );
+    const created = await createLongWritingExercise(request(), session, body);
+    const [, url, init] = fetchMock.mock.calls[0]!;
+    expect(String(url)).toBe(
+      "https://sandbox.aihubproduction.com/v2/ielts/writing/long-writing-exercises"
+    );
+    const sent = JSON.parse(String((init as RequestInit).body));
+    expect(Object.keys(sent).sort()).toEqual([
+      "errors",
+      "topic",
+      "writing_task",
+    ]);
+    expect(sent.errors).toMatchObject([
+      { error_code: "LR03", image_url: chart },
+      { error_code: "GRA02", image_url: chart },
+    ]);
+    expect(JSON.stringify(created)).not.toContain("HIDDEN");
+    expect(created.exercise[0]!.question_image).toBe(
+      `/app/api/demo/writing-practice/exercises/${longId}/images/1`
+    );
+    expect(session).toMatchObject({
+      exerciseId: longId,
+      exerciseType: "long_writing",
+    });
+    expect(session.images.get(1)).toBe(chart);
+  });
+
+  it("does not relay an image from any other host", async () => {
+    const foreign = "https://169.254.169.254/latest/meta-data";
+    fetchMock.mockImplementation(async () =>
+      jsonResponse(200, { data: stored(foreign) })
+    );
+    await createLongWritingExercise(request(), session, body);
+    expect(session.images.size).toBe(0);
+  });
+
+  it("keeps the key of an unfinished create and takes a new one afterwards", async () => {
+    fetchMock.mockImplementationOnce(async () =>
+      jsonResponse(502, { error: { code: "AI_SERVICE_ERROR" } })
+    );
+    await expect(
+      createLongWritingExercise(request(), session, body)
+    ).rejects.toMatchObject({ code: "AI_SERVICE_ERROR" });
+    fetchMock.mockImplementation(async () =>
+      jsonResponse(200, { data: stored(null) })
+    );
+    // The same choice in another order is the same request.
+    await createLongWritingExercise(request(), session, {
+      ...body,
+      errorCodes: ["LR03", "GRA02"],
+    });
+    expect(sentKey(1)).toBe(sentKey(0));
+    await createLongWritingExercise(request(), session, body);
+    expect(sentKey(2)).not.toBe(sentKey(1));
+  });
+
+  it("replays an unfinished create after a reload with its own route and key", async () => {
+    fetchMock.mockImplementationOnce(async () =>
+      jsonResponse(502, { error: { code: "AI_SERVICE_ERROR" } })
+    );
+    await createLongWritingExercise(request(), session, body).catch(() => {});
+    fetchMock.mockImplementation(async () =>
+      jsonResponse(200, { data: stored(null) })
+    );
+    const replayed = await replayPendingOperations(request(), session);
+    expect(replayed).toMatchObject([{ kind: "create_long", ok: true }]);
+    expect(String(fetchMock.mock.calls[1]![1])).toContain(
+      "/v2/ielts/writing/long-writing-exercises"
+    );
+    expect(sentKey(1)).toBe(sentKey(0));
+    expect(session.exerciseId).toBe(longId);
+  });
+
+  it.each([
+    ["one error", { writingTask: 2, errorCodes: ["CC03"] }],
+    ["a repeated error", { writingTask: 2, errorCodes: ["CC03", "CC03"] }],
+    ["an unpublished error", { writingTask: 2, errorCodes: ["CC03", "ZZ99"] }],
+    [
+      "a Task 2 error in Task 1",
+      { writingTask: 1, errorCodes: ["TR05", "LR03"] },
+    ],
+    ["no task", { errorCodes: ["CC03", "GRA02"] }],
+  ])("refuses %s before any dispatch", async (_label, input) => {
+    await expect(
+      createLongWritingExercise(request(), session, input)
+    ).rejects.toMatchObject({ code: "INVALID_REQUEST" });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("raises the grade limit for Long Writing only", () => {
+    const answer = (length: number) => ({
+      questionNo: 1,
+      userAnswer: "x".repeat(length),
+      idempotencyKey: "k",
+    });
+    const parse = (length: number, type: string) =>
+      parseGradeQuestionBody(answer(length), longId, type);
+    expect(parse(4000, "long_writing").userAnswer).toHaveLength(4000);
+    expect(() => parse(4001, "long_writing")).toThrow(PracticeBoundaryError);
+    expect(() => parse(1501, "short_writing")).toThrow(PracticeBoundaryError);
+  });
+
+  it("reopens by id, and a failed reopen keeps the current exercise", async () => {
+    fetchMock.mockImplementation(async () =>
+      jsonResponse(404, { error: { code: "NOT_FOUND" } })
+    );
+    await expect(
+      reopenPracticeExercise(request(), session, longId)
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+    expect(session.exerciseId).toBe(exerciseId);
+    await expect(
+      reopenPracticeExercise(request(), session, "../../admin")
+    ).rejects.toMatchObject({ code: "INVALID_REQUEST" });
+
+    fetchMock.mockImplementation(async (_headers, url) =>
+      jsonResponse(200, {
+        data: String(url).includes("/attempts")
+          ? { attempts: [{ attempt_id: "a1" }], next_cursor: null }
+          : stored(null),
+      })
+    );
+    const reopened = await reopenPracticeExercise(request(), session, longId);
+    expect(reopened.attempts).toEqual([{ attempt_id: "a1" }]);
+    expect(session.exerciseId).toBe(longId);
   });
 });

@@ -6,7 +6,10 @@ import {
   Session,
   type SessionView,
 } from "../../embed/writing-micro/src/session.js";
-import type { Snapshot } from "../../embed/writing-micro/src/types.js";
+import type {
+  AttemptSummary,
+  Snapshot,
+} from "../../embed/writing-micro/src/types.js";
 
 const snapshot = (instruction: string): Snapshot => ({
   meta: { type: "multiple_choice_single", instruction },
@@ -26,6 +29,8 @@ function setup() {
   const view: SessionView = {
     render: (value) => rendered.push(String(value.meta.instruction)),
     notice: (text) => notices.push(text),
+    feedback: () => {},
+    history: () => {},
   };
   const session = new Session((type) => {
     sent.push(type);
@@ -98,7 +103,12 @@ describe("cleared short_writing answer", () => {
         payloads.push({ type, ...payload });
         return "message-id";
       },
-      { render: () => {}, notice: (text) => notices.push(text) }
+      {
+        render: () => {},
+        notice: (text) => notices.push(text),
+        feedback: () => {},
+        history: () => {},
+      }
     );
     session.accept("init", 1, { data: writing });
     session.answer(1, "Draft");
@@ -133,7 +143,12 @@ describe("blank gap_filling answer", () => {
         payloads.push({ type, ...payload });
         return "message-id";
       },
-      { render: () => {}, notice: () => {} }
+      {
+        render: () => {},
+        notice: () => {},
+        feedback: () => {},
+        history: () => {},
+      }
     );
     session.accept("init", 1, { data: gap });
     session.answer(1, "");
@@ -172,5 +187,136 @@ describe("question images", () => {
     // resolve to //evil.com and would have loaded a foreign image.
     expect(allowedImageSource("/\\evil.com/x.png", base)).toBeNull();
     expect(allowedImageSource("/\t/evil.com/x.png", base)).toBeNull();
+  });
+});
+
+describe("standalone Long Writing", () => {
+  const exerciseId = "323e4567-e89b-42d3-a456-426614174000";
+  const attempt = {
+    attempt_id: "a1",
+    status: "unverified",
+    aggregate: null,
+    server_receipt_time: "2026-12-18T00:00:00Z",
+  };
+  const init = {
+    variant: "standalone",
+    exercise_id: exerciseId,
+    meta: { type: "long_writing", instruction: "Write." },
+    exercise: [
+      { questions_no: 1, question_text: "One." },
+      { questions_no: 2, question_text: "Two." },
+    ],
+    attempts: [attempt],
+  };
+
+  function open(payload: Record<string, unknown> = init) {
+    const histories: (readonly AttemptSummary[] | null)[] = [];
+    const sent: Record<string, unknown>[] = [];
+    const session = new Session(
+      (type, body) => {
+        sent.push({ type, ...body });
+        return `message-${sent.length}`;
+      },
+      {
+        render: () => {},
+        notice: () => {},
+        feedback: () => {},
+        history: (attempts) => histories.push(attempts),
+      }
+    );
+    session.accept("init", 1, payload);
+    return { session, histories, sent };
+  }
+
+  it("shows the history without the stored answers, and adds a new attempt", () => {
+    const { session, histories, sent } = open({
+      ...init,
+      attempts: [{ ...attempt, answers: { "1": "Private essay" } }],
+    });
+    expect(histories).toEqual([[attempt]]);
+    session.answer(1, "x".repeat(4000));
+    session.submit();
+    expect(sent[0]).toMatchObject({
+      type: "attempt.submit.request",
+      exercise_id: exerciseId,
+    });
+    const stored = { attempt_id: "a2", status: "verified", aggregate: 8.5 };
+    session.accept("attempt.submit.result", 1, stored, "message-1");
+    expect(histories.at(-1)).toEqual([stored, attempt]);
+  });
+
+  it("limits an answer to 4,000 characters", () => {
+    const { session, sent } = open();
+    session.answer(1, "x".repeat(4001));
+    session.grade(1);
+    session.submit();
+    expect(sent).toEqual([]);
+  });
+
+  it.each([
+    ["no variant", { variant: undefined }],
+    ["an unknown variant", { variant: "other" }],
+    ["no exercise id", { exercise_id: undefined }],
+    ["a malformed history", { attempts: [{ status: "verified" }] }],
+    ["a history that is not a list", { attempts: {} }],
+    [
+      "a session exercise type",
+      { meta: { type: "short_writing", instruction: "Write." } },
+    ],
+  ])("drops an init with %s", (_label, change) => {
+    const { session, histories } = open({ ...init, ...change });
+    expect(session.currentRevision).toBe(0);
+    expect(histories).toEqual([]);
+  });
+
+  it("reuses the key only to repeat an action whose failure was retryable", () => {
+    const { session, sent } = open();
+    const keyOf = (index: number) => sent[index]!["idempotency_key"];
+    session.answer(1, "Draft");
+    session.grade(1);
+    session.accept("error", 1, { code: "X", retryable: true }, "message-1");
+    session.grade(1);
+    expect(keyOf(1)).toBe(keyOf(0));
+
+    session.accept("grade.result", 1, { score: 7 }, "message-2");
+    session.grade(1);
+    expect(keyOf(2)).not.toBe(keyOf(0));
+
+    session.accept("error", 1, { code: "X", retryable: true }, "message-3");
+    session.answer(1, "Changed");
+    session.grade(1);
+    expect(keyOf(3)).not.toBe(keyOf(2));
+
+    session.accept("error", 1, { code: "X", retryable: false }, "message-4");
+    session.grade(1);
+    expect(keyOf(4)).not.toBe(keyOf(3));
+  });
+
+  it("keeps a failed request's key when a double click's other request succeeds", () => {
+    const { session, sent } = open();
+    const keyOf = (index: number) => sent[index]!["idempotency_key"];
+    session.answer(1, "Draft");
+    session.grade(1);
+    session.grade(1);
+    expect(keyOf(1)).not.toBe(keyOf(0));
+
+    session.accept("error", 1, { code: "X", retryable: true }, "message-2");
+    session.accept("grade.result", 1, { score: 7 }, "message-1");
+    session.grade(1);
+    expect(keyOf(2)).toBe(keyOf(1));
+    // The reused key is in flight again, so another click is a new action.
+    session.grade(1);
+    expect(keyOf(3)).not.toBe(keyOf(1));
+  });
+
+  it("keeps a failed request's key when the failure comes last", () => {
+    const { session, sent } = open();
+    session.answer(1, "Draft");
+    session.grade(1);
+    session.grade(1);
+    session.accept("grade.result", 1, { score: 7 }, "message-1");
+    session.accept("error", 1, { code: "X", retryable: true }, "message-2");
+    session.grade(1);
+    expect(sent[2]!["idempotency_key"]).toBe(sent[1]!["idempotency_key"]);
   });
 });

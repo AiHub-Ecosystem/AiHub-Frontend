@@ -17,6 +17,11 @@ emitted modules import anything but relative paths, then writes
 `embed/writing-micro/<version>/`. That directory is generated and git-ignored;
 `dist/` is only the intermediate `tsc` output.
 
+`index.html` sits at the root of that directory and every other file in a
+`<version>/` directory inside it. AIHUB serves the files as immutable under a URL
+that names only the protocol version, so without the bundle version in the path a
+browser or CDN could keep running the previous bundle after a repin.
+
 The entry document runs under AIHUB's CSP for this route:
 `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:;
 connect-src 'none'; frame-ancestors <parent>; base-uri 'none'; form-action
@@ -32,16 +37,30 @@ correlation_id?, revision, payload }`.
 - Handled: `init`, `grade.result`, `attempt.submit.result`, `error`
   (`code`, `retryable`, `retry_after_ms`).
 
+A practice-session `init` payload is `{ meta, exercise, planned_types }`. A
+standalone Long Writing exercise, which has no session, uses
+`{ variant: "standalone", exercise_id, meta, exercise, attempts }`: `attempts` is
+newest first, each with `attempt_id`, `status`, `aggregate` and
+`server_receipt_time`, and the iframe lists them and adds each stored submit.
+`long_writing` is accepted only in this variant, and no other type may use it.
+Bundles before 1.1.0 ignore it. Never send `sample_answer` or
+`ai_grading_rubric`; the iframe does not need them.
+
 The iframe reads `parent` from its own URL and uses it as the exact
 `event.origin` check and the explicit `targetOrigin` of every message, `ready`
 included; it also requires `event.source === window.parent`. Messages for an
 older `revision` are dropped, as are invalid, over-256-KiB and unknown-type
 messages. Results match requests through `correlation_id`. A grade or submit
-carries a fresh UUID `idempotency_key`; nothing is stored durably.
+carries a fresh UUID `idempotency_key`, except that repeating the same action
+after an `error` with `retryable: true` reuses its key; nothing is stored durably.
 
 Answers follow ADR-0254 decision 11: `"A"`–`"D"` letters, letter sets, exact
 option text, one string per `gap_filling` question, UTF-16 `{ start, end }`
 annotation spans, and reorder letters by option position (continuing past `D`).
+
+`grade.result` carries the grader's `comment`. Its bold, italic and flat lists are
+shown as such from bundle 1.1.1; anything else, HTML included, stays literal text.
+From 1.1.2 it appears under its question and stays there after a submit.
 
 Within version 1, message types are only added. A breaking change moves to
 `version: 2`, with both supported during migration.
@@ -75,6 +94,10 @@ A bundle version is immutable once published.
    `/embed/writing-micro/v1/` from a bundle version pinned in its runtime
    configuration; the URL version is the protocol version, not the bundle
    version.
+   Upload `index.html` with `Cache-Control: no-transform`. AIHUB reads the bundle
+   through Cloudflare, which otherwise adds an analytics script to HTML files:
+   the iframe's policy blocks it, and an object stored with a checksum then
+   fails to load.
 3. Upload a new version alongside the old one, then repin runtime configuration
    to it. Never overwrite a published directory.
 

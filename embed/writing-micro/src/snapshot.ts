@@ -2,6 +2,7 @@ import { isPlainObject } from "./protocol.js";
 import { rulesFor } from "./answers.js";
 import {
   EXERCISE_TYPES,
+  type AttemptSummary,
   type ExerciseType,
   type Snapshot,
   type SnapshotQuestion,
@@ -10,6 +11,32 @@ import {
 export interface ExtractedSnapshot {
   snapshot: Snapshot;
   exerciseId?: string;
+  /** Present only for a standalone exercise; newest first. */
+  attempts?: AttemptSummary[];
+}
+
+/**
+ * The attempt fields the history shows, or null when they cannot be shown.
+ * Unknown fields are dropped here, so stored answers never reach the view.
+ */
+export function attemptSummary(value: unknown): AttemptSummary | null {
+  if (
+    !isPlainObject(value) ||
+    typeof value["attempt_id"] !== "string" ||
+    typeof value["status"] !== "string"
+  ) {
+    return null;
+  }
+  const aggregate = value["aggregate"];
+  const receivedAt = value["server_receipt_time"];
+  return {
+    attempt_id: value["attempt_id"],
+    status: value["status"],
+    aggregate: typeof aggregate === "number" ? aggregate : null,
+    ...(typeof receivedAt === "string"
+      ? { server_receipt_time: receivedAt }
+      : {}),
+  };
 }
 
 export function isExerciseType(value: unknown): value is ExerciseType {
@@ -66,14 +93,27 @@ export function extractSnapshot(
   }
   const idCandidate =
     payload["exercise_id"] ?? data["exercise_id"] ?? meta["exercise_id"];
-  return {
-    snapshot: {
-      meta: { ...meta, type },
-      exercise,
-    },
-    exerciseId:
-      typeof idCandidate === "string" && idCandidate !== ""
-        ? idCandidate
-        : undefined,
-  };
+  const exerciseId =
+    typeof idCandidate === "string" && idCandidate !== ""
+      ? idCandidate
+      : undefined;
+  const snapshot = { meta: { ...meta, type }, exercise };
+
+  // Long Writing has no practice session, so it exists only as the standalone
+  // variant, which is addressed by its stored id; no other type may claim it.
+  const variant = payload["variant"];
+  if (type !== "long_writing") {
+    return variant === undefined ? { snapshot, exerciseId } : null;
+  }
+  if (variant !== "standalone" || exerciseId === undefined) {
+    return null;
+  }
+  const history = payload["attempts"] ?? [];
+  if (!Array.isArray(history)) {
+    return null;
+  }
+  const attempts = history.map(attemptSummary);
+  return attempts.every((attempt) => attempt !== null)
+    ? { snapshot, exerciseId, attempts }
+    : null;
 }

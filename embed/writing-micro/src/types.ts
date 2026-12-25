@@ -8,6 +8,7 @@ export const EXERCISE_TYPES = [
   "annotation",
   "reorder",
   "short_writing",
+  "long_writing",
 ] as const;
 
 export type ExerciseType = (typeof EXERCISE_TYPES)[number];
@@ -37,8 +38,17 @@ export interface Snapshot {
   exercise: SnapshotQuestion[];
 }
 
+/** One stored attempt, as the standalone init and a submit result carry it. */
+export interface AttemptSummary {
+  attempt_id: string;
+  status: string;
+  aggregate?: number | null;
+  server_receipt_time?: string;
+}
+
 /** ADR-0254 decision 11: AIHUB's own limit, because Writing sets none. */
 export const SHORT_WRITING_MAX_LENGTH = 1500;
+export const LONG_WRITING_MAX_LENGTH = 4000;
 
 export interface AnnotationSpan {
   start: number;

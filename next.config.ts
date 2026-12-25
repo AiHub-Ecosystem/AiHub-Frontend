@@ -2,12 +2,17 @@ import type { NextConfig } from "next";
 
 const buildId = process.env.NEXT_BUILD_ID;
 
-// Every response. No page embeds itself in a frame, and the site is HTTPS-only
-// behind nginx. A full Content-Security-Policy waits until the mirrored pages
-// stop carrying inline markup it would have to allow.
-const SECURITY_HEADERS = [
+// Every response; the site is HTTPS-only behind nginx.
+const TRANSPORT_HEADERS = [
   { key: "Strict-Transport-Security", value: "max-age=31536000" },
   { key: "X-Content-Type-Options", value: "nosniff" },
+];
+
+// Every response except the proxied Writing iframe, which carries AIHUB's own
+// policy; a header set here would replace it. No other page embeds itself in a
+// frame. A full Content-Security-Policy waits until the mirrored pages stop
+// carrying inline markup it would have to allow.
+const FRAME_HEADERS = [
   { key: "X-Frame-Options", value: "DENY" },
   { key: "Content-Security-Policy", value: "frame-ancestors 'none'" },
 ];
@@ -73,7 +78,8 @@ const nextConfig: NextConfig = {
   },
   async headers() {
     return [
-      { source: "/:path*", headers: SECURITY_HEADERS },
+      { source: "/:path*", headers: TRANSPORT_HEADERS },
+      { source: "/((?!embed/).*)", headers: FRAME_HEADERS },
       {
         source: "/verify-email",
         headers: [

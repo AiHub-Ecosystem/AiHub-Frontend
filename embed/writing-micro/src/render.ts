@@ -3,6 +3,7 @@ import {
   lettersForCount,
   listOptions,
   recordOptions,
+  type AttemptSummary,
   type ExerciseType,
   type Snapshot,
   type SnapshotQuestion,
@@ -15,6 +16,7 @@ import {
   spanForWordRange,
   tokenizeAnnotationText,
 } from "./answers.js";
+import { parseFeedback, type FeedbackRun } from "./feedback.js";
 
 export interface RenderHandlers {
   answer(questionNo: number, value: unknown): void;
@@ -128,19 +130,20 @@ function listControl(
   return group;
 }
 
+/** An `areaLimit` makes it a graded open answer; without one it is one line. */
 function textControl(
   question: SnapshotQuestion,
-  area: boolean,
+  areaLimit: number | undefined,
   handlers: RenderHandlers
 ): HTMLElement {
   const group = element("div");
   group.className = "control";
-  const input = area ? element("textarea") : element("input");
-  if (area) {
-    (input as HTMLTextAreaElement).rows = 6;
-    (input as HTMLTextAreaElement).maxLength = SHORT_WRITING_MAX_LENGTH;
+  const input = element(areaLimit === undefined ? "input" : "textarea");
+  if (input instanceof HTMLTextAreaElement) {
+    input.rows = areaLimit! > SHORT_WRITING_MAX_LENGTH ? 14 : 6;
+    input.maxLength = areaLimit!;
   } else {
-    (input as HTMLInputElement).type = "text";
+    input.type = "text";
   }
   input.setAttribute(
     "aria-label",
@@ -150,7 +153,7 @@ function textControl(
     handlers.answer(question.questions_no, input.value)
   );
   group.append(input);
-  if (area) {
+  if (areaLimit !== undefined) {
     const grade = element("button", "Grade answer");
     grade.type = "button";
     grade.addEventListener("click", () =>
@@ -227,6 +230,7 @@ function reorderControl(
   handlers: RenderHandlers
 ): HTMLElement {
   const box = element("div");
+  box.className = "control";
   const options = listOptions(question);
   const sequence: string[] = [];
   const order = element("p", "Order: —");
@@ -263,7 +267,8 @@ function controlFor(
   question: SnapshotQuestion,
   handlers: RenderHandlers
 ): HTMLElement {
-  switch (rulesFor(type).control) {
+  const rules = rulesFor(type);
+  switch (rules.control) {
     case "radio":
       return choiceControl(question, false, handlers);
     case "checkbox":
@@ -271,9 +276,9 @@ function controlFor(
     case "list":
       return listControl(question, handlers);
     case "text":
-      return textControl(question, false, handlers);
+      return textControl(question, undefined, handlers);
     case "area":
-      return textControl(question, true, handlers);
+      return textControl(question, rules.maxLength, handlers);
     case "spans":
       return annotationControl(question, handlers);
     case "order":
@@ -288,6 +293,7 @@ function questionSection(
 ): HTMLElement {
   const section = element("section");
   section.className = "question";
+  section.dataset["question"] = String(question.questions_no);
   section.append(element("h2", `Question ${question.questions_no}`));
   section.append(element("p", question.question_text));
   const hints = Array.isArray(question.hint)
@@ -301,6 +307,8 @@ function questionSection(
   const image = allowedImageSource(question.question_image);
   if (image) {
     const img = element("img");
+    // The frame is sized before the image arrives, so size it again after.
+    img.addEventListener("load", handlers.resize);
     img.src = image;
     img.alt = "";
     section.append(img);
@@ -312,6 +320,80 @@ function questionSection(
   }
   section.append(controlFor(type, question, handlers));
   return section;
+}
+
+function appendRuns(target: HTMLElement, runs: readonly FeedbackRun[]): void {
+  for (const { text, tag } of runs) {
+    target.append(tag ? element(tag, text) : document.createTextNode(text));
+  }
+}
+
+/** Puts a question's latest grade under it, replacing the previous one. */
+export function renderFeedback(
+  root: HTMLElement,
+  questionNo: number,
+  summary: string,
+  text: string
+): void {
+  const section = root.querySelector(`[data-question="${questionNo}"]`);
+  if (!section) {
+    return;
+  }
+  section.querySelector(".feedback")?.remove();
+  const panel = element("div");
+  panel.className = "feedback";
+  if (summary !== "") {
+    panel.append(element("strong", summary));
+  }
+  for (const { tag, lines, start } of parseFeedback(text)) {
+    const block = element(tag);
+    if (start !== undefined) {
+      block.setAttribute("start", String(start));
+    }
+    for (const runs of lines) {
+      const target = tag === "p" ? block : element("li");
+      appendRuns(target, runs);
+      if (target !== block) {
+        block.append(target);
+      }
+    }
+    panel.append(block);
+  }
+  if (panel.hasChildNodes()) {
+    section.append(panel);
+  }
+}
+
+/** Shows the stored attempts of a standalone exercise; hidden without one. */
+export function renderHistory(
+  container: HTMLElement,
+  attempts: readonly AttemptSummary[] | null
+): void {
+  container.hidden = attempts === null;
+  if (attempts === null) {
+    container.replaceChildren();
+    return;
+  }
+  const title = element("h2", "Attempt history");
+  if (attempts.length === 0) {
+    container.replaceChildren(title, element("p", "No attempts yet."));
+    return;
+  }
+  const list = element("ol");
+  for (const attempt of attempts) {
+    const receivedAt = new Date(attempt.server_receipt_time ?? "");
+    const parts = [
+      ...(Number.isNaN(receivedAt.getTime())
+        ? []
+        : [receivedAt.toLocaleString()]),
+      `Status: ${attempt.status}`,
+      ...(typeof attempt.aggregate === "number"
+        ? [`Average score: ${attempt.aggregate}`]
+        : []),
+    ];
+    list.append(element("li", parts.join(" · ")));
+  }
+  container.replaceChildren(title, list);
 }
 
 export function render(

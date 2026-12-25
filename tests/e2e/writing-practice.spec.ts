@@ -1,9 +1,16 @@
-import { expect, test, type Page } from "@playwright/test";
+import {
+  expect,
+  test,
+  type APIRequestContext,
+  type Page,
+} from "@playwright/test";
 
 import { waitForHydration } from "./hydration";
 
 const mockUrl = "http://127.0.0.1:3101";
 const apiKey = "aihub_sandbox_" + "A".repeat(43);
+const appUrl = "http://127.0.0.1:3100";
+const longExerciseId = "323e4567-e89b-42d3-a456-426614174000";
 const exerciseId = "123e4567-e89b-42d3-a456-426614174000";
 const declaredUser = "00000000-0000-4000-8000-000000000001";
 
@@ -25,17 +32,51 @@ async function openDemo(page: Page) {
   await page.getByLabel("API key").fill(apiKey);
 }
 
+async function practiceRequests(request: APIRequestContext) {
+  const response = await request.get(`${mockUrl}/__test__/practice/requests`);
+  return ((await response.json()) as { requests: PracticeRequest[] }).requests;
+}
+
+/**
+ * Records every URL the browser requests, the frame's included, and every BFF
+ * answer, so a test can prove nothing went to AIHUB and no key came back.
+ */
+function watchBrowser(page: Page) {
+  const urls: string[] = [];
+  const answers: Promise<string>[] = [];
+  page.on("request", (item) => urls.push(item.url()));
+  page.on("response", (response) => {
+    if (response.url().includes("/app/api/demo/writing-practice/"))
+      answers.push(response.text().catch(() => ""));
+  });
+  return {
+    async expectPrivate() {
+      expect(
+        urls.filter(
+          (url) => !url.startsWith("data:") && !url.startsWith(`${appUrl}/`)
+        )
+      ).toEqual([]);
+      const text = (await Promise.all(answers)).join("\n");
+      expect(text).toContain("question_text");
+      for (const secret of [
+        "E2E SAMPLE ANSWER",
+        "E2E RUBRIC",
+        "E2E EXPLANATION",
+        '"correct"',
+        '"explanation"',
+        mockUrl,
+      ])
+        expect(text).not.toContain(secret);
+    },
+  };
+}
+
 test("create, grade, submit, reload and reopen keep the BFF's own session and keys", async ({
   page,
   request,
 }) => {
   await openDemo(page);
-  const readRequests = async () =>
-    (
-      (await (
-        await request.get(`${mockUrl}/__test__/practice/requests`)
-      ).json()) as { requests: PracticeRequest[] }
-    ).requests;
+  const readRequests = () => practiceRequests(request);
   const before = (await readRequests()).length;
 
   await page.getByRole("button", { name: "Create or reopen" }).click();
@@ -103,4 +144,152 @@ test("create, grade, submit, reload and reopen keep the BFF's own session and ke
     `/v2/ielts/writing/practice-exercises/${exerciseId}`,
     `/v2/ielts/writing/practice-exercises/${exerciseId}/attempts`,
   ]);
+});
+
+test("every session exercise type runs through this site's own origin", async ({
+  page,
+}) => {
+  const browser = watchBrowser(page);
+  await openDemo(page);
+  const frame = page.frameLocator("iframe");
+  // The mock's index order: short_writing, then the six objective types.
+  for (let index = 1; index <= 7; index += 1) {
+    const id = exerciseId.replace(/0$/, String(index - 1));
+    await page.getByLabel("Exercise index").fill(String(index));
+    await page.getByRole("button", { name: "Create or reopen" }).click();
+    await expect(page.getByRole("status")).toContainText(
+      `Exercise ready: ${id}`
+    );
+    await expect(
+      frame.getByRole("heading", { name: "Question 1", exact: true })
+    ).toBeVisible();
+    await expect(frame.getByRole("status")).toBeHidden();
+    await expect(frame.getByText("Attempt history")).toBeHidden();
+    await frame.getByRole("button", { name: "Submit attempt" }).click();
+    await expect(frame.getByRole("status")).toContainText("Status: verified");
+  }
+  await browser.expectPrivate();
+});
+
+test("a standalone Long Writing exercise is created, graded, submitted and reopened", async ({
+  page,
+  request,
+  browser: chromium,
+}) => {
+  const browser = watchBrowser(page);
+  await openDemo(page);
+  const before = (await practiceRequests(request)).length;
+
+  await page.getByLabel("Writing task").selectOption("1");
+  const create = page.getByRole("button", {
+    name: "Create Long Writing exercise",
+  });
+  await page.getByLabel("Word choice").check();
+  await expect(create).toBeDisabled();
+  await page.getByLabel("Subject-verb agreement").check();
+  await create.click();
+  await expect(page.getByRole("status")).toContainText(
+    `Exercise ready: ${longExerciseId}`
+  );
+
+  const frame = page.frameLocator("iframe");
+  await expect(
+    frame.getByRole("heading", { name: "Write one body paragraph." })
+  ).toBeVisible();
+  await expect(frame.getByText("No attempts yet.")).toBeVisible();
+  // The chart is loaded, not merely present: the frame's policy allows images
+  // from this origin only.
+  await expect
+    .poll(() =>
+      frame
+        .locator("img")
+        .evaluate((image) => (image as HTMLImageElement).naturalWidth)
+    )
+    .toBeGreaterThan(0);
+
+  const first = frame.getByRole("textbox", { name: "Answer for question 1" });
+  const longAnswer = "a".repeat(4000);
+  await first.fill(longAnswer);
+  await frame.getByRole("button", { name: "Grade answer" }).first().click();
+  await expect(frame.getByRole("status")).toContainText("Score: 9");
+  await frame.getByRole("button", { name: "Submit attempt" }).click();
+  const history = frame.getByRole("region", { name: "Attempt history" });
+  await expect(history.getByRole("listitem")).toHaveText([
+    /Status: unverified$/,
+  ]);
+
+  await frame
+    .getByRole("textbox", { name: "Answer for question 2" })
+    .fill("Second paragraph.");
+  await frame.getByRole("button", { name: "Grade answer" }).last().click();
+  await expect(frame.getByRole("status")).toContainText("Score: 9");
+  await frame.getByRole("button", { name: "Submit attempt" }).click();
+  const bothAttempts = [
+    /Status: verified · Average score: 9$/,
+    /Status: unverified$/,
+  ];
+  await expect(history.getByRole("listitem")).toHaveText(bothAttempts);
+
+  const sent = (await practiceRequests(request)).slice(before);
+  expect(sent.map((item) => item.path)).toEqual([
+    "/v2/ielts/writing/long-writing-exercises",
+    `/v2/ielts/writing/practice-exercises/${longExerciseId}/grades`,
+    `/v2/ielts/writing/practice-exercises/${longExerciseId}/attempts`,
+    `/v2/ielts/writing/practice-exercises/${longExerciseId}/grades`,
+    `/v2/ielts/writing/practice-exercises/${longExerciseId}/attempts`,
+  ]);
+  expect(new Set(sent.map((item) => item.idempotencyKey)).size).toBe(5);
+  expect(sent[0]!.body).toMatchObject({
+    writing_task: 1,
+    errors: [{ error_code: "LR03" }, { error_code: "GRA02" }],
+  });
+  expect(sent[1]!.body).toEqual({ question_no: 1, user_answer: longAnswer });
+
+  // Reload: the same exercise and its history come back, with no new dispatch.
+  await page.reload();
+  await waitForHydration(page);
+  await page.getByLabel("API key").fill(apiKey);
+  await expect(page.getByRole("status")).toContainText(
+    `Reopened ${longExerciseId} (2 attempts)`
+  );
+  await expect(history.getByRole("listitem")).toHaveText(bothAttempts);
+  await browser.expectPrivate();
+
+  // Another browser holds no session, so the learner reopens by exercise ID.
+  const context = await chromium.newContext({ baseURL: appUrl });
+  const otherPage = await context.newPage();
+  await openDemo(otherPage);
+  await otherPage.getByLabel("Exercise ID").fill(longExerciseId);
+  await otherPage.getByRole("button", { name: "Reopen by ID" }).click();
+  await expect(
+    otherPage
+      .frameLocator("iframe")
+      .getByRole("region", { name: "Attempt history" })
+      .getByRole("listitem")
+  ).toHaveText(bothAttempts);
+  await context.close();
+});
+
+test("the proxied iframe keeps AIHUB's frame policy", async ({ request }) => {
+  const entry = `/app/embed/sandbox/writing-micro/v1/index.html`;
+  const allowed = await request.get(
+    `${entry}?parent=${encodeURIComponent(appUrl)}`
+  );
+  expect(allowed.status()).toBe(200);
+  expect(allowed.headers()["content-security-policy"]).toContain(
+    `connect-src 'none'; frame-ancestors ${appUrl};`
+  );
+  expect(allowed.headers()["x-frame-options"]).toBeUndefined();
+  expect(allowed.headers()["x-content-type-options"]).toBe("nosniff");
+
+  const foreign = await request.get(
+    `${entry}?parent=${encodeURIComponent("https://evil.example")}`
+  );
+  expect(foreign.status()).toBe(404);
+  // Every other page still refuses to be framed.
+  const page = await request.get("/app/demo/writing-practice");
+  expect(page.headers()["x-frame-options"]).toBe("DENY");
+  expect(page.headers()["content-security-policy"]).toBe(
+    "frame-ancestors 'none'"
+  );
 });

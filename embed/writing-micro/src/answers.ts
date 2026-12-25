@@ -5,6 +5,7 @@
  */
 import { isPlainObject } from "./protocol.js";
 import {
+  LONG_WRITING_MAX_LENGTH,
   SHORT_WRITING_MAX_LENGTH,
   lettersForCount,
   listOptions,
@@ -22,6 +23,8 @@ export type Validation = { ok: true } | { ok: false; pointer: string };
 export interface ExerciseRules {
   /** Short control label used by the renderer and the review tests. */
   control: "radio" | "checkbox" | "list" | "text" | "spans" | "order" | "area";
+  /** The answer limit of an `area` control. */
+  maxLength?: number;
   /** True when the question has everything its control needs to render. */
   canRender?(question: SnapshotQuestion): boolean;
   valid(question: SnapshotQuestion, value: unknown): boolean;
@@ -94,6 +97,15 @@ function hasListOptions(question: SnapshotQuestion): boolean {
   return listOptions(question).length > 0;
 }
 
+function openWriting(maxLength: number): ExerciseRules {
+  return {
+    control: "area",
+    maxLength,
+    valid: (question, value) =>
+      typeof value === "string" && value.length <= maxLength,
+  };
+}
+
 const RULES: Record<ExerciseType, ExerciseRules> = {
   multiple_choice_single: {
     control: "radio",
@@ -137,11 +149,8 @@ const RULES: Record<ExerciseType, ExerciseRules> = {
       );
     },
   },
-  short_writing: {
-    control: "area",
-    valid: (question, value) =>
-      typeof value === "string" && value.length <= SHORT_WRITING_MAX_LENGTH,
-  },
+  short_writing: openWriting(SHORT_WRITING_MAX_LENGTH),
+  long_writing: openWriting(LONG_WRITING_MAX_LENGTH),
 };
 
 export function rulesFor(type: ExerciseType): ExerciseRules {

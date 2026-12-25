@@ -10,9 +10,11 @@ const version = readFileSync(
   "utf8"
 ).trim();
 const bundleDir = resolve(__dirname, "..", version);
-const parentOrigin = "http://127.0.0.1:43151";
-const bundleOrigin = "http://127.0.0.1:43150";
-const foreignOrigin = "http://127.0.0.1:43152";
+// Below 32768: Linux hands out higher ports to outgoing connections, so a fixed
+// one can already be taken.
+const parentOrigin = "http://127.0.0.1:3151";
+const bundleOrigin = "http://127.0.0.1:3150";
+const foreignOrigin = "http://127.0.0.1:3152";
 // ADR-0254 decision 29: the bundle only works if served under this policy.
 const csp = `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; frame-ancestors ${parentOrigin}; base-uri 'none'; form-action 'none'`;
 const vectorFile = JSON.parse(
@@ -617,4 +619,69 @@ test("clearing every highlight sends an empty span list", async ({ page }) => {
   await words.nth(1).click();
   await expect(words.nth(1)).toHaveAttribute("aria-pressed", "false");
   expect(await submittedAnswers(page, view)).toEqual({ "1": [] });
+});
+
+test("grader feedback sits under its question, stays text and survives a submit", async ({
+  page,
+}) => {
+  const view = await openBundle(page);
+  await postToBundle(page, hintsMessage);
+  await view
+    .getByRole("textbox", { name: "Answer for question 1" })
+    .fill("Rice is a staple food.");
+  await view.getByRole("button", { name: "Grade answer" }).first().click();
+  const graded = (item: Received) => item.data.type === "grade.request";
+  await expect
+    .poll(async () => (await received(page)).find(graded))
+    .toBeDefined();
+  const request = (await received(page)).find(graded)!.data as {
+    message_id: string;
+  };
+  await postToBundle(page, {
+    protocol: "wispace-micro",
+    version: 1,
+    type: "grade.result",
+    message_id: "55555555-5555-4555-8555-555555555555",
+    correlation_id: request.message_id,
+    revision: 1,
+    payload: {
+      question_no: 1,
+      score: 5,
+      comment: "**Strengths:**\n- Clear.\n- <img src=x onerror=alert(1)>",
+    },
+  });
+
+  const status = view.getByRole("status");
+  await expect(status).toHaveText("Question 1 graded. Score: 5");
+  const sections = view.locator("section.question");
+  const feedback = sections.first().locator(".feedback");
+  const expectFeedback = async () => {
+    await expect(feedback.locator("strong")).toHaveText([
+      "Score: 5",
+      "Strengths:",
+    ]);
+    await expect(feedback.getByRole("listitem")).toHaveText([
+      "Clear.",
+      "<img src=x onerror=alert(1)>",
+    ]);
+  };
+  await expectFeedback();
+  await expect(feedback.locator("img")).toHaveCount(0);
+  await expect(sections.last().locator(".feedback")).toHaveCount(0);
+
+  await submittedAnswers(page, view);
+  const submitted = (await received(page)).find(
+    (item) => item.data.type === "attempt.submit.request"
+  )!.data as { message_id: string };
+  await postToBundle(page, {
+    protocol: "wispace-micro",
+    version: 1,
+    type: "attempt.submit.result",
+    message_id: "77777777-7777-4777-8777-777777777777",
+    correlation_id: submitted.message_id,
+    revision: 1,
+    payload: { status: "unverified" },
+  });
+  await expect(status).toHaveText("Status: unverified");
+  await expectFeedback();
 });

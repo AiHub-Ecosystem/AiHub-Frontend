@@ -1,6 +1,6 @@
 # Keep the Writing practice session and idempotency keys on the BFF
 
-- Status: Accepted
+- Status: Accepted; the iframe origin is amended by [ADR-0028](0028-serve-the-writing-iframe-from-the-customer-origin.md)
 - Date: 2026-12-18
 - Issue: [#136](https://github.com/AiHub-Ecosystem/AiHub-Frontend/issues/136)
 - Related: [ADR-0017](0017-sandbox-backed-scoring-demo.md), [ADR-0018](0018-explicit-demo-environments-and-safe-exports.md), [ADR-0026](0026-bff-request-correlation.md), aihub-be ADR-0254

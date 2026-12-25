@@ -167,21 +167,25 @@ export function readDemoEnvironment(request: Request) {
   return request.headers.get("x-demo-environment")?.trim() ?? "";
 }
 
+/** This site's origin as the browser sees it, behind the ingress proxy. */
+export function requestOrigin(request: Request) {
+  const requestUrl = new URL(request.url);
+  const forwardedProto = request.headers
+    .get("x-forwarded-proto")
+    ?.split(",")[0]
+    ?.trim();
+  const protocol = forwardedProto || requestUrl.protocol.slice(0, -1);
+  const host = request.headers.get("host") || requestUrl.host;
+  return new URL(`${protocol}://${host}`).origin;
+}
+
 /** CSRF guard for the same-origin Browser-to-BFF requests. */
 export function isSameOrigin(request: Request) {
   const origin = request.headers.get("origin");
   if (!origin) return true;
 
   try {
-    const requestUrl = new URL(request.url);
-    const forwardedProto = request.headers
-      .get("x-forwarded-proto")
-      ?.split(",")[0]
-      ?.trim();
-    const protocol = forwardedProto || requestUrl.protocol.slice(0, -1);
-    const host = request.headers.get("host") || requestUrl.host;
-    const effectiveOrigin = new URL(`${protocol}://${host}`).origin;
-    return new URL(origin).origin === effectiveOrigin;
+    return new URL(origin).origin === requestOrigin(request);
   } catch {
     return false;
   }
