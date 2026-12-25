@@ -6,15 +6,16 @@ import {
   webSessionClearHeaders,
   webSessionIdFromRequest,
 } from "@/lib/auth-session";
-import {
-  DEMO_ORGANIZATION_ROSTER,
-  isDemoSessionToken,
-} from "@/lib/demo-auth";
+import { DEMO_ORGANIZATION_ROSTER, isDemoSessionToken } from "@/lib/demo-auth";
 import { dpopHandshakeResponse } from "@/lib/dpop-handshake";
 import {
   parseOrganizationRoster,
   type OrganizationMembership,
 } from "@/lib/organizations";
+import {
+  isSandboxOrganization,
+  SANDBOX_ORGANIZATION,
+} from "@/lib/sandbox-organization";
 import { PREVIEW_SOURCE } from "@/data/console-preview";
 
 export const previewNoStore = {
@@ -74,6 +75,10 @@ export async function authorizeOrganizationPreview(
     return {
       response: new Response(null, { status: 404, headers: previewNoStore }),
     };
+  if (isSandboxOrganization(organizationId))
+    return mutation
+      ? { response: error("SANDBOX_READ_ONLY", 403) }
+      : { organization: SANDBOX_ORGANIZATION };
 
   const sessionId = webSessionIdFromRequest(request)!;
   if (isDemoSessionToken(sessionId)) {
@@ -130,6 +135,22 @@ export function previewJson(data: unknown, status = 200) {
   return Response.json(
     { source: PREVIEW_SOURCE, data },
     { status, headers: previewNoStore }
+  );
+}
+
+/**
+ * For a page whose endpoint does not exist yet: says there is no data, which is
+ * different from a failed load and from a real zero.
+ */
+export function unavailableJson() {
+  return Response.json(
+    { source: "unavailable", data: null },
+    {
+      headers: {
+        "Cache-Control": "no-store",
+        "X-AIHUB-Data-Source": "unavailable",
+      },
+    }
   );
 }
 

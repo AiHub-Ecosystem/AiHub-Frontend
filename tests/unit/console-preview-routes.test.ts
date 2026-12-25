@@ -12,8 +12,8 @@ const auth = vi.hoisted(() => ({
 vi.mock("@/lib/auth-session", () => auth);
 
 import { GET as getUsage } from "@/app/api/organizations/[organizationId]/usage/route";
+import { GET as getRequestLogs } from "@/app/api/organizations/[organizationId]/request-logs/route";
 import { GET as getBilling } from "@/app/api/organizations/[organizationId]/billing/route";
-import { POST as topUp } from "@/app/api/organizations/[organizationId]/billing/top-ups/route";
 import { GET as getQuality } from "@/app/api/organizations/[organizationId]/quality/route";
 import {
   GET as getWebhooks,
@@ -21,6 +21,7 @@ import {
 } from "@/app/api/organizations/[organizationId]/webhooks/route";
 import { POST as rotateSecret } from "@/app/api/organizations/[organizationId]/webhooks/signing-secret/rotate/route";
 import { POST as testDelivery } from "@/app/api/organizations/[organizationId]/webhooks/test-deliveries/route";
+import { DEMO_SESSION_TOKEN } from "@/lib/demo-auth";
 import {
   PREVIEW_TEST_SIGNING_SECRET,
   verifyWebhookSignature,
@@ -66,20 +67,60 @@ beforeEach(() => {
 });
 
 describe("Console preview BFF", () => {
-  it("labels usage as preview data and checks membership on the pinned roster", async () => {
+  it("says usage is unavailable and checks membership on the pinned roster", async () => {
     auth.authenticatedAihubFetch.mockResolvedValue(roster("member"));
     const response = await getUsage(request(), context());
     expect(response.status).toBe(200);
-    expect(response.headers.get("X-AIHUB-Data-Source")).toBe("preview");
+    expect(response.headers.get("X-AIHUB-Data-Source")).toBe("unavailable");
     expect(response.headers.get("Cache-Control")).toBe("no-store");
-    const body = await response.json();
-    expect(body.source).toBe("preview");
-    expect(body.data.daily).toHaveLength(14);
+    expect(await response.json()).toEqual({
+      source: "unavailable",
+      data: null,
+    });
     expect(auth.authenticatedAihubFetch).toHaveBeenCalledWith(
       expect.any(Request),
       "s".repeat(43),
       "/v1/organizations/me/members"
     );
+  });
+
+  it("returns no invented request log for a real Organization", async () => {
+    auth.authenticatedAihubFetch.mockResolvedValue(roster("member"));
+    const response = await getRequestLogs(request(), context());
+    expect(await response.json()).toEqual({
+      source: "unavailable",
+      data: null,
+    });
+  });
+
+  it("returns no invented plan or invoice for billing", async () => {
+    auth.authenticatedAihubFetch.mockResolvedValue(roster("owner"));
+    const response = await getBilling(request(), context());
+    expect(await response.json()).toEqual({
+      source: "unavailable",
+      data: null,
+    });
+  });
+
+  it("shows no sample billing to the local demo session either", async () => {
+    auth.webSessionIdFromRequest.mockReturnValue(DEMO_SESSION_TOKEN);
+    const response = await getBilling(request(), context("org_demo_wispace"));
+    expect(await response.json()).toEqual({
+      source: "unavailable",
+      data: null,
+    });
+  });
+
+  it.each([
+    ["webhooks", getWebhooks],
+    ["quality", getQuality],
+  ])("returns no invented %s data", async (_, get) => {
+    auth.authenticatedAihubFetch.mockResolvedValue(roster("owner"));
+    const response = await get(request(), context());
+    expect(await response.json()).toEqual({
+      source: "unavailable",
+      data: null,
+    });
   });
 
   it("answers 404 for an Organization the caller does not belong to", async () => {
@@ -117,22 +158,6 @@ describe("Console preview BFF", () => {
     auth.originIsAllowed.mockReturnValue(false);
     expect((await rotateSecret(request("POST"), context())).status).toBe(403);
     expect(auth.requireWebSession).not.toHaveBeenCalled();
-  });
-
-  it("builds VietQR instructions whose memo carries the Organization ID", async () => {
-    auth.authenticatedAihubFetch.mockResolvedValue(roster("admin"));
-    const response = await topUp(
-      request("POST", { amount_vnd: 6_990_000 }),
-      context()
-    );
-    expect(response.status).toBe(201);
-    const { data } = await response.json();
-    expect(data.amount_vnd).toBe(6_990_000);
-    expect(data.transfer_memo).toMatch(/^EduAI ORG1 [0-9A-F]{6}$/);
-    auth.authenticatedAihubFetch.mockResolvedValue(roster("admin"));
-    expect(
-      (await topUp(request("POST", { amount_vnd: 1 }), context())).status
-    ).toBe(400);
   });
 
   it("returns a signing secret once on the first save, masked afterwards", async () => {

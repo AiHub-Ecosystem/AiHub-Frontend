@@ -7,6 +7,7 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from "react";
+import { PUBLISHED_SAMPLE_ANSWER_URL } from "@/data/speaking-question";
 import type { OrganizationApiKey } from "@/lib/api-keys";
 import {
   buildSampleRequests,
@@ -112,8 +113,8 @@ export function SampleRequests({
   const [copyFailed, setCopyFailed] = useState(false);
   const [activeKind, setActiveKind] = useState<SampleRequestKind | null>(null);
   const [shell, setShell] = useState<Shell>("bash");
-  // Speaking can send the Published sample answer's URL or the holder's file.
-  const [audioSource, setAudioSource] = useState<"url" | "file">("url");
+  // Speaking can send the Published sample answer or the holder's own file.
+  const [audioSource, setAudioSource] = useState<"sample" | "file">("sample");
   // Held in this component only: never sent, stored, or put in the URL.
   const [keyInput, setKeyInput] = useState("");
   const rawKey = isRawKeyFor(apiKey, keyInput) ? keyInput.trim() : undefined;
@@ -222,7 +223,7 @@ export function SampleRequests({
             >
               {(
                 [
-                  ["url", "URL mẫu (chạy ngay)"],
+                  ["sample", "Bài nói mẫu (chạy ngay)"],
                   ["file", "Tệp của bạn"],
                 ] as const
               ).map(([value, label]) => (
@@ -295,8 +296,10 @@ export function SampleRequests({
                     Trong Postman: Import › Raw text, dán lệnh rồi bấm Continue.
                     {!rawKey &&
                       " Tạo biến API_KEY trong Environment của Postman, hoặc dán raw key vào ô phía trên trước khi sao chép."}
-                    {shown === activeSample.upload &&
-                      " Sau khi import, chọn tệp audio của bạn ở field audio trong tab Body."}
+                    {activeSample.upload &&
+                      (shown === activeSample.upload
+                        ? " Sau khi import, chọn tệp audio của bạn ở field audio trong tab Body."
+                        : ` Postman không tự tải tệp: tải ${PUBLISHED_SAMPLE_ANSWER_URL} về máy, rồi chọn tệp đó ở field audio trong tab Body.`)}
                   </p>
                 )}
                 <div className="qs-terminal">

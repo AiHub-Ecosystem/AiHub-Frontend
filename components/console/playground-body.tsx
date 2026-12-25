@@ -19,6 +19,7 @@ import {
   parseOrganizationApiKeyList,
 } from "@/lib/api-keys";
 import { canManageApiKeys } from "@/lib/organizations";
+import { isSandboxOrganization } from "@/lib/sandbox-organization";
 import { hasQuickstart } from "@/lib/sample-request";
 
 /**
@@ -37,8 +38,9 @@ export function PlaygroundBody({
     organizationId,
     canManageApiKeys
   );
+  const sandbox = isSandboxOrganization(organizationId);
   const { data, loading: keysLoading } = useDpopJson<unknown>(
-    organization
+    organization && !sandbox
       ? `/app/api/organizations/${encodeURIComponent(organizationId)}/api-keys`
       : null
   );
@@ -64,15 +66,24 @@ export function PlaygroundBody({
           Chạy trên Demo
         </Link>
       }
-      description="Thử gọi các API đang hoạt động ngay trên trang: chọn sản phẩm, dán API key, gửi request và xem response. Mặc định chạy trên Sandbox miễn phí."
+      description={
+        sandbox
+          ? "Chọn sản phẩm, gửi request và xem response mẫu. Key Sandbox đã được chọn sẵn."
+          : "Thử gọi các API đang hoạt động ngay trên trang: chọn sản phẩm, dán API key, gửi request và xem response. Mặc định chạy trên Sandbox miễn phí."
+      }
       organization={organization}
       roster={roster}
       section="playground"
       title="Playground"
+      wide
     >
-      <PlaygroundRunner pageKey={pageKey} onPageKey={setPageKey} />
-      <h2 className="cx-sect">Lệnh dựng sẵn cho key của bạn</h2>
-      {keysLoading ? null : !data ? (
+      <PlaygroundRunner
+        onPageKey={setPageKey}
+        organizationId={organization.id}
+        pageKey={pageKey}
+      />
+      {!sandbox && <h2 className="cx-sect">Lệnh dựng sẵn cho key của bạn</h2>}
+      {sandbox || keysLoading ? null : !data ? (
         <p className="cx-alert" role="alert">
           Chưa tải được danh sách API key. Vui lòng thử lại.
         </p>
@@ -125,9 +136,11 @@ export function PlaygroundBody({
 
 /** The product picker and runner shared by every callable page. */
 function PlaygroundRunner({
+  organizationId,
   pageKey,
   onPageKey,
 }: {
+  organizationId: string;
   pageKey: string;
   onPageKey: (value: string) => void;
 }) {
@@ -162,7 +175,14 @@ function PlaygroundRunner({
           </select>
         </label>
       </div>
-      {page && <EndpointPlayground endpoints={page.endpoints} key={pageKey} />}
+      {page && (
+        <EndpointPlayground
+          canCreateKeys
+          endpoints={page.endpoints}
+          key={pageKey}
+          organizationId={organizationId}
+        />
+      )}
     </>
   );
 }

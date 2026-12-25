@@ -19,6 +19,8 @@ export type RelayInput = {
   environment: unknown;
   values: unknown;
   body: unknown;
+  /** The caller's own file, named; without one, the catalog's sample is sent. */
+  fileName?: string;
 };
 
 export type RelayRequest = {
@@ -28,6 +30,12 @@ export type RelayRequest = {
   method: "GET" | "POST";
   headers: Record<string, string>;
   body: string | undefined;
+  /** A multipart body instead: its text fields, and the file to attach. */
+  form?: {
+    fields: [string, string][];
+    /** `url` is null for a file the caller supplies. */
+    file: { field: string; url: string | null; name: string };
+  };
 };
 
 export type RelayRefusal =
@@ -54,6 +62,19 @@ function refuse(reason: RelayRefusal) {
   return { ok: false as const, reason };
 }
 
+/** Form fields come from one flat JSON object of text and numbers. */
+function formFields(value: unknown): [string, string][] | null {
+  if (typeof value !== "object" || value === null || Array.isArray(value))
+    return null;
+  const fields: [string, string][] = [];
+  for (const [name, item] of Object.entries(value)) {
+    if (!/^[a-z_]{1,64}$/u.test(name)) return null;
+    if (typeof item !== "string" && typeof item !== "number") return null;
+    fields.push([name, String(item)]);
+  }
+  return fields;
+}
+
 /** A pasted key must be one header-safe token, never a multi-line value. */
 export function isPlausibleApiKey(value: unknown): value is string {
   return (
@@ -66,9 +87,7 @@ export function isPlausibleApiKey(value: unknown): value is string {
 
 export function buildRelayRequest(
   input: RelayInput
-):
-  | { ok: true; request: RelayRequest }
-  | { ok: false; reason: RelayRefusal } {
+): { ok: true; request: RelayRequest } | { ok: false; reason: RelayRefusal } {
   if (typeof input.endpointId !== "string") return refuse("UNKNOWN_ENDPOINT");
   const endpoint = catalogEndpoint(input.endpointId);
   if (!endpoint) return refuse("UNKNOWN_ENDPOINT");
@@ -106,18 +125,35 @@ export function buildRelayRequest(
   if (path.includes("{")) return refuse("INVALID_PARAMETER");
 
   let body: string | undefined;
-  if (endpoint.body?.kind === "json") {
+  let form: RelayRequest["form"];
+  if (endpoint.body) {
     if (
       typeof input.body !== "string" ||
       input.body.length > MAX_RELAY_BODY_CHARS
     )
       return refuse("INVALID_BODY");
+    let parsed: unknown;
     try {
-      body = JSON.stringify(JSON.parse(input.body));
+      parsed = JSON.parse(input.body);
     } catch {
       return refuse("INVALID_BODY");
     }
-    headers["Content-Type"] = "application/json";
+    if (endpoint.body.kind === "json") {
+      body = JSON.stringify(parsed);
+      headers["Content-Type"] = "application/json";
+    } else {
+      const { file } = endpoint.body;
+      const fields = formFields(parsed);
+      if (!fields || fields.some(([name]) => name === file.field))
+        return refuse("INVALID_BODY");
+      // No Content-Type: fetch and curl each write their own boundary.
+      form = {
+        fields,
+        file: input.fileName
+          ? { field: file.field, url: null, name: input.fileName }
+          : file,
+      };
+    }
   }
 
   const search = query.toString();
@@ -132,6 +168,7 @@ export function buildRelayRequest(
       method: endpoint.method,
       headers,
       body,
+      form,
     },
   };
 }
@@ -178,13 +215,34 @@ export async function readCappedText(
   return { text: text + decoder.decode(), truncated };
 }
 
-/** A copyable curl with the key as a variable, never the pasted key itself. */
-export function relayCurl(request: RelayRequest, hasKey: boolean): string {
+/**
+ * A copyable curl with the key as a variable, never the pasted key itself. The
+ * header is there whether or not a key was pasted: outside the Console there is
+ * no server-held Sandbox key to fall back on.
+ */
+export function relayCurl(request: RelayRequest): string {
+  const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
   const lines = [`curl --request ${request.method} '${request.url}'`];
-  if (hasKey) lines.push(`  --header 'X-API-Key: '"$API_KEY"`);
+  if (request.endpoint.auth === "key")
+    lines.push(`  --header 'X-API-Key: '"$API_KEY"`);
   for (const [name, value] of Object.entries(request.headers))
-    lines.push(`  --header '${name}: ${value.replaceAll("'", "'\\''")}'`);
+    lines.push(`  --header ${quote(`${name}: ${value}`)}`);
   if (request.body !== undefined)
-    lines.push(`  --data-raw '${request.body.replaceAll("'", "'\\''")}'`);
-  return lines.join(" \\\n");
+    lines.push(`  --data-raw ${quote(request.body)}`);
+  if (!request.form) return lines.join(" \\\n");
+
+  const { fields, file } = request.form;
+  // curl ends an unquoted file name at a comma or semicolon.
+  const name = /^[\w.-]+$/u.test(file.name)
+    ? file.name
+    : `"${file.name.replace(/["\\]/gu, "\\$&")}"`;
+  lines.push(`  --form ${quote(`${file.field}=@${name}`)}`);
+  for (const [name, value] of fields)
+    lines.push(`  --form-string ${quote(`${name}=${value}`)}`);
+  if (!file.url) return lines.join(" \\\n");
+  // The sample file first, so the command runs with nothing but the key.
+  return [
+    `curl --fail --silent --show-error --output '${file.name}' '${file.url}' && \\`,
+    lines.join(" \\\n"),
+  ].join("\n");
 }

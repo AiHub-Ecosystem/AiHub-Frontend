@@ -1,5 +1,6 @@
 {
   "repository": "AiHub-Ecosystem/aihub-be",
   "commit": "736a7cd27d8bac9b2e3939b2e4b948cceaf3f3f1",
-  "path": "openapi/v1.json"
+  "path": "openapi/v1.json",
+  "v2Path": "openapi/v2.json"
 }

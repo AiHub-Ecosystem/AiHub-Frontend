@@ -3,13 +3,16 @@ import {
   WRITING_TASK1_IMAGE_NOTE,
   WRITING_TASK1_REQUEST,
 } from "@/data/writing-task1-request";
-import { SPEAKING_SAMPLE_ANSWER_REQUEST } from "@/data/speaking-question";
+import {
+  PUBLISHED_SAMPLE_ANSWER_URL,
+  SAMPLE_ANSWER_FILE_NAME,
+  SPEAKING_V2_SAMPLE_FIELDS,
+} from "@/data/speaking-question";
 import { MAX_SPEAKING_MIB } from "@/data/speaking-contract";
 import { WRITING_TASK2_REQUEST } from "@/data/writing-task2-request";
 import type { ApiKeyScope } from "@/lib/api-key-scopes";
 import {
   API_KEY_RAW_FORMAT,
-  SANDBOX_ORGANIZATION_MONTHLY_ALLOWANCE,
   type ApiKeyEnvironment,
   type OrganizationApiKey,
 } from "@/lib/api-keys";
@@ -17,10 +20,9 @@ import {
 const WRITING_SCOPE = "writing.grade";
 const SPEAKING_SCOPE = "speaking.grade";
 
-const writingTask1Path = "/v1/ielts/writing/task1/grade";
-const writingPath = "/v1/ielts/writing/task2/grade";
-const speakingGradingJsonPath = "/v1/ielts/speaking/grading-json";
-const speakingGradingPath = "/v1/ielts/speaking/grading";
+const writingTask1Path = "/v2/ielts/writing/task1/grade";
+const writingPath = "/v2/ielts/writing/task2/grade";
+const speakingPath = "/v2/ielts/speaking/questions/grade";
 
 /**
  * Public host per Environment. An Environment absent here has no runnable
@@ -66,8 +68,7 @@ function powershellKeyLines(rawKey?: string): string[] {
 type JsonRequest = {
   url: string;
   body: object;
-  /** Absent for a request EduAI accepts no Idempotency-Key on. */
-  idempotencyKey?: string;
+  idempotencyKey: string;
 };
 
 type SampleCommands = Pick<
@@ -83,16 +84,14 @@ function bashJsonCommand(
   return [
     bashKeyLine(rawKey),
     `USER_IDENTITY='${identity.value}'`,
-    ...(idempotencyKey ? [`IDEMPOTENCY_KEY='${idempotencyKey}'`] : []),
+    `IDEMPOTENCY_KEY='${idempotencyKey}'`,
     "",
     "curl --request POST \\",
     `  '${url}' \\`,
     `  --header "X-API-Key: \${API_KEY}" \\`,
     `  --header "X-User-Identity: \${USER_IDENTITY}" \\`,
     `  --header "Content-Type: application/json" \\`,
-    ...(idempotencyKey
-      ? [`  --header "Idempotency-Key: \${IDEMPOTENCY_KEY}" \\`]
-      : []),
+    `  --header "Idempotency-Key: \${IDEMPOTENCY_KEY}" \\`,
     "  --data-binary @- <<'JSON'",
     JSON.stringify(body, null, 2),
     "JSON",
@@ -114,9 +113,7 @@ function powershellJsonCommand(
     '    --header "X-API-Key: $apiKey"',
     '    --header "X-User-Identity: $userIdentity"',
     "    --header 'Content-Type: application/json'",
-    ...(idempotencyKey
-      ? ['    --header "Idempotency-Key: $idempotencyKey"']
-      : []),
+    '    --header "Idempotency-Key: $idempotencyKey"',
     '    --data-binary "@$bodyFile"',
   ];
   return [
@@ -126,7 +123,7 @@ function powershellJsonCommand(
     "  [Console]::OutputEncoding = $utf8",
     ...powershellKeyLines(rawKey),
     `  $userIdentity = '${identity.value}'`,
-    ...(idempotencyKey ? [`  $idempotencyKey = '${idempotencyKey}'`] : []),
+    `  $idempotencyKey = '${idempotencyKey}'`,
     // A here-string's closing '@ must start its line.
     "  $body = @'",
     JSON.stringify(body, null, 2),
@@ -160,9 +157,7 @@ function postmanJsonCommand(
     ["X-API-Key", rawKey ?? "{{API_KEY}}"],
     ["X-User-Identity", identity.value],
     ["Content-Type", "application/json"],
-    ...(idempotencyKey
-      ? ([["Idempotency-Key", idempotencyKey]] as [string, string][])
-      : []),
+    ["Idempotency-Key", idempotencyKey],
   ];
   const lines = [
     `curl --request POST ${singleQuoted(url)}`,
@@ -193,8 +188,11 @@ function jsonCommands(
 /** One multipart request that uploads a file from the holder's machine. */
 type FormRequest = {
   url: string;
-  /** The form field that carries the file, and the file's sample path. */
-  file: { field: string; path: string };
+  /**
+   * The form field that carries the file, and the file's sample path. With a
+   * `downloadUrl` the shell commands fetch the file to that path first.
+   */
+  file: { field: string; path: string; downloadUrl?: string };
   /** The other form fields, in the order the body table lists them. */
   fields: [string, string][];
 };
@@ -219,6 +217,12 @@ function formCommands(
     `USER_IDENTITY='${identity.value}'`,
     `AUDIO_FILE='${file.path}'`,
     "",
+    ...(file.downloadUrl
+      ? [
+          'curl --fail --silent --show-error --output "${AUDIO_FILE}" \\',
+          `  '${file.downloadUrl}' && \\`,
+        ]
+      : []),
     "curl --request POST \\",
     `  '${url}' \\`,
     `  --header "X-API-Key: \${API_KEY}" \\`,
@@ -243,6 +247,13 @@ function formCommands(
     ...powershellKeyLines(rawKey),
     `  $userIdentity = '${identity.value}'`,
     `  $audioFile = '${file.path}'`,
+    ...(file.downloadUrl
+      ? [
+          "  curl.exe --fail --silent --show-error --output $audioFile `",
+          `    '${file.downloadUrl}'`,
+          "  if ($LASTEXITCODE -ne 0) { throw 'Chưa tải được audio mẫu của EduAI' }",
+        ]
+      : []),
     ...powershellCall.map((line, index) =>
       index < powershellCall.length - 1 ? `${line} \`` : line
     ),
@@ -295,7 +306,7 @@ function billing(host: string | null): SampleBilling {
 /** Empty when there is no runnable command, so the page renders it nowhere. */
 function usageNote(host: string | null): string {
   if (host === ENVIRONMENT_HOSTS.sandbox)
-    return `Lệnh này miễn phí và không tính vào hạn mức trả phí của Organization. Sandbox cho phép ${SANDBOX_ORGANIZATION_MONTHLY_ALLOWANCE} lần chấm mỗi tháng tính theo Organization, không tính theo key, nên thu hồi rồi tạo key mới không làm hồi lại hạn mức. Hết hạn mức thì request trả về 429 QUOTA_EXCEEDED, và hạn mức hồi lại lúc 00:00 UTC ngày 1 của tháng sau.`;
+    return "Lệnh này miễn phí và không tính vào hạn mức trả phí của Organization. Hạn mức Sandbox tính theo Organization, không tính theo key, nên thu hồi rồi tạo key mới không làm hồi lại hạn mức. Hết hạn mức thì request trả về 429 QUOTA_EXCEEDED, và hạn mức hồi lại lúc 00:00 UTC ngày 1 của tháng sau.";
   if (host === null) return "";
   return "Lệnh gửi request thật và tính vào hạn mức sử dụng của Organization.";
 }
@@ -342,90 +353,52 @@ export type SampleRequest = {
   /** The same request as a plain curl for Postman's importer. */
   postmanCommand: string | null;
   /**
-   * The same operation sending the holder's own file instead, where the
-   * request can take one: Speaking's multipart upload. The Quickstart offers
-   * it as a second way to send the audio.
+   * The same operation sending the holder's own file instead of EduAI's
+   * Published sample answer: Speaking only. The Quickstart offers it as a
+   * second way to send the audio.
    */
   upload?: SampleRequest;
 };
 
-type SpeakingField =
-  | "audio"
-  | "audio_url"
-  | "part"
-  | "question_id"
-  | "prompt_text"
-  | "test_type"
-  | "test_code"
-  | "transcript";
-
-/** A row of the Speaking body table: one the body sends, or one it only documents. */
-type SpeakingJsonField = {
-  field: SpeakingField;
-  required: boolean;
-  meaning: string;
-} & (
-  | { sent: true; value: string | number }
-  | { sent: false; documentedValue: string }
-);
-
-/**
- * The Speaking body table, in the order the body sends its fields, so the
- * table and the command cannot teach two different orders. Required flags
- * follow the EduAI Speaking grading contract.
- */
-const SPEAKING_JSON_FIELDS: SpeakingJsonField[] = [
-  {
-    field: "audio_url",
-    sent: true,
-    value: SPEAKING_SAMPLE_ANSWER_REQUEST.audio_url,
-    required: true,
-    meaning: `URL HTTPS của tệp âm thanh trả lời, trên đúng host s3.wispace.app; thay bằng URL của bạn. wav, mp3, m4a, webm hoặc ogg; tối đa ${MAX_SPEAKING_MIB} MiB.`,
-  },
-  {
-    field: "part",
-    sent: true,
-    value: SPEAKING_SAMPLE_ANSWER_REQUEST.part,
-    required: true,
-    meaning: "Phần của bài Speaking: 1, 2 hoặc 3.",
-  },
-  {
-    field: "question_id",
-    sent: true,
-    value: SPEAKING_SAMPLE_ANSWER_REQUEST.question_id,
+/** What each Speaking form field means, in the order the command sends them. */
+const SPEAKING_MEANINGS: Record<
+  keyof typeof SPEAKING_V2_SAMPLE_FIELDS,
+  { required: boolean; meaning: string }
+> = {
+  part: { required: true, meaning: "Phần của bài Speaking: 1, 2 hoặc 3." },
+  question_id: {
     required: true,
     meaning:
-      "Một câu hỏi thật trong danh mục Speaking của EduAI; lấy câu hỏi khác từ GET /v1/ielts/speaking/questions và thay bằng câu hỏi bạn trả lời.",
+      "Một câu hỏi thật trong danh mục Speaking của EduAI; lấy câu hỏi khác từ GET /v2/ielts/speaking/questions và thay bằng câu hỏi bạn trả lời.",
   },
-  {
-    field: "prompt_text",
-    sent: true,
-    value: SPEAKING_SAMPLE_ANSWER_REQUEST.prompt_text,
+  prompt_text: {
     required: false,
     meaning: "Tuỳ chọn; prompt dùng để đánh giá độ liên quan.",
   },
-  {
-    field: "test_type",
-    sent: true,
-    value: SPEAKING_SAMPLE_ANSWER_REQUEST.test_type,
+  test_type: {
     required: false,
-    meaning: "Tuỳ chọn; ví dụ Practice hoặc Full-test.",
+    meaning: "Tuỳ chọn; practice hoặc full_test, viết thường.",
   },
+};
+
+/** The Speaking form fields after the audio, so table and command agree. */
+const SPEAKING_FIELD_ROWS: SampleBodyField[] = [
+  ...(
+    Object.keys(
+      SPEAKING_V2_SAMPLE_FIELDS
+    ) as (keyof typeof SPEAKING_V2_SAMPLE_FIELDS)[]
+  ).map((field) => ({
+    field,
+    sampleValue: String(SPEAKING_V2_SAMPLE_FIELDS[field]),
+    ...SPEAKING_MEANINGS[field],
+  })),
+  // Documented only: the sample command does not send it.
   {
     field: "test_code",
-    sent: false,
-    documentedValue: "ielts-practice-01",
+    sampleValue: "ielts-practice-01",
     required: false,
     meaning:
       "Tuỳ chọn; mã chung cho các câu hỏi thuộc cùng một bài kiểm tra đầy đủ.",
-  },
-  {
-    field: "transcript",
-    sent: false,
-    documentedValue: "",
-    required: false,
-    meaning:
-      "Tuỳ chọn; transcript có sẵn, dùng khi nhà cung cấp hỗ trợ bỏ qua STT. Ví dụ không gửi, vì transcript không khớp bản ghi sẽ được chấm thay cho audio.",
   },
 ];
 
@@ -510,7 +483,7 @@ function buildWritingTask1(context: BuildContext): SampleRequest {
     headers,
     body,
     identityNote: identity.note,
-    expectedOutcomeFields: ["overall_band", "criteria", "summary"],
+    expectedOutcomeFields: ["overall_band", "criteria", "overall_assessment"],
     firstCriterion: "task_achievement",
     note: WRITING_TASK1_IMAGE_NOTE,
     usageNote: usageNote(host),
@@ -576,7 +549,7 @@ function buildWriting(context: BuildContext): SampleRequest {
     headers,
     body,
     identityNote: identity.note,
-    expectedOutcomeFields: ["overall_band", "criteria", "summary"],
+    expectedOutcomeFields: ["overall_band", "criteria", "overall_assessment"],
     firstCriterion: "task_response",
     note: "Chạy lại cùng body với Idempotency-Key này sẽ phát lại kết quả đã lưu trong 24 giờ. Bài nộp mới cần một UUID mới.",
     usageNote: usageNote(host),
@@ -594,102 +567,75 @@ function buildWriting(context: BuildContext): SampleRequest {
   };
 }
 
-function buildSpeaking(context: BuildContext): SampleRequest {
-  const { apiKey, host, identity } = context;
-  const headers: SampleHeader[] = [
-    apiKeyHeader(apiKey),
-    {
-      name: "X-User-Identity",
-      value: identity.value,
-      meaning: identity.meaning,
-    },
-    {
-      name: "Content-Type",
-      value: "application/json",
-      meaning: "Body của request có định dạng JSON.",
-    },
-  ];
-  const body: SampleBodyField[] = SPEAKING_JSON_FIELDS.map((row) => ({
-    field: row.field,
-    sampleValue: row.sent ? String(row.value) : row.documentedValue,
-    required: row.required,
-    meaning: row.meaning,
-  }));
-  return {
-    kind: "speaking",
-    label: "Speaking",
-    method: "POST",
-    url: endpoint(host, speakingGradingJsonPath),
-    headers,
-    body,
-    identityNote: identity.note,
-    expectedOutcomeFields: ["scorability", "estimated_band", "transcript"],
-    firstCriterion: "scorability",
-    note: "Ví dụ này gửi Published sample answer của EduAI nên chạy được ngay, không cần tệp nào trên máy bạn. Để chấm audio của bạn, hãy upload tệp lên POST /v1/ielts/speaking/grading, hoặc truyền audio_url của bạn trên host s3.wispace.app. EduAI chưa hỗ trợ Idempotency-Key cho Speaking. Chạy lại lệnh này sẽ chấm bài và tính phí thêm một lần nữa.",
-    usageNote: usageNote(host),
-    billing: billing(host),
-    // No Idempotency-Key: EduAI accepts none on Speaking yet.
-    ...jsonCommands(
-      host
-        ? {
-            url: endpoint(host, speakingGradingJsonPath),
-            body: SPEAKING_SAMPLE_ANSWER_REQUEST,
-          }
-        : null,
-      context
-    ),
-    upload: buildSpeakingUpload(context, headers.slice(0, 2), body),
-  };
-}
+const SPEAKING_RERUN_NOTE =
+  "EduAI chưa hỗ trợ Idempotency-Key cho Speaking. Chạy lại lệnh này sẽ chấm bài và tính phí thêm một lần nữa.";
+const SPEAKING_AUDIO_LIMITS = `wav, mp3, m4a, webm hoặc ogg; tối đa ${MAX_SPEAKING_MIB} MiB.`;
 
-/** The Speaking body table's audio row when the holder uploads their own file. */
-const SPEAKING_AUDIO_FILE_ROW: SampleBodyField = {
-  field: "audio",
-  sampleValue: "./answer.wav",
-  required: true,
-  meaning: `Tệp âm thanh trả lời trên máy bạn; thay ./answer.wav bằng tệp của bạn. wav, mp3, m4a, webm hoặc ogg; tối đa ${MAX_SPEAKING_MIB} MiB.`,
+/** The two ways to fill the `audio` file: EduAI's recording, or the holder's. */
+const SPEAKING_AUDIO = {
+  sample: {
+    path: `./${SAMPLE_ANSWER_FILE_NAME}`,
+    downloadUrl: PUBLISHED_SAMPLE_ANSWER_URL,
+    meaning: `Published sample answer của EduAI; lệnh tự tải về từ ${PUBLISHED_SAMPLE_ANSWER_URL}. ${SPEAKING_AUDIO_LIMITS}`,
+    note: `Ví dụ này tải Published sample answer của EduAI về máy rồi gửi lên, nên chạy được ngay. Để chấm audio của bạn, chọn "Tệp của bạn". ${SPEAKING_RERUN_NOTE}`,
+  },
+  own: {
+    path: "./answer.wav",
+    downloadUrl: undefined,
+    meaning: `Tệp âm thanh trả lời trên máy bạn; thay ./answer.wav bằng tệp của bạn. ${SPEAKING_AUDIO_LIMITS}`,
+    note: `Thay ./answer.wav bằng tệp audio của bạn, và question_id, prompt_text bằng câu hỏi mà tệp đó trả lời. Lệnh dùng -F nên curl tự sinh Content-Type multipart kèm boundary; không cần và không nên đặt header này. ${SPEAKING_RERUN_NOTE}`,
+  },
 };
 
-/**
- * Speaking with the holder's own recording: the same question and fields, but
- * the audio uploaded as a file to the multipart endpoint instead of the
- * Published sample answer's URL.
- */
-function buildSpeakingUpload(
-  context: BuildContext,
-  headers: SampleHeader[],
-  jsonBody: SampleBodyField[]
+function buildSpeakingWith(
+  source: keyof typeof SPEAKING_AUDIO,
+  context: BuildContext
 ): SampleRequest {
-  const { host, identity } = context;
+  const { apiKey, host, identity } = context;
+  const { path, downloadUrl, meaning, note } = SPEAKING_AUDIO[source];
   return {
     kind: "speaking",
     label: "Speaking",
     method: "POST",
-    url: endpoint(host, speakingGradingPath),
-    headers,
+    url: endpoint(host, speakingPath),
+    // No Idempotency-Key: EduAI does not replay a Speaking grade yet.
+    headers: [
+      apiKeyHeader(apiKey),
+      {
+        name: "X-User-Identity",
+        value: identity.value,
+        meaning: identity.meaning,
+      },
+    ],
     body: [
-      SPEAKING_AUDIO_FILE_ROW,
-      ...jsonBody.filter((row) => row.field !== "audio_url"),
+      { field: "audio", sampleValue: path, required: true, meaning },
+      ...SPEAKING_FIELD_ROWS,
     ],
     identityNote: identity.note,
-    expectedOutcomeFields: ["scorability", "estimated_band", "transcript"],
-    firstCriterion: "scorability",
-    note: "Thay ./answer.wav bằng tệp audio của bạn, và question_id, prompt_text bằng câu hỏi mà tệp đó trả lời. Lệnh dùng -F nên curl tự sinh Content-Type multipart kèm boundary; không cần và không nên đặt header này. EduAI chưa hỗ trợ Idempotency-Key cho Speaking. Chạy lại lệnh này sẽ chấm bài và tính phí thêm một lần nữa.",
+    expectedOutcomeFields: ["transcript", "scores", "criteria"],
+    firstCriterion: "fluency_coherence",
+    note,
     usageNote: usageNote(host),
     billing: billing(host),
     ...formCommands(
       host
         ? {
-            url: endpoint(host, speakingGradingPath),
-            file: { field: "audio", path: SPEAKING_AUDIO_FILE_ROW.sampleValue },
-            // Every field the JSON example sends, except the URL the file replaces.
-            fields: Object.entries(SPEAKING_SAMPLE_ANSWER_REQUEST)
-              .filter(([name]) => name !== "audio_url")
-              .map(([name, value]) => [name, String(value)]),
+            url: endpoint(host, speakingPath),
+            file: { field: "audio", path, downloadUrl },
+            fields: Object.entries(SPEAKING_V2_SAMPLE_FIELDS).map(
+              ([name, value]) => [name, String(value)]
+            ),
           }
         : null,
       context
     ),
+  };
+}
+
+function buildSpeaking(context: BuildContext): SampleRequest {
+  return {
+    ...buildSpeakingWith("sample", context),
+    upload: buildSpeakingWith("own", context),
   };
 }
 

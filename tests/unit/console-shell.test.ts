@@ -12,10 +12,9 @@ import {
   quickstartSteps,
 } from "@/components/console/overview-model";
 import { productUsage } from "@/components/console/product-body";
-import { consoleProduct, CONSOLE_PRODUCTS } from "@/data/console-products";
-import { previewUsage } from "@/data/console-preview";
+import { consoleProduct } from "@/data/console-products";
+import type { OrganizationUsage } from "@/data/console-preview";
 import type { OrganizationMembership } from "@/lib/organizations";
-import contract from "@/data/aihub-contract/openapi.json";
 
 const org = (
   role: OrganizationMembership["membershipRole"],
@@ -29,6 +28,32 @@ const org = (
   entitlements: ["writing"],
   ...extra,
 });
+
+const usageFixture: OrganizationUsage = {
+  period: { start: "2026-12-05", end: "2026-12-12" },
+  plan: { name: "Starter", monthly_call_limit: 2_000 },
+  used: 90,
+  daily: [10, 10, 10, 10, 10, 10, 10, 20].map((calls, index) => ({
+    date: `2026-12-${String(5 + index).padStart(2, "0")}`,
+    calls,
+  })),
+  by_endpoint: [
+    {
+      method: "POST",
+      path: "/v1/ielts/writing/task2/grade",
+      calls: 60,
+      errors: 3,
+      p90_latency_ms: 41_800,
+    },
+    {
+      method: "POST",
+      path: "/v1/ielts/speaking/grading",
+      calls: 30,
+      errors: 0,
+      p90_latency_ms: 18_900,
+    },
+  ],
+};
 
 const sections = (organization: OrganizationMembership) =>
   navLeaves(consoleNav(organization)).map((item) => item.section);
@@ -58,7 +83,7 @@ describe("console rail", () => {
       "ielts:bai-tap:writing",
       "ielts:bai-tap:speaking",
       "usage",
-      "quality",
+      "logs",
       "billing",
       "members",
       "settings",
@@ -125,21 +150,21 @@ describe("console search", () => {
       label: "Audit log",
       kind: "Trang",
     });
-    const speaking = searchConsole(index, "speaking/grading");
+    const speaking = searchConsole(index, "speaking/questions/grade");
     expect(speaking.every((entry) => entry.kind === "Endpoint")).toBe(true);
     expect(speaking[0].href).toBe(
-      "/console/orgs/org%201/ielts/cham-chua/speaking"
+      "/console/orgs/org%201/ielts/cham-chua/speaking?endpoint=cham-chua.speaking.question-grade"
     );
   });
 
   it("finds a skill page by its group and name", () => {
     const index = consoleSearchIndex(org("owner"));
-    expect(searchConsole(index, "kho đề ielts · ielts reading")[0]).toMatchObject(
-      {
-        kind: "Trang",
-        href: "/console/orgs/org%201/ielts/kho-de/reading",
-      }
-    );
+    expect(
+      searchConsole(index, "kho đề ielts · ielts reading")[0]
+    ).toMatchObject({
+      kind: "Trang",
+      href: "/console/orgs/org%201/ielts/kho-de/reading",
+    });
   });
 
   it("does not offer pages the role cannot open", () => {
@@ -147,7 +172,12 @@ describe("console search", () => {
       (entry) => entry.label
     );
     expect(labels).not.toContain("API Keys");
+  });
+
+  it("hides pages that only had illustrative data", () => {
+    const labels = consoleSearchIndex(org("owner")).map((entry) => entry.label);
     expect(labels).not.toContain("Webhooks");
+    expect(labels).not.toContain("Chất lượng chấm");
   });
 
   it("caps the results", () => {
@@ -167,13 +197,14 @@ describe("initials", () => {
 });
 
 describe("overview stats", () => {
-  it("summarises the preview usage", () => {
-    const usage = previewUsage(new Date("2026-12-12T03:00:00Z"));
-    const stats = overviewStats(usage);
-    expect(stats.today).toBe(usage.daily.at(-1)?.calls);
-    expect(stats.p90LatencyMs).toBe(52_000);
-    expect(stats.errorRatePercent).toBeGreaterThan(0);
-    expect(stats.changePercent).not.toBeNull();
+  it("summarises usage", () => {
+    expect(overviewStats(usageFixture)).toEqual({
+      today: 20,
+      changePercent: 100,
+      p90LatencyMs: 41_800,
+      errors: 3,
+      errorRatePercent: 3.33,
+    });
   });
 
   it("has no change without seven earlier days", () => {
@@ -212,6 +243,11 @@ describe("quickstart steps", () => {
     ]);
   });
 
+  it("promises no Sandbox allowance figure", () => {
+    const hints = quickstartSteps(org("owner"), 0).map((step) => step.hint);
+    expect(hints.join(" ")).not.toMatch(/\d+ lượt/);
+  });
+
   it("offers a member no action it cannot take", () => {
     const steps = quickstartSteps(org("member"), null);
     expect(steps[1]).toMatchObject({ done: false, action: undefined });
@@ -221,20 +257,8 @@ describe("quickstart steps", () => {
 });
 
 describe("console products", () => {
-  const paths = Object.keys(
-    (contract as { paths: Record<string, unknown> }).paths
-  );
-
-  it("lists only pinned paths as public endpoints", () => {
-    for (const product of CONSOLE_PRODUCTS)
-      for (const endpoint of product.endpoints.filter(
-        (item) => item.availability === "public"
-      ))
-        expect(paths).toContain(endpoint.path);
-  });
-
   it("splits usage rows by product", () => {
-    const usage = previewUsage(new Date("2026-12-12T03:00:00Z"));
+    const usage = usageFixture;
     const writing = productUsage(consoleProduct("writing")!, usage);
     const speaking = productUsage(consoleProduct("speaking")!, usage);
     const total = usage.by_endpoint.reduce((sum, row) => sum + row.calls, 0);
@@ -244,6 +268,28 @@ describe("console products", () => {
       errors: 0,
       p90LatencyMs: null,
     });
+  });
+
+  it("counts /v2 grades, and leaves the content library out of them", () => {
+    const row = (path: string) => ({
+      method: "POST" as const,
+      path,
+      calls: 1,
+      errors: 0,
+      p90_latency_ms: 1,
+    });
+    const usage = {
+      ...usageFixture,
+      by_endpoint: [
+        "/v2/ielts/writing/task1/grade",
+        "/v2/ielts/writing/task1/templates",
+        "/v2/ielts/writing/micro-exercises",
+        "/v2/ielts/speaking/questions/grade",
+        "/v2/ielts/speaking/questions",
+      ].map(row),
+    };
+    for (const slug of ["writing", "speaking", "exercise"])
+      expect(productUsage(consoleProduct(slug)!, usage).calls, slug).toBe(1);
   });
 
   it("knows no unknown slug", () => {

@@ -4,6 +4,7 @@ import {
   canManageBilling,
   type OrganizationMembership,
 } from "@/lib/organizations";
+import { isSandboxOrganization } from "@/lib/sandbox-organization";
 
 export type OverviewStats = {
   today: number;
@@ -42,7 +43,10 @@ export type QuickstartStep = {
   title: string;
   hint?: string;
   done: boolean;
-  /** A path under the Organization's base, for a step the caller can take. */
+  /**
+   * For a step the caller can take: a path under the Organization's base, or
+   * a Console path of its own when it starts with /console.
+   */
   action?: { label: string; path: string };
 };
 
@@ -54,6 +58,23 @@ export function quickstartSteps(
   organization: OrganizationMembership,
   activeKeyCount: number | null
 ): QuickstartStep[] {
+  if (isSandboxOrganization(organization.id))
+    return [
+      { title: "Tạo tài khoản, có sẵn Sandbox", done: true },
+      { title: "Có sẵn một API key", done: true },
+      {
+        title: "Gọi thử trên Playground",
+        hint: "Trả dữ liệu mẫu, miễn phí, không giới hạn lượt.",
+        done: false,
+        action: { label: "Mở", path: "/playground" },
+      },
+      {
+        title: "Tạo Organization production",
+        hint: "Để tạo key gọi API thật.",
+        done: false,
+        action: { label: "Tạo", path: "/console/orgs" },
+      },
+    ];
   const manageKeys = canManageApiKeys(organization);
   const owner = organization.membershipRole === "owner";
   return [
@@ -78,10 +99,10 @@ export function quickstartSteps(
     },
     {
       title: "Chọn gói để dùng Production",
-      hint: "Sandbox: 25 lượt Writing mỗi tháng, miễn phí.",
+      hint: "Gói cước chưa mở bán. Thử miễn phí trên Sandbox trước.",
       done: false,
       action: canManageBilling(organization)
-        ? { label: "Xem gói", path: "/billing" }
+        ? { label: "Xem", path: "/billing" }
         : undefined,
     },
   ];

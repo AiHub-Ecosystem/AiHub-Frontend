@@ -12,6 +12,7 @@ import {
   validOrganizationId,
 } from "@/lib/organization-api-keys-bff";
 import { parseMintedOrganizationApiKey } from "@/lib/api-keys";
+import { refuseSandboxChange } from "@/lib/sandbox-organization";
 
 type RouteContext = {
   params: Promise<{ organizationId: string; apiKeyId: string }>;
@@ -23,6 +24,8 @@ export async function POST(request: Request, context: RouteContext) {
   const denied = await requireWebSession(request);
   if (denied) return denied;
   const { organizationId, apiKeyId } = await context.params;
+  const sandboxRefusal = refuseSandboxChange(organizationId);
+  if (sandboxRefusal) return sandboxRefusal;
   if (!validOrganizationId(organizationId) || !validApiKeyId(apiKeyId))
     return new Response(null, { status: 404, headers: apiKeyNoStore });
 

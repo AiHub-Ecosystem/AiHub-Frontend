@@ -4,6 +4,7 @@
 - Date: 2026-09-27
 - Issue: [#27](https://github.com/AiHub-Ecosystem/AiHub-Frontend/issues/27)
 - Amended by: [ADR-0017](0017-sandbox-backed-scoring-demo.md) for the public demos' Writing/Speaking key scopes and request flow. The signed-in Console continues to create Production-only keys under ADR-0011.
+- Amended 2026-12-25: the Console and docs no longer state the allowance figure, and the constant that held it is gone. The backend limit itself is unchanged.
 - Related: [aihub-be ADR-0056](https://github.com/AiHub-Ecosystem/aihub-be/blob/main/docs/adr/0056-customer-sandbox-test-tier.md), [aihub-be #182](https://github.com/AiHub-Ecosystem/aihub-be/issues/182), aihub-be ADR-0017, [Sample request and Writing Scoring catalog](../superpowers/specs/2026-09-27-sample-request-design.md), ADR-0003
 
 An **Environment** is the request tier AIHUB derives from the hostname a request is sent to, and an API key works only in the Environments it allows. Until aihub-be #182, the Sandbox Environment belonged to AIHUB alone: the dedicated demo Organization was its only tenant, and a customer key could not allow `sandbox`. That backend change made the Sandbox Environment a customer Environment, and this ADR records what the Customer Web does about it. It refines the Sample request design, which assumed the old boundary; it does not replace any existing ADR.

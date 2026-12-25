@@ -61,6 +61,21 @@ export const SPEAKING_SAMPLE_ANSWER_REQUEST = {
 } as const;
 
 /**
+ * The form fields a `/v2` Speaking question grade sends beside the audio file.
+ * `/v2` takes no audio URL, so the Published sample answer is downloaded and
+ * uploaded; and it spells test_type in lower case, unlike `/v1`.
+ */
+export const SPEAKING_V2_SAMPLE_FIELDS = {
+  part: SPEAKING_SAMPLE_QUESTION.part,
+  question_id: SPEAKING_SAMPLE_QUESTION.question_id,
+  prompt_text: SPEAKING_SAMPLE_QUESTION.prompt_text,
+  test_type: "practice",
+} as const;
+
+/** The name the Published sample answer is uploaded as; the API reads the extension. */
+export const SAMPLE_ANSWER_FILE_NAME = "eduai-sample-answer.webm";
+
+/**
  * The shape of a Speaking question's audio_url, abbreviated: a sample answer
  * recording, signed into the private bucket for 15 minutes. Derived
  * from the question, so the ID and the object name cannot drift apart here.

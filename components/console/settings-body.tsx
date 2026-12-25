@@ -15,11 +15,11 @@ import {
   type OrganizationAuditEvent,
 } from "@/lib/organization-members";
 import {
-  canManageApiKeys,
   membershipRoleLabel,
   organizationStatusLabel,
   type OrganizationMembership,
 } from "@/lib/organizations";
+import { isSandboxOrganization } from "@/lib/sandbox-organization";
 
 export type SettingsTab = "general" | "audit";
 
@@ -214,8 +214,10 @@ export function SettingsBody({
   organizationId: string;
   tab: SettingsTab;
 }) {
-  const { roster, organization, loading } =
-    useConsoleOrganization(organizationId);
+  const { roster, organization, loading } = useConsoleOrganization(
+    organizationId,
+    (item) => !isSandboxOrganization(item.id)
+  );
   if (loading) return null;
   if (!roster) return <RosterUnavailable />;
   if (!organization) return null;
@@ -237,9 +239,6 @@ export function SettingsBody({
         >
           Chung
         </Link>
-        {canManageApiKeys(organization) && (
-          <Link href={`${base}/webhooks`}>Webhooks</Link>
-        )}
         {auditAllowed && (
           <Link
             aria-current={tab === "audit" ? "page" : undefined}

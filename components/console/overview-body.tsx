@@ -12,10 +12,9 @@ import {
 } from "@/components/console/console-nav";
 import {
   ConsoleShell,
-  PreviewPill,
   useAccountName,
 } from "@/components/console/console-shell";
-import type { PreviewPayload } from "@/components/console/organization-preview";
+import type { OptionalPayload } from "@/components/console/organization-preview";
 import { useDpopJson } from "@/components/console/use-dpop-json";
 import { OrganizationIdentityDialog } from "@/components/organizations/organization-identity-dialog";
 import { OrganizationRenameForm } from "@/components/organizations/organization-rename-form";
@@ -37,6 +36,7 @@ import {
   membershipRoleLabel,
   type OrganizationMembership,
 } from "@/lib/organizations";
+import { isSandboxOrganization } from "@/lib/sandbox-organization";
 import { quotaStatus } from "@/lib/usage-quota";
 import {
   overviewStats,
@@ -53,21 +53,39 @@ const time = (value: string) =>
     month: "2-digit",
   });
 
-function Stats({ usage }: { usage: OrganizationUsage | null }) {
-  if (!usage)
-    return (
-      <p className="cx-alert cx-mb" role="status">
-        Chưa tải được số liệu usage.
+function UsageEmpty({
+  playgroundHref,
+  sandbox,
+}: {
+  playgroundHref: string | null;
+  sandbox: boolean;
+}) {
+  return (
+    <div className="cx-card">
+      <h2>{sandbox ? "Không giới hạn lượt" : "Chưa có số liệu lượt gọi"}</h2>
+      <p className="cx-sub">
+        {sandbox
+          ? "Sandbox miễn phí và không giới hạn lượt, nên Console không đếm lượt gọi ở đây."
+          : "Console chưa đọc được lượt gọi, độ trễ và chi phí của Organization. Khi số liệu sẵn sàng, chúng sẽ hiện ở đây."}
       </p>
-    );
+      {playgroundHref && (
+        <p style={{ marginTop: 14 }}>
+          <Link className="cx-btn cx-btn--p" href={playgroundHref}>
+            Gọi thử trên Playground
+          </Link>
+        </p>
+      )}
+    </div>
+  );
+}
+
+function Stats({ usage }: { usage: OrganizationUsage }) {
   const stats = overviewStats(usage);
   const quota = quotaStatus(usage.used, usage.plan.monthly_call_limit);
   return (
     <div className="cx-grid cx-g4 cx-mb">
       <div className="cx-card">
-        <div className="cx-lbl">
-          Lượt chấm hôm nay <PreviewPill />
-        </div>
+        <div className="cx-lbl">Lượt chấm hôm nay</div>
         <div className="cx-val cx-num">{number(stats.today)}</div>
         <div className="cx-d">
           {stats.changePercent === null
@@ -76,9 +94,7 @@ function Stats({ usage }: { usage: OrganizationUsage | null }) {
         </div>
       </div>
       <div className="cx-card">
-        <div className="cx-lbl">
-          Hạn mức gói {usage.plan.name} <PreviewPill />
-        </div>
+        <div className="cx-lbl">Hạn mức gói {usage.plan.name}</div>
         <div className="cx-val cx-num">
           {quota.percent}
           <small>%</small>
@@ -91,9 +107,7 @@ function Stats({ usage }: { usage: OrganizationUsage | null }) {
         </div>
       </div>
       <div className="cx-card">
-        <div className="cx-lbl">
-          Latency p90 <PreviewPill />
-        </div>
+        <div className="cx-lbl">Latency p90</div>
         <div className="cx-val cx-num">
           {(stats.p90LatencyMs / 1000).toLocaleString("vi-VN", {
             maximumFractionDigits: 1,
@@ -103,9 +117,7 @@ function Stats({ usage }: { usage: OrganizationUsage | null }) {
         <div className="cx-d">Endpoint chậm nhất trong kỳ</div>
       </div>
       <div className="cx-card">
-        <div className="cx-lbl">
-          Tỷ lệ lỗi <PreviewPill />
-        </div>
+        <div className="cx-lbl">Tỷ lệ lỗi</div>
         <div className="cx-val cx-num">
           {stats.errorRatePercent.toLocaleString("vi-VN", {
             maximumFractionDigits: 2,
@@ -129,7 +141,6 @@ function DailyChart({ usage }: { usage: OrganizationUsage }) {
             {usage.period.start} → {usage.period.end}
           </div>
         </div>
-        <PreviewPill />
       </div>
       <ol aria-label="Lượt gọi theo ngày" className="cx-chart">
         {usage.daily.map((day) => (
@@ -197,7 +208,11 @@ function Quickstart({
               ) : (
                 <Link
                   className="cx-btn cx-btn--sm"
-                  href={`${organizationBase(organization.id)}${step.action.path}`}
+                  href={
+                    step.action.path.startsWith("/console")
+                      ? step.action.path
+                      : `${organizationBase(organization.id)}${step.action.path}`
+                  }
                 >
                   {step.action.label}
                 </Link>
@@ -374,7 +389,7 @@ export function OrganizationBody({
       : null
   );
   const { data: usagePayload, loading: usageLoading } = useDpopJson<
-    PreviewPayload<OrganizationUsage>
+    OptionalPayload<OrganizationUsage>
   >(
     organization
       ? `/app/api/organizations/${encodeURIComponent(organizationId)}/usage`
@@ -396,6 +411,7 @@ export function OrganizationBody({
     : null;
   const usage = usagePayload?.data ?? null;
   const base = organizationBase(organization.id);
+  const sandbox = isSandboxOrganization(organization.id);
 
   return (
     <ConsoleShell
@@ -422,39 +438,54 @@ export function OrganizationBody({
               <Link className="cx-btn" href={`${base}/playground`}>
                 Mở Playground
               </Link>
-              <Link className="cx-btn cx-btn--p" href={`${base}/api-keys`}>
-                + Tạo API key
-              </Link>
+              {!sandbox && (
+                <Link className="cx-btn cx-btn--p" href={`${base}/api-keys`}>
+                  + Tạo API key
+                </Link>
+              )}
             </>
           )}
         </>
       }
       description={
-        <>
-          Organization <b>{organization.name}</b> · Vai trò:{" "}
-          {membershipRoleLabel(organization.membershipRole)} ·{" "}
-          <code>{organization.id}</code>
-        </>
+        sandbox ? (
+          "Nơi gọi thử EduAI với dữ liệu mẫu trước khi tạo Organization của bạn."
+        ) : (
+          <>
+            Organization <b>{organization.name}</b> · Vai trò:{" "}
+            {membershipRoleLabel(organization.membershipRole)} ·{" "}
+            <code>{organization.id}</code>
+          </>
+        )
       }
       organization={organization}
       roster={roster}
       section="overview"
       title={username ? `Chào ${username} 👋` : organization.name}
     >
-      {usageLoading ? null : <Stats usage={usage} />}
+      {!usageLoading && !usagePayload && (
+        <p className="cx-alert cx-mb" role="status">
+          Chưa tải được số liệu usage.
+        </p>
+      )}
+      {usage && <Stats usage={usage} />}
       <div className="cx-grid cx-g21 cx-mb">
-        {usage ? <DailyChart usage={usage} /> : <div />}
+        {usage ? (
+          <DailyChart usage={usage} />
+        ) : usagePayload?.source === "unavailable" ? (
+          <UsageEmpty
+            sandbox={sandbox}
+            playgroundHref={manageKeys ? `${base}/playground` : null}
+          />
+        ) : (
+          <div />
+        )}
         <Quickstart keyCount={activeKeys} organization={organization} />
       </div>
       <div className="cx-grid cx-g2">
         <Products organization={organization} />
-        <RecentActivity organization={organization} />
+        {!sandbox && <RecentActivity organization={organization} />}
       </div>
-      <p className="cx-src">
-        Số liệu có nhãn Preview là dữ liệu minh hoạ (ADR-0027): EduAI chưa có
-        endpoint usage. Thông tin Organization, API key và audit log là dữ liệu
-        thật.
-      </p>
     </ConsoleShell>
   );
 }

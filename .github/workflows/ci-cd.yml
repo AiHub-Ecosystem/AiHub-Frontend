@@ -66,9 +66,7 @@ jobs:
         # PageProps/LayoutProps are generated into .next/types; tsc below needs them.
         run: npm run typegen
 
-      - name: Lint (advisory)
-        # ponytail: keep deployment unblocked by the existing lint baseline; make it a gate after cleanup.
-        continue-on-error: true
+      - name: Lint
         run: npm run lint
 
       - name: Type check

@@ -9,6 +9,10 @@ import {
   identityNoStore,
   readIdentityInput,
 } from "@/lib/organization-identity-bff";
+import {
+  isSandboxOrganization,
+  refuseSandboxChange,
+} from "@/lib/sandbox-organization";
 
 type RouteContext = { params: Promise<{ organizationId: string }> };
 
@@ -16,6 +20,8 @@ export async function GET(request: Request, context: RouteContext) {
   const denied = await requireWebSession(request);
   if (denied) return denied;
   const { organizationId } = await context.params;
+  if (isSandboxOrganization(organizationId))
+    return new Response(null, { status: 404, headers: identityNoStore });
   if (!/^[A-Za-z0-9_-]{1,128}$/.test(organizationId))
     return new Response(null, { status: 404, headers: identityNoStore });
   try {
@@ -39,6 +45,8 @@ export async function PUT(request: Request, context: RouteContext) {
   const denied = await requireWebSession(request);
   if (denied) return denied;
   const { organizationId } = await context.params;
+  const sandboxRefusal = refuseSandboxChange(organizationId);
+  if (sandboxRefusal) return sandboxRefusal;
   if (!/^[A-Za-z0-9_-]{1,128}$/.test(organizationId))
     return new Response(null, { status: 404, headers: identityNoStore });
   const result = await readIdentityInput(request);

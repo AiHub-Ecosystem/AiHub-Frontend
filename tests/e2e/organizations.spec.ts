@@ -100,6 +100,57 @@ test("an empty roster routes to the organizations list", async ({
   await expect(
     page.getByRole("heading", { name: "Organizations" })
   ).toBeVisible();
+  await expect(page.getByText("Chưa có Organization production")).toBeVisible();
+});
+
+test("a new account can call the Playground in its Sandbox at once", async ({
+  page,
+  request,
+}) => {
+  await setup(request);
+  await signIn(page);
+  const first = page
+    .getByRole("list", { name: "Organizations" })
+    .getByRole("listitem")
+    .first();
+  await expect(first).toContainText("Sandbox");
+  await expect(first).toContainText("Dữ liệu mẫu");
+  await first.getByRole("link").click();
+  await expect(page).toHaveURL(/\/console\/orgs\/org_sandbox$/);
+
+  const rail = page.getByRole("navigation", { name: "Console" });
+  await expect(rail.getByRole("link", { name: "Cài đặt" })).toHaveCount(0);
+  await rail.getByRole("link", { name: "Playground" }).click();
+  // Not intercepted: the Sandbox answers here without calling EduAI.
+  await page.getByLabel("Sản phẩm").selectOption("cham-chua/writing");
+  await expect(page.getByText("Dùng Sandbox key có sẵn")).toBeVisible();
+  await page.getByRole("button", { name: "Gửi request" }).click();
+  await expect(page.getByText("200 OK")).toBeVisible();
+  await expect(page.getByText(/Chi phí: 0 đ/)).toBeVisible();
+  await expect(
+    page.locator("pre", { hasText: '"overall_band": 6.5' })
+  ).toBeVisible();
+
+  // The call just made can be found again by its request_id.
+  await page.getByRole("link", { name: "Xem log" }).click();
+  await expect(page).toHaveURL(/\/logs\?request_id=req_/);
+  await expect(page.getByText("Đã tìm thấy 1 request.")).toBeVisible();
+  const detail = page.getByRole("complementary", { name: "Chi tiết request" });
+  await expect(detail).toContainText("POST /v2/ielts/writing/task2/grade");
+  await page.keyboard.press("Escape");
+  await expect(detail).toHaveCount(0);
+
+  await rail.getByRole("link", { name: "API Keys" }).click();
+  await expect(page.getByText("Dùng được ngay")).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Tạo API key", exact: true })
+  ).toHaveCount(0);
+  await page
+    .getByRole("button", { name: "Tạo Organization production" })
+    .click();
+  await expect(
+    page.getByRole("dialog", { name: "Tạo Organization mới" })
+  ).toBeVisible();
 });
 
 test("an owner can configure identity and manage API keys", async ({
@@ -162,17 +213,319 @@ test("a member sees the roster without owner actions", async ({
   await expect(page).toHaveURL(/\/console\/orgs\/member-id$/);
   await expect(page.getByText("Vai trò: Thành viên")).toBeVisible();
   await expect(page.getByRole("button", { name: "Đổi tên" })).toHaveCount(0);
-  // Members read usage and grading quality, but manage no keys, billing or
-  // webhooks.
+  // Members read usage, but manage no keys or billing.
   const sections = page.getByRole("navigation", { name: "Console" });
   await expect(
-    sections.getByRole("link", { name: "Usage & Logs" })
+    sections.getByRole("link", { name: "Usage", exact: true })
   ).toBeVisible();
   await expect(
-    sections.getByRole("link", { name: "Chất lượng chấm" })
+    sections.getByRole("link", { name: "Logs", exact: true })
   ).toBeVisible();
   for (const name of ["API Keys", "Playground", "Billing & Credit"])
     await expect(sections.getByRole("link", { name })).toHaveCount(0);
+});
+
+test("an owner sees no invented usage, plan or invoice", async ({
+  page,
+  request,
+}) => {
+  await setup(request, [org("new-id", "New Org")]);
+  await signIn(page);
+  await expect(page).toHaveURL(/\/console\/orgs\/new-id$/);
+  await expect(
+    page.getByRole("heading", { name: "Chưa có số liệu lượt gọi" })
+  ).toBeVisible();
+  await expect(page.locator("body")).not.toContainText("Growth");
+  await expect(page.locator("body")).not.toContainText("25 lượt");
+
+  await page.goto("/app/console/orgs/new-id/usage");
+  await expect(
+    page.getByRole("heading", { name: "Chưa có số liệu usage" })
+  ).toBeVisible();
+
+  await page.goto("/app/console/orgs/new-id/logs");
+  await expect(
+    page.getByRole("heading", { name: "Chưa có dữ liệu log" })
+  ).toBeVisible();
+  await expect(page.locator("main")).not.toContainText("req_");
+
+  await page.goto("/app/console/orgs/new-id/billing");
+  await expect(
+    page.getByRole("heading", { name: "Chưa có hoá đơn" })
+  ).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Chưa mở bán gói" })
+  ).toBeVisible();
+  await expect(page.locator("main")).not.toContainText("₫");
+  await expect(page.locator("body")).not.toContainText("Growth");
+  await expect(page.locator("body")).not.toContainText("INV-");
+
+  for (const hidden of ["quality", "webhooks"]) {
+    const response = await page.goto(`/app/console/orgs/new-id/${hidden}`);
+    expect(response?.status()).toBe(404);
+  }
+});
+
+test("the Writing curl carries the key variable and a fresh idempotency key", async ({
+  page,
+  request,
+}) => {
+  await setup(request, [org("curl-id", "Curl Org")]);
+  await signIn(page);
+  await expect(page).toHaveURL(/\/console\/orgs\/curl-id$/);
+  await page.goto("/app/console/orgs/curl-id/ielts/cham-chua/writing");
+  await waitForHydration(page);
+  const curl = page.locator("pre", { hasText: "curl --request POST" });
+  await expect(curl).toContainText(`X-API-Key: '"$API_KEY"`);
+  const uuid = /Idempotency-Key: ([0-9a-f-]{36})'/;
+  const first = (await curl.innerText()).match(uuid)?.[1];
+  expect(first).toBeTruthy();
+  await page.getByLabel("Body (JSON)").fill('{"essay":"changed"}');
+  await expect(curl).toContainText('{"essay":"changed"}');
+  expect((await curl.innerText()).match(uuid)?.[1]).not.toBe(first);
+});
+
+test("Speaking plays the sample in Sandbox and uploads a file in Production", async ({
+  page,
+  request,
+}) => {
+  await setup(request, [org("audio-id", "Audio Org")]);
+  await signIn(page);
+  await expect(page).toHaveURL(/\/console\/orgs\/audio-id$/);
+  await page.route("https://s3.wispace.app/**", (route) => route.abort());
+  let sent = "";
+  await page.route("**/app/api/playground/request", async (route) => {
+    sent = route.request().postDataBuffer()?.toString("latin1") ?? "";
+    await route.fulfill({
+      json: {
+        status: 200,
+        statusText: "OK",
+        elapsedMs: 1200,
+        requestId: "req_01MA8YF8R032H8YJP4QWQQZ995",
+        contentType: "application/json",
+        body: '{"data":{"ok":true}}',
+        truncated: false,
+      },
+    });
+  });
+  await page.goto("/app/console/orgs/audio-id/ielts/cham-chua/speaking");
+  await waitForHydration(page);
+  await expect(page.getByLabel("Nghe file audio mẫu")).toHaveAttribute(
+    "src",
+    /\/speaking-answers\/part-1\/.+\.webm$/
+  );
+
+  await page.getByRole("button", { name: "Production", exact: true }).click();
+  await page.getByLabel("API key Production").fill("aihub_prod_test");
+  const send = page.getByRole("button", { name: "Gửi request" });
+  await expect(page.getByText("Chọn file audio để gửi.")).toBeVisible();
+  await expect(send).toBeDisabled();
+  const picker = page.getByLabel("Chọn file audio");
+  await picker.setInputFiles({
+    name: "notes.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.alloc(200, "a"),
+  });
+  await expect(page.getByText(/File phải là WAV/)).toBeVisible();
+  await picker.setInputFiles({
+    name: "my-answer.mp3",
+    mimeType: "audio/mpeg",
+    buffer: Buffer.alloc(200, "a"),
+  });
+  await expect(page.getByLabel("Nghe lại file đã chọn")).toBeVisible();
+  await expect(page.locator("pre", { hasText: "curl" })).toContainText(
+    "audio=@my-answer.mp3"
+  );
+  await page.getByLabel(/Tôi hiểu request này chạy trên Production/).check();
+  await send.click();
+  await expect(page.getByText("200 OK")).toBeVisible();
+  expect(sent).toContain('name="audio"; filename="my-answer.mp3"');
+  expect(sent).toContain('"environment":"production"');
+});
+
+test("the Speaking question list shows a card to listen to each question", async ({
+  page,
+  request,
+}) => {
+  await setup(request, [org("cards-id", "Cards Org")]);
+  await signIn(page);
+  await expect(page).toHaveURL(/\/console\/orgs\/cards-id$/);
+  await page.route("https://s3.wispace.app/**", (route) =>
+    route.fulfill({ status: 403 })
+  );
+  // The test browser has no voices; keep what the page asks it to say.
+  await page.addInitScript(() => {
+    const spoken: string[] = [];
+    Object.assign(window, { spoken });
+    window.speechSynthesis.speak = (utterance) => {
+      spoken.push(`${utterance.lang} ${utterance.text}`);
+    };
+  });
+  const prompt = "Do you enjoy living in your city?";
+  await page.route("**/app/api/playground/request", (route) =>
+    route.fulfill({
+      json: {
+        status: 200,
+        statusText: "OK",
+        elapsedMs: 400,
+        requestId: "req_01MA8YF8R032H8YJP4QWQQZ995",
+        contentType: "application/json",
+        body: JSON.stringify({
+          data: {
+            part: 1,
+            questions: [
+              {
+                question_id: "p1_city",
+                part: 1,
+                prompt_text: prompt,
+                audio_url: "https://s3.wispace.app/a.webm?X-Amz-Expires=900",
+              },
+            ],
+          },
+        }),
+        truncated: false,
+      },
+    })
+  );
+  await page.goto("/app/console/orgs/cards-id/ielts/kho-de/speaking");
+  await waitForHydration(page);
+  await page.getByRole("button", { name: "Gửi request" }).click();
+  const response = page.getByRole("region", { name: "Response", exact: true });
+  await expect(response.getByRole("listitem")).toContainText(prompt);
+  await response
+    .getByRole("button", { name: `Đọc đề bằng giọng máy: ${prompt}` })
+    .click();
+  const stopReading = response.getByRole("button", {
+    name: `Dừng đọc đề bằng giọng máy: ${prompt}`,
+  });
+  await expect(stopReading).toBeVisible();
+  expect(
+    await page.evaluate(
+      () => (window as unknown as { spoken: string[] }).spoken
+    )
+  ).toEqual([`en-GB ${prompt}`]);
+  // Playing the answer stops the reading, so the two never overlap.
+  await response
+    .getByRole("button", { name: `Nghe câu trả lời mẫu: ${prompt}` })
+    .click();
+  await expect(stopReading).toHaveCount(0);
+  await expect(response.getByRole("alert")).toContainText(
+    "Máy chủ audio từ chối link này"
+  );
+  await response.getByRole("button", { name: "JSON" }).click();
+  await expect(response.locator("pre")).toContainText('"audio_url"');
+});
+
+test("Demo sends the request from an LMS screen and shows the result as one", async ({
+  page,
+}) => {
+  await signIn(page);
+  const base = "/app/console/orgs/org_sandbox/ielts";
+  const region = (name: string) =>
+    page.getByRole("region", { name, exact: true });
+  const openDemo = async (path: string) => {
+    await page.goto(`${base}/${path}`);
+    await waitForHydration(page);
+    await region("Code mẫu").getByRole("button", { name: "Demo" }).click();
+  };
+  const response = region("Response");
+
+  // The essay typed on the screen is the one the code and the request carry.
+  await openDemo("cham-chua/writing");
+  const essay = "People who can build, repair and maintain matter.";
+  await region("Code mẫu").getByLabel("Bài làm").fill(essay);
+  await expect(page.getByLabel("Body (JSON)")).toHaveValue(
+    new RegExp(essay, "u")
+  );
+  await region("Code mẫu").getByRole("button", { name: "Nộp bài" }).click();
+  await expect(response.getByText("200 OK")).toBeVisible();
+  await expect(response.getByText("Writing Score")).toBeVisible();
+  await expect(response).toContainText(essay);
+  await response
+    .getByRole("button", { name: "Coherence & Cohesion", exact: true })
+    .click();
+  await expect(response.getByText("Faulty Paragraphing")).toBeVisible();
+  await response.getByRole("button", { name: "JSON" }).click();
+  await expect(response.locator("pre")).toContainText('"overall_band"');
+
+  // A quiz is checked on the page, from the key in the response.
+  await openDemo("bai-tap/writing");
+  await page
+    .getByLabel("Dạng bài tập")
+    .selectOption({ label: "Trắc nghiệm một đáp án" });
+  await page.getByRole("button", { name: "Tạo bài tập" }).click();
+  await expect(response.getByText("200 OK")).toBeVisible();
+  await response.getByRole("radio", { name: /^B/u }).first().check();
+  await response.getByRole("button", { name: "Kiểm tra đáp án" }).click();
+  await expect(response.getByText("Đúng 1/2 câu")).toBeVisible();
+
+  // A written answer moves on to the grading endpoint, already filled in.
+  await page.getByLabel("Dạng bài tập").selectOption({ label: "Viết ngắn" });
+  await page.getByRole("button", { name: "Tạo bài tập" }).click();
+  await response.getByLabel("Trả lời câu 1").fill("The number is growing.");
+  await response
+    .getByRole("button", { name: "Chuyển sang chấm câu này" })
+    .click();
+  await expect(page.getByLabel("Câu trả lời", { exact: true })).toHaveValue(
+    "The number is growing."
+  );
+  await page.getByRole("button", { name: "Nộp câu trả lời" }).click();
+  await expect(response.getByText("trên 10")).toBeVisible();
+
+  // Opening a listed test leads to its exam room.
+  await openDemo("kho-de/reading");
+  await page.getByRole("button", { name: "Xem đề" }).click();
+  await expect(response.getByText("200 OK")).toBeVisible();
+  await response.getByRole("button", { name: "Làm bài" }).last().click();
+  await expect(page.getByLabel("Mã đề")).toHaveValue("2");
+  await page.getByRole("button", { name: "Bắt đầu làm bài" }).click();
+  await response.getByRole("radio", { name: "TRUE" }).check();
+  await expect(response.getByText("Đã làm 1/1")).toBeVisible();
+});
+
+test("the Playground runs /v2, Bài tập and Speaking included", async ({
+  page,
+  request,
+}) => {
+  await setup(request, [org("v2-id", "V2 Org")]);
+  await signIn(page);
+  await expect(page).toHaveURL(/\/console\/orgs\/v2-id$/);
+  const sent: Record<string, unknown>[] = [];
+  // The relay calls EduAI's real hosts, which no test may reach.
+  await page.route("**/app/api/playground/request", async (route) => {
+    sent.push(route.request().postDataJSON());
+    await route.fulfill({
+      json: {
+        status: 200,
+        statusText: "OK",
+        elapsedMs: 1200,
+        requestId: "req_01MA8YF8R032H8YJP4QWQQZ995",
+        contentType: "application/json",
+        body: '{"data":{"ok":true}}',
+        truncated: false,
+      },
+    });
+  });
+
+  for (const [path, endpoint] of [
+    ["cham-chua/writing", "/v2/ielts/writing/task2/grade"],
+    ["cham-chua/speaking", "/v2/ielts/speaking/questions/grade"],
+    ["bai-tap/writing", "/v2/ielts/writing/micro-exercises"],
+  ]) {
+    await page.goto(`/app/console/orgs/v2-id/ielts/${path}`);
+    await waitForHydration(page);
+    await expect(
+      page.locator("pre", { hasText: "curl --request POST" })
+    ).toContainText(endpoint);
+    await expect(page.locator("main")).not.toContainText("/v1/");
+    await page.getByRole("button", { name: "Gửi request" }).click();
+    await expect(page.getByText("200 OK")).toBeVisible();
+  }
+  expect(sent.map((body) => body.endpointId)).toEqual([
+    "cham-chua.writing.task2-grade",
+    "cham-chua.speaking.question-grade",
+    "bai-tap.writing.micro",
+  ]);
 });
 
 test("a suspended organization shows its status", async ({ page, request }) => {
@@ -1072,12 +1425,17 @@ test("the Organization header switches to another Organization", async ({
 
 // Its own test, in a fresh browser context: signing in again on a page that
 // just navigated can race a request still setting the old session cookie.
-test("an Organization header offers no switcher to someone in one Organization", async ({
+test("an Organization header lists the Sandbox beside someone's only Organization", async ({
   page,
   request,
 }) => {
   await setup(request, [org("switch-only", "Only Org")]);
   await signIn(page);
   await expect(organizationCrumb(page, "Only Org")).toBeVisible();
-  await expect(page.getByLabel(/^Chuyển Organization/)).toHaveCount(0);
+  await page.getByLabel(/^Chuyển Organization/).click();
+  await expect(
+    page
+      .getByRole("navigation", { name: "Organizations" })
+      .getByRole("link", { name: /Sandbox/ })
+  ).toContainText("Dữ liệu mẫu");
 });

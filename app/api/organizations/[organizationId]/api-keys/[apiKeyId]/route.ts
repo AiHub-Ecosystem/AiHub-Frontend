@@ -11,6 +11,7 @@ import {
   validApiKeyId,
   validOrganizationId,
 } from "@/lib/organization-api-keys-bff";
+import { refuseSandboxChange } from "@/lib/sandbox-organization";
 
 type RouteContext = {
   params: Promise<{ organizationId: string; apiKeyId: string }>;
@@ -22,6 +23,8 @@ export async function DELETE(request: Request, context: RouteContext) {
   const denied = await requireWebSession(request);
   if (denied) return denied;
   const { organizationId, apiKeyId } = await context.params;
+  const sandboxRefusal = refuseSandboxChange(organizationId);
+  if (sandboxRefusal) return sandboxRefusal;
   if (!validOrganizationId(organizationId) || !validApiKeyId(apiKeyId))
     return new Response(null, { status: 404, headers: apiKeyNoStore });
 
