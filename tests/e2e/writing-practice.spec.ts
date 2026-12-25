@@ -10,6 +10,8 @@ import { waitForHydration } from "./hydration";
 const mockUrl = "http://127.0.0.1:3101";
 const apiKey = "aihub_sandbox_" + "A".repeat(43);
 const appUrl = "http://127.0.0.1:3100";
+const secondAppUrl = "http://127.0.0.1:3105";
+const productionKey = "aihub_prod_e2e_production_key";
 const longExerciseId = "323e4567-e89b-42d3-a456-426614174000";
 const exerciseId = "123e4567-e89b-42d3-a456-426614174000";
 const declaredUser = "00000000-0000-4000-8000-000000000001";
@@ -23,11 +25,11 @@ interface PracticeRequest {
   body: Record<string, unknown> | null;
 }
 
-async function openDemo(page: Page) {
+async function openDemo(page: Page, origin = "") {
   await page.addInitScript((identity: string) => {
     window.sessionStorage.setItem("writing-practice-identity", identity);
   }, declaredUser);
-  await page.goto("/app/demo/writing-practice");
+  await page.goto(`${origin}/app/demo/writing-practice`);
   await waitForHydration(page);
   await page.getByLabel("API key").fill(apiKey);
 }
@@ -273,7 +275,7 @@ test("a standalone Long Writing exercise is created, graded, submitted and reope
 test("an environment without an iframe says so and creates nothing", async ({
   page,
 }) => {
-  await openDemo(page);
+  await openDemo(page, secondAppUrl);
   const create = page.getByRole("button", {
     name: "Create Long Writing exercise",
   });
@@ -282,13 +284,13 @@ test("an environment without an iframe says so and creates nothing", async ({
   await page.getByLabel("Exercise ID").fill(longExerciseId);
   await expect(create).toBeEnabled();
 
-  // Only the Sandbox embed id is configured for these tests.
+  // The second instance has a Sandbox embed id only.
   const calls: string[] = [];
   page.on("request", (item) => {
     if (item.url().includes("/app/api/demo/writing-practice/"))
       calls.push(item.url());
   });
-  await page.getByLabel("API key").fill("aihub_prod_e2e_production_key");
+  await page.getByLabel("API key").fill(productionKey);
   await expect(
     page.getByText("Writing practice is not open for Production API keys yet.")
   ).toBeVisible();
@@ -301,6 +303,40 @@ test("an environment without an iframe says so and creates nothing", async ({
     page.getByRole("button", { name: "Reopen by ID" })
   ).toBeDisabled();
   expect(calls).toEqual([]);
+});
+
+test("a Production key sends nothing until its charges are confirmed", async ({
+  page,
+}) => {
+  await openDemo(page);
+  const create = page.getByRole("button", { name: "Create or reopen" });
+  const confirm = page.getByRole("checkbox", { name: /real charges/ });
+  const frame = page.frameLocator("iframe");
+  await expect(confirm).toHaveCount(0);
+  await create.click();
+  await expect(frame.getByRole("button", { name: /submit/i })).toBeVisible();
+
+  const environments: (string | undefined)[] = [];
+  page.on("request", (item) => {
+    if (item.url().includes("/app/api/demo/writing-practice/"))
+      environments.push(item.headers()["x-demo-environment"]);
+  });
+  await page.getByLabel("API key").fill(productionKey);
+  await expect(page.getByText("Confirm the Production charges")).toBeVisible();
+  await expect(page.locator("iframe")).toHaveCount(0);
+  await expect(create).toBeDisabled();
+  expect(environments).toEqual([]);
+
+  await confirm.check();
+  // The Sandbox exercise must not come back under the Production key.
+  await expect(frame.getByText("Waiting for the practice item")).toBeVisible();
+  await create.click();
+  await expect(frame.getByRole("button", { name: /submit/i })).toBeVisible();
+  expect(new Set(environments)).toEqual(new Set(["production"]));
+
+  await page.getByLabel("API key").fill(`${productionKey}_2`);
+  await expect(confirm).not.toBeChecked();
+  await expect(create).toBeDisabled();
 });
 
 test("the proxied iframe keeps AIHUB's frame policy", async ({ request }) => {

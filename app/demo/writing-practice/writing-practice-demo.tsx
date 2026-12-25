@@ -151,12 +151,16 @@ export function WritingPracticeDemo({
   /** Environments with a configured embed id. */
   readonly embedEnvironments: readonly DemoEnvironment[];
 }) {
-  const { state, setApiKey } = useDemoSession();
+  const { state, setApiKey, acknowledgeProduction } = useDemoSession();
   const apiKey = state.apiKey;
   const environment =
     demoEnvironmentHintFromApiKey(apiKey.trim()) ?? state.environment;
   // Without an iframe an exercise could be paid for but never answered.
-  const canPractise = embedEnvironments.includes(environment);
+  const isOpen = embedEnvironments.includes(environment);
+  // ADR-0018: no Production request before the visitor accepts the charges. The
+  // session drops the acknowledgement whenever the key changes.
+  const canPractise =
+    isOpen && (environment !== "production" || state.productionAcknowledged);
   // The Declared User ID is not a credential: it survives a reload in this
   // tab so the reopened exercise is the same learner's, and a new tab gets a
   // new one. The API key stays memory-only (ADR-0018).
@@ -186,6 +190,11 @@ export function WritingPracticeDemo({
   useEffect(() => {
     credentials.current = { apiKey, environment, userIdentity };
   }, [apiKey, environment, userIdentity]);
+
+  // An exercise belongs to one environment; the next one's frame must not get it.
+  useEffect(() => {
+    openExercise.current = undefined;
+  }, [environment]);
 
   // The BFF serves the iframe from this site's own origin (ADR-0028), so the
   // embed origin and the parent origin are the same.
@@ -448,6 +457,23 @@ export function WritingPracticeDemo({
                 onChange={(event) => setApiKey(event.target.value)}
               />
             </div>
+            {isOpen && environment === "production" && (
+              <div className="aihub-callout writing-practice-billing">
+                <p>
+                  This is a Production key. Creating and grading exercises can
+                  incur real charges for your organization.
+                </p>
+                <label className="aihub-check">
+                  <input
+                    type="checkbox"
+                    checked={state.productionAcknowledged}
+                    disabled={state.productionAcknowledged}
+                    onChange={acknowledgeProduction}
+                  />
+                  I understand that these requests can incur real charges.
+                </label>
+              </div>
+            )}
             <div className="aihub-fieldset">
               <label className="aihub-fieldset-label" htmlFor="wp-user-id">
                 Declared User ID
@@ -587,11 +613,13 @@ export function WritingPracticeDemo({
             <p role="status" className="aihub-callout writing-practice-status">
               {status}
             </p>
-            {!canPractise ? (
+            {!isOpen ? (
               <p>
                 Writing practice is not open for{" "}
                 {demoEnvironmentName(environment)} API keys yet.
               </p>
+            ) : !canPractise ? (
+              <p>Confirm the Production charges to start practising.</p>
             ) : (
               // The parent origin exists only in the browser; a server-rendered
               // URL would carry an empty `parent` and the bundle refuses to load.
