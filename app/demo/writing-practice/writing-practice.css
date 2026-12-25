@@ -1,0 +1,56 @@
+/* Only what aihub.css does not already provide for this page. */
+.writing-practice-group {
+  margin-top: 28px;
+  padding-top: 24px;
+  border-top: 1px solid var(--aihub-line);
+}
+
+.aihub .writing-practice-group .aihub-category-name {
+  margin-bottom: 16px;
+  font-size: 18px;
+}
+
+.writing-practice-group fieldset {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+}
+
+.writing-practice-checks {
+  display: grid;
+  gap: 10px;
+}
+
+.writing-practice-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.writing-practice-row .aihub-select {
+  flex: 1 1 160px;
+  width: auto;
+  min-width: 0;
+}
+
+.writing-practice-status {
+  margin: 0 0 16px;
+  overflow-wrap: anywhere;
+}
+
+.writing-practice-status:empty {
+  display: none;
+}
+
+.writing-practice-frame {
+  display: block;
+  width: 100%;
+  border: 1px solid var(--aihub-line);
+  border-radius: 12px;
+  background: #fff;
+}
+
+.aihub .writing-practice-intro {
+  margin-bottom: 24px;
+  line-height: 1.5;
+}

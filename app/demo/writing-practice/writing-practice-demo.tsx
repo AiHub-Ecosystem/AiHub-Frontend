@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
@@ -399,141 +400,202 @@ export function WritingPracticeDemo({
     errorCodes.length <= LONG_WRITING_ERROR_LIMITS.max;
 
   return (
-    <main>
-      <h1>Writing practice (iframe demo)</h1>
-      <p>
-        The BFF creates the session UUID and the idempotency keys, keeps them
-        server-side, serves the iframe from this site, and relays to EduAI; the
-        iframe never receives answer keys, rubrics or the API key.
-      </p>
-      <label>
-        API key{" "}
-        <input
-          type="password"
-          autoComplete="off"
-          value={apiKey}
-          onChange={(event) => setApiKey(event.target.value)}
-        />
-      </label>{" "}
-      <label>
-        Declared User ID{" "}
-        <input
-          value={userIdentity}
-          onChange={(event) => setUserIdentity(event.target.value)}
-        />
-      </label>{" "}
-      <label>
-        Exercise index{" "}
-        <input
-          type="number"
-          min={1}
-          value={exerciseIndex}
-          onChange={(event) => setExerciseIndex(Number(event.target.value))}
-        />
-      </label>{" "}
-      <button
-        type="button"
-        disabled={creating}
-        onClick={() =>
-          create("exercises", {
-            exerciseIndex,
-            topic: "Environment",
-            writingTask: 2,
-            criterion: "coherence_cohesion",
-            errorCode: "CC03",
-          })
-        }
-      >
-        Create or reopen
-      </button>
-      <fieldset>
-        <legend>Standalone Long Writing</legend>
-        <label>
-          Writing task{" "}
-          <select
-            value={writingTask}
-            onChange={(event) => {
-              setWritingTask(event.target.value === "1" ? 1 : 2);
-              setErrorCodes([]);
-            }}
-          >
-            <option value={1}>Task 1</option>
-            <option value={2}>Task 2</option>
-          </select>
-        </label>
-        <p>
-          Choose {LONG_WRITING_ERROR_LIMITS.min} to{" "}
-          {LONG_WRITING_ERROR_LIMITS.max} errors to practise.
-        </p>
-        {longErrors.map((error) => (
-          <label key={error.errorCode} style={{ display: "block" }}>
-            <input
-              type="checkbox"
-              checked={errorCodes.includes(error.errorCode)}
-              onChange={(event) =>
-                setErrorCodes(
-                  event.target.checked
-                    ? [...errorCodes, error.errorCode]
-                    : errorCodes.filter((code) => code !== error.errorCode)
-                )
-              }
-            />{" "}
-            {error.label}
-          </label>
-        ))}
-        <button
-          type="button"
-          disabled={!canCreateLong}
-          onClick={() =>
-            create("long-writing-exercises", { writingTask, errorCodes })
-          }
-        >
-          Create Long Writing exercise
-        </button>
-      </fieldset>
-      <label>
-        Exercise ID{" "}
-        <input
-          value={reopenId}
-          onChange={(event) => setReopenId(event.target.value.trim())}
-        />
-      </label>{" "}
-      <button
-        type="button"
-        disabled={creating || reopenId === ""}
-        onClick={() =>
-          reopen(reopenId).catch((error: BffError) =>
-            setStatus(`Reopen failed: ${error.code}`)
-          )
-        }
-      >
-        Reopen by ID
-      </button>
-      <p role="status">{status}</p>
-      {!embedEnvironments.includes(environment) ? (
-        <p>
-          Set AIHUB_{environment.toUpperCase()}_WRITING_EMBED_ID to the embed
-          configuration id issued by the operator to load the iframe.
-        </p>
-      ) : (
-        // The parent origin exists only in the browser; a server-rendered
-        // URL would carry an empty `parent` and the bundle refuses to load.
-        siteOrigin && (
-          <iframe
-            ref={(element) => {
-              frame.current = element;
-            }}
-            title="Writing practice exercise"
-            src={`/app/embed/${environment}/writing-micro/v1/index.html?parent=${encodeURIComponent(siteOrigin)}`}
-            // Without allow-same-origin the frame's origin is opaque and the
-            // exact-origin checks on both sides would refuse every message.
-            // Served from this origin the sandbox does not isolate it, so the
-            // bundle is trusted like the site's own scripts (ADR-0028).
-            sandbox="allow-scripts allow-same-origin"
-            style={{ width: "100%", height: 480, border: "1px solid #ccc" }}
-          />
-        )
-      )}
-    </main>
+    <div className="aihub">
+      <main className="aihub-shell">
+        <nav className="aihub-crumbs-static">
+          <Link href="/demo">Demo</Link>
+          <span aria-hidden="true">/</span>
+          <span>Writing practice</span>
+        </nav>
+        <div className="aihub-split">
+          <div className="aihub-split-left">
+            <h1 className="aihub-title">Writing practice</h1>
+            <p className="aihub-sublabel writing-practice-intro">
+              Create an exercise here, then answer it in the iframe. The iframe
+              never receives the API key, answer keys or rubrics.
+            </p>
+
+            <div className="aihub-fieldset">
+              <label className="aihub-fieldset-label" htmlFor="wp-api-key">
+                API key
+              </label>
+              <input
+                id="wp-api-key"
+                className="aihub-select"
+                type="password"
+                autoComplete="off"
+                value={apiKey}
+                onChange={(event) => setApiKey(event.target.value)}
+              />
+            </div>
+            <div className="aihub-fieldset">
+              <label className="aihub-fieldset-label" htmlFor="wp-user-id">
+                Declared User ID
+              </label>
+              <input
+                id="wp-user-id"
+                className="aihub-select"
+                value={userIdentity}
+                onChange={(event) => setUserIdentity(event.target.value)}
+              />
+            </div>
+
+            <section className="writing-practice-group">
+              <h2 className="aihub-category-name">Long Writing</h2>
+              <div className="aihub-fieldset">
+                <label className="aihub-fieldset-label" htmlFor="wp-task">
+                  Writing task
+                </label>
+                <select
+                  id="wp-task"
+                  className="aihub-select"
+                  value={writingTask}
+                  onChange={(event) => {
+                    setWritingTask(event.target.value === "1" ? 1 : 2);
+                    setErrorCodes([]);
+                  }}
+                >
+                  <option value={1}>Task 1</option>
+                  <option value={2}>Task 2</option>
+                </select>
+              </div>
+              <fieldset className="aihub-fieldset">
+                <legend className="aihub-fieldset-label">
+                  Errors to practise{" "}
+                  <span className="aihub-fieldset-hint">
+                    (choose {LONG_WRITING_ERROR_LIMITS.min} to{" "}
+                    {LONG_WRITING_ERROR_LIMITS.max})
+                  </span>
+                </legend>
+                <div className="writing-practice-checks">
+                  {longErrors.map((error) => (
+                    <label className="aihub-check" key={error.errorCode}>
+                      <input
+                        type="checkbox"
+                        checked={errorCodes.includes(error.errorCode)}
+                        onChange={(event) =>
+                          setErrorCodes(
+                            event.target.checked
+                              ? [...errorCodes, error.errorCode]
+                              : errorCodes.filter(
+                                  (code) => code !== error.errorCode
+                                )
+                          )
+                        }
+                      />
+                      {error.label}
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+              <button
+                type="button"
+                className="aihub-btn aihub-btn--accent"
+                disabled={!canCreateLong}
+                onClick={() =>
+                  create("long-writing-exercises", { writingTask, errorCodes })
+                }
+              >
+                Create Long Writing exercise
+              </button>
+            </section>
+
+            <section className="writing-practice-group">
+              <h2 className="aihub-category-name">Practice session</h2>
+              <label className="aihub-fieldset-label" htmlFor="wp-index">
+                Exercise index
+              </label>
+              <div className="writing-practice-row">
+                <input
+                  id="wp-index"
+                  className="aihub-select"
+                  type="number"
+                  min={1}
+                  value={exerciseIndex}
+                  onChange={(event) =>
+                    setExerciseIndex(Number(event.target.value))
+                  }
+                />
+                <button
+                  type="button"
+                  className="aihub-btn aihub-btn--ghost"
+                  disabled={creating}
+                  onClick={() =>
+                    create("exercises", {
+                      exerciseIndex,
+                      topic: "Environment",
+                      writingTask: 2,
+                      criterion: "coherence_cohesion",
+                      errorCode: "CC03",
+                    })
+                  }
+                >
+                  Create or reopen
+                </button>
+              </div>
+            </section>
+
+            <section className="writing-practice-group">
+              <h2 className="aihub-category-name">Saved exercise</h2>
+              <label className="aihub-fieldset-label" htmlFor="wp-reopen">
+                Exercise ID
+              </label>
+              <div className="writing-practice-row">
+                <input
+                  id="wp-reopen"
+                  className="aihub-select"
+                  value={reopenId}
+                  onChange={(event) => setReopenId(event.target.value.trim())}
+                />
+                <button
+                  type="button"
+                  className="aihub-btn aihub-btn--ghost"
+                  disabled={creating || reopenId === ""}
+                  onClick={() =>
+                    reopen(reopenId).catch((error: BffError) =>
+                      setStatus(`Reopen failed: ${error.code}`)
+                    )
+                  }
+                >
+                  Reopen by ID
+                </button>
+              </div>
+            </section>
+          </div>
+
+          <div className="aihub-split-right">
+            <p role="status" className="aihub-callout writing-practice-status">
+              {status}
+            </p>
+            {!embedEnvironments.includes(environment) ? (
+              <p>
+                Set AIHUB_{environment.toUpperCase()}_WRITING_EMBED_ID to the
+                embed configuration id issued by the operator to load the
+                iframe.
+              </p>
+            ) : (
+              // The parent origin exists only in the browser; a server-rendered
+              // URL would carry an empty `parent` and the bundle refuses to load.
+              siteOrigin && (
+                <iframe
+                  ref={(element) => {
+                    frame.current = element;
+                  }}
+                  title="Writing practice exercise"
+                  src={`/app/embed/${environment}/writing-micro/v1/index.html?parent=${encodeURIComponent(siteOrigin)}`}
+                  // Without allow-same-origin the frame's origin is opaque and the
+                  // exact-origin checks on both sides would refuse every message.
+                  // Served from this origin the sandbox does not isolate it, so the
+                  // bundle is trusted like the site's own scripts (ADR-0028).
+                  sandbox="allow-scripts allow-same-origin"
+                  className="writing-practice-frame"
+                  style={{ height: 480 }}
+                />
+              )
+            )}
+          </div>
+        </div>
+      </main>
+    </div>
   );
 }
