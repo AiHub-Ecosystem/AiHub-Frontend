@@ -10,9 +10,11 @@ const version = readFileSync(
   "utf8"
 ).trim();
 const bundleDir = resolve(__dirname, "..", version);
-const parentOrigin = "http://127.0.0.1:43151";
-const bundleOrigin = "http://127.0.0.1:43150";
-const foreignOrigin = "http://127.0.0.1:43152";
+// Below 32768: Linux hands out higher ports to outgoing connections, so a fixed
+// one can already be taken.
+const parentOrigin = "http://127.0.0.1:3151";
+const bundleOrigin = "http://127.0.0.1:3150";
+const foreignOrigin = "http://127.0.0.1:3152";
 // ADR-0254 decision 29: the bundle only works if served under this policy.
 const csp = `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; frame-ancestors ${parentOrigin}; base-uri 'none'; form-action 'none'`;
 const vectorFile = JSON.parse(
