@@ -11,11 +11,21 @@ import {
   readDemoUserIdentity,
   resolveDemoBaseUrl,
 } from "@/lib/demo-gateway";
+import {
+  LONG_WRITING_ERROR_LIMITS,
+  LONG_WRITING_EXERCISES,
+} from "@/data/writing-long-exercise";
+import {
+  isProxiedImageUrl,
+  practiceImagePath,
+} from "@/lib/writing-practice-image";
 import { canRetryAutomatically } from "@/lib/writing-practice-relay";
 import {
+  forgetPending,
   listPending,
   reservePending,
   settlePending,
+  type PendingOperation,
   type PracticeSession,
 } from "@/lib/writing-practice-store";
 
@@ -122,7 +132,11 @@ async function upstream(
       signal: AbortSignal.any([request.signal, AbortSignal.timeout(60_000)]),
     });
   } catch {
-    throw new PracticeBoundaryError("AI_SERVICE_UNAVAILABLE");
+    if (request.signal.aborted) {
+      throw new PracticeBoundaryError("AI_SERVICE_UNAVAILABLE");
+    }
+    // AIHUB may have finished the work, so the caller retries with its key.
+    throw new PracticeUpstreamError("AI_SERVICE_UNAVAILABLE", 503, true);
   }
   const payload: unknown = await response.json().catch(() => null);
   if (!response.ok) {
@@ -209,19 +223,36 @@ export function parseCreateExerciseBody(
   };
 }
 
+const DISPLAY_META = [
+  "id",
+  "type",
+  "exercise_id",
+  "topic",
+  "instruction",
+  "difficulty",
+  "number_of_questions",
+];
+
 /**
  * The browser never receives answer material (ADR-0254 decisions 1 and
  * 32): each row keeps its number, text, image, and what its control renders
- * from. Explanations and keys are dropped too, because they commonly
- * restate the answer.
+ * from. Explanations, keys, sample answers and rubrics are dropped because
+ * they restate the answer; only listed fields pass, so a new upstream field
+ * stays on the server until someone decides to show it.
  */
 export function stripExerciseData(data: Record<string, unknown>) {
   const exercise = data["exercise"];
-  if (!isRecord(data["meta"]) || !Array.isArray(exercise)) {
+  const meta = data["meta"];
+  if (!isRecord(meta) || !Array.isArray(exercise)) {
     throw new PracticeBoundaryError("AI_SERVICE_CONTRACT_VIOLATION");
   }
   return {
-    meta: data["meta"],
+    meta: Object.fromEntries(
+      DISPLAY_META.filter((name) => meta[name] !== undefined).map((name) => [
+        name,
+        meta[name],
+      ])
+    ),
     exercise: exercise.map((row) => {
       if (!isRecord(row)) {
         throw new PracticeBoundaryError("AI_SERVICE_CONTRACT_VIOLATION");
@@ -249,33 +280,59 @@ function exerciseIdOf(data: Record<string, unknown>) {
     : null;
 }
 
-export async function createOrReopenPracticeExercise(
+/**
+ * Makes `data` the exercise this session acts on and returns what the browser
+ * may see of it, with question images pointed at this site's own relay.
+ */
+function openExercise(session: PracticeSession, data: Record<string, unknown>) {
+  const exerciseId = exerciseIdOf(data);
+  if (exerciseId === null) {
+    throw new PracticeBoundaryError("AI_SERVICE_CONTRACT_VIOLATION");
+  }
+  const stripped = stripExerciseData(data);
+  const images = new Map<number, string>();
+  const exercise = stripped.exercise.map((row) => {
+    const questionNo = row.questions_no;
+    if (
+      typeof questionNo !== "number" ||
+      !isProxiedImageUrl(row.question_image)
+    )
+      return row;
+    images.set(questionNo, row.question_image);
+    return {
+      ...row,
+      question_image: practiceImagePath(exerciseId, questionNo),
+    };
+  });
+  const type = stripped.meta["type"];
+  session.exerciseId = exerciseId;
+  session.exerciseType = typeof type === "string" ? type : null;
+  session.images = images;
+  return { ...stripped, exercise };
+}
+
+/** Where a reserved operation is sent, for its first dispatch and a replay. */
+function operationPath(session: PracticeSession, operation: PendingOperation) {
+  const exercise = `/v2/ielts/writing/practice-exercises/${operation.exerciseId.toLowerCase()}`;
+  switch (operation.kind) {
+    case "create":
+      return `/v2/ielts/writing/practice-sessions/${session.sessionId}/micro-exercises`;
+    case "create_long":
+      return "/v2/ielts/writing/long-writing-exercises";
+    case "grade":
+      return `${exercise}/grades`;
+    case "attempt":
+      return `${exercise}/attempts`;
+  }
+}
+
+/** Sends a reserved create until it is stored, always with its own key. */
+async function dispatchCreate(
   request: Request,
   session: PracticeSession,
-  rawBody: unknown
+  operation: PendingOperation
 ) {
-  const body = parseCreateExerciseBody(rawBody);
   const { apiKey, userIdentity, baseUrl } = credentials(request);
-  const upstreamBody = {
-    exercise_index: body.exerciseIndex,
-    topic: body.topic,
-    writing_task: body.writingTask,
-    criterion: body.criterion,
-    error_code: body.errorCode,
-  };
-  // The slot carries the request's content, so changing the topic or
-  // criterion is a new operation rather than a replay of the old one.
-  const digest = createHash("sha256")
-    .update(JSON.stringify(upstreamBody))
-    .digest("hex")
-    .slice(0, 16);
-  const operation = reservePending(session, {
-    kind: "create",
-    slot: `create:${body.exerciseIndex}:${digest}`,
-    key: randomUUID(),
-    exerciseId: "",
-    body: upstreamBody,
-  });
   const data = await dispatchWithRetry(CREATE_DEADLINE_MS, async () => {
     if (operation.result !== null) return operation.result;
     const result = await upstream(
@@ -283,7 +340,7 @@ export async function createOrReopenPracticeExercise(
       baseUrl,
       apiKey,
       userIdentity,
-      `/v2/ielts/writing/practice-sessions/${session.sessionId}/micro-exercises`,
+      operationPath(session, operation),
       {
         method: "POST",
         idempotencyKey: operation.key,
@@ -293,20 +350,102 @@ export async function createOrReopenPracticeExercise(
     settlePending(session, operation.slot, result);
     return result;
   });
-  const exerciseId = exerciseIdOf(data);
-  if (exerciseId === null) {
-    throw new PracticeBoundaryError("AI_SERVICE_CONTRACT_VIOLATION");
-  }
-  session.exerciseId = exerciseId;
-  return stripExerciseData(data);
+  return openExercise(session, data);
 }
 
-export async function readPracticeExercise(
+function bodyDigest(body: Record<string, unknown>) {
+  return createHash("sha256")
+    .update(JSON.stringify(body))
+    .digest("hex")
+    .slice(0, 16);
+}
+
+export async function createOrReopenPracticeExercise(
   request: Request,
-  exerciseId: string
+  session: PracticeSession,
+  rawBody: unknown
 ) {
+  const body = parseCreateExerciseBody(rawBody);
+  const upstreamBody = {
+    exercise_index: body.exerciseIndex,
+    topic: body.topic,
+    writing_task: body.writingTask,
+    criterion: body.criterion,
+    error_code: body.errorCode,
+  };
+  // The slot carries the request's content, so changing the topic or
+  // criterion is a new operation rather than a replay of the old one.
+  const operation = reservePending(session, {
+    kind: "create",
+    slot: `create:${body.exerciseIndex}:${bodyDigest(upstreamBody)}`,
+    key: randomUUID(),
+    exerciseId: "",
+    body: upstreamBody,
+  });
+  return dispatchCreate(request, session, operation);
+}
+
+/** The errors are named by code; their text comes from the server's own set. */
+export function parseCreateLongWritingBody(input: unknown) {
+  const writingTask = isRecord(input) ? input["writingTask"] : undefined;
+  const errorCodes = isRecord(input) ? input["errorCodes"] : undefined;
+  if (
+    (writingTask !== 1 && writingTask !== 2) ||
+    !Array.isArray(errorCodes) ||
+    errorCodes.length < LONG_WRITING_ERROR_LIMITS.min ||
+    errorCodes.length > LONG_WRITING_ERROR_LIMITS.max ||
+    new Set(errorCodes).size !== errorCodes.length
+  ) {
+    throw new PracticeBoundaryError("INVALID_REQUEST");
+  }
+  const source = LONG_WRITING_EXERCISES[writingTask];
+  // Published order, so choosing the same errors in another order is the
+  // same request.
+  const errors = source.errors.filter((error) =>
+    errorCodes.includes(error.errorCode)
+  );
+  if (errors.length !== errorCodes.length) {
+    throw new PracticeBoundaryError("INVALID_REQUEST");
+  }
+  return {
+    topic: source.topic,
+    writing_task: writingTask,
+    errors: errors.map((error) => ({
+      criterion: error.criterion,
+      error_code: error.errorCode,
+      prompt: source.prompt,
+      question_type: source.questionType,
+      ...(source.imageUrl === null ? {} : { image_url: source.imageUrl }),
+      comments: [{ quote: error.quote, explanation: error.explanation }],
+    })),
+  };
+}
+
+export async function createLongWritingExercise(
+  request: Request,
+  session: PracticeSession,
+  rawBody: unknown
+) {
+  const body = parseCreateLongWritingBody(rawBody);
+  const slot = `create_long:${bodyDigest(body)}`;
+  // An unfinished create keeps its key, so asking again cannot generate a
+  // second exercise. Once stored, asking again is a request for a new one.
+  if (listPending(session).some((item) => item.slot === slot && item.result)) {
+    forgetPending(session, slot);
+  }
+  const operation = reservePending(session, {
+    kind: "create_long",
+    slot,
+    key: randomUUID(),
+    exerciseId: "",
+    body,
+  });
+  return dispatchCreate(request, session, operation);
+}
+
+async function readPracticeExercise(request: Request, exerciseId: string) {
   const { apiKey, userIdentity, baseUrl } = credentials(request);
-  const data = await upstream(
+  return upstream(
     request,
     baseUrl,
     apiKey,
@@ -314,7 +453,22 @@ export async function readPracticeExercise(
     `/v2/ielts/writing/practice-exercises/${exerciseId.toLowerCase()}`,
     { method: "GET" }
   );
-  return stripExerciseData(data);
+}
+
+/** Reopens one stored exercise with its attempt history (ADR-0254 d10, d21). */
+export async function reopenPracticeExercise(
+  request: Request,
+  session: PracticeSession,
+  exerciseId: string
+) {
+  if (!UUID.test(exerciseId)) {
+    throw new PracticeBoundaryError("INVALID_REQUEST");
+  }
+  const data = await readPracticeExercise(request, exerciseId);
+  const history = await readPracticeAttemptHistory(request, exerciseId);
+  // Only after both reads: a failed reopen must not point later grade and
+  // submit calls at an exercise this session never loaded.
+  return { exercise: openExercise(session, data), attempts: history.attempts };
 }
 
 /**
@@ -380,19 +534,13 @@ export async function replayPendingOperations(
   }> = [];
   for (const operation of listPending(session)) {
     if (operation.result !== null) continue;
-    const path =
-      operation.kind === "create"
-        ? `/v2/ielts/writing/practice-sessions/${session.sessionId}/micro-exercises`
-        : operation.kind === "grade"
-          ? `/v2/ielts/writing/practice-exercises/${operation.exerciseId.toLowerCase()}/grades`
-          : `/v2/ielts/writing/practice-exercises/${operation.exerciseId.toLowerCase()}/attempts`;
     try {
       const data = await upstream(
         request,
         baseUrl,
         apiKey,
         userIdentity,
-        path,
+        operationPath(session, operation),
         {
           method: "POST",
           idempotencyKey: operation.key,
@@ -400,8 +548,8 @@ export async function replayPendingOperations(
         }
       );
       settlePending(session, operation.slot, data);
-      if (operation.kind === "create") {
-        session.exerciseId = exerciseIdOf(data) ?? session.exerciseId;
+      if (operation.kind === "create" || operation.kind === "create_long") {
+        openExercise(session, data);
       }
       outcomes.push({ slot: operation.slot, kind: operation.kind, ok: true });
     } catch (error) {
@@ -443,9 +591,13 @@ function exerciseIdForSession(
   return sessionExerciseId;
 }
 
+const SHORT_ANSWER_LIMIT = 1500;
+const LONG_ANSWER_LIMIT = 4000;
+
 export function parseGradeQuestionBody(
   input: unknown,
-  sessionExerciseId: string | null
+  sessionExerciseId: string | null,
+  exerciseType: string | null = null
 ): GradePracticeQuestionBody {
   if (!isRecord(input)) throw new PracticeBoundaryError("INVALID_REQUEST");
   const exerciseId = exerciseIdForSession(
@@ -463,7 +615,10 @@ export function parseGradeQuestionBody(
     questionNo < 1 ||
     typeof userAnswer !== "string" ||
     userAnswer.length === 0 ||
-    userAnswer.length > 1500 ||
+    userAnswer.length >
+      (exerciseType === "long_writing"
+        ? LONG_ANSWER_LIMIT
+        : SHORT_ANSWER_LIMIT) ||
     typeof idempotencyKey !== "string" ||
     idempotencyKey.length === 0 ||
     idempotencyKey.length > 255
@@ -478,7 +633,11 @@ export async function gradePracticeQuestion(
   session: PracticeSession,
   rawBody: unknown
 ) {
-  const body = parseGradeQuestionBody(rawBody, session.exerciseId);
+  const body = parseGradeQuestionBody(
+    rawBody,
+    session.exerciseId,
+    session.exerciseType
+  );
   const { apiKey, userIdentity, baseUrl } = credentials(request);
   const operation = reservePending(session, {
     kind: "grade",
@@ -493,7 +652,7 @@ export async function gradePracticeQuestion(
     baseUrl,
     apiKey,
     userIdentity,
-    `/v2/ielts/writing/practice-exercises/${body.exerciseId.toLowerCase()}/grades`,
+    operationPath(session, operation),
     { method: "POST", idempotencyKey: operation.key, body: operation.body }
   );
   settlePending(session, operation.slot, data);
@@ -572,7 +731,7 @@ export async function submitPracticeAttempt(
     baseUrl,
     apiKey,
     userIdentity,
-    `/v2/ielts/writing/practice-exercises/${body.exerciseId.toLowerCase()}/attempts`,
+    operationPath(session, operation),
     { method: "POST", idempotencyKey: operation.key, body: operation.body }
   );
   settlePending(session, operation.slot, data);

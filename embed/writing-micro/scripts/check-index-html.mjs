@@ -15,6 +15,7 @@ const expected = `<!doctype html>
   <body>
     <main id="app"><p>Waiting for the practice item…</p></main>
     <p id="notice" role="status" hidden></p>
+    <section id="history" aria-label="Attempt history" hidden></section>
     <script type="module" src="./main.js"></script>
   </body>
 </html>

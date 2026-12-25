@@ -11,6 +11,7 @@ import path from "node:path";
 
 import { isPublicProofKey } from "../../lib/public-proof-key.mjs";
 import { createContractValidator } from "./aihub-contract.mjs";
+import { serveEmbed } from "./embed-bundle.mjs";
 
 const host = "127.0.0.1";
 // The port is overridable so a test that needs this mock (the tRPC seam spike)
@@ -277,18 +278,101 @@ function sendJson(response, status, body, headers = {}) {
 }
 
 const PRACTICE_EXERCISE_ID = "123e4567-e89b-42d3-a456-426614174000";
-const PRACTICE_SNAPSHOT = {
-  meta: {
-    id: "provider-1",
-    // short_writing renders the Grade button beside the answer area, so the
-    // browser test can drive both the grade and the submit relay.
-    type: "short_writing",
-    instruction: "Write a short answer.",
-    exercise_id: PRACTICE_EXERCISE_ID,
+const LONG_EXERCISE_ID = "323e4567-e89b-42d3-a456-426614174000";
+const PRACTICE_VECTORS = JSON.parse(
+  readFileSync(
+    new URL(
+      "../../embed/writing-micro/fixtures/practice-grading-vectors.v1.json",
+      import.meta.url
+    ),
+    "utf8"
+  )
+);
+// Exercise index 1 is short_writing, whose Grade button sits beside the answer
+// area; the next indices are the pinned objective types, answer keys included.
+const PRACTICE_EXERCISES = [
+  {
+    meta: { type: "short_writing", instruction: "Write a short answer." },
+    exercise: [
+      {
+        questions_no: 1,
+        question_text: "Summarise the paragraph.",
+        question_image: null,
+        correct: {
+          sample_answer: "E2E SAMPLE ANSWER",
+          ai_grading_rubric: "E2E RUBRIC",
+          note: null,
+        },
+      },
+    ],
   },
-  exercise: [{ questions_no: 1, question_text: "Summarise the paragraph." }],
+  ...new Map(
+    PRACTICE_VECTORS.objective.map((item) => [item.type, item.data])
+  ).values(),
+].map((data, index) => ({
+  ...data,
+  meta: {
+    ...data.meta,
+    id: `provider-${index + 1}`,
+    exercise_id: PRACTICE_EXERCISE_ID.replace(/0$/, String(index)),
+  },
   planned_types: ["short_writing", "reorder", "gap_filling"],
+}));
+const LONG_EXERCISE = {
+  meta: {
+    id: "provider-long",
+    exercise_id: LONG_EXERCISE_ID,
+    type: "long_writing",
+    ai_grading: "true",
+    error_code: ["LR03", "GRA02"],
+    difficulty: "B2",
+    topic: "Telecommunications",
+    instruction: "Write one body paragraph.",
+    number_of_questions: 2,
+  },
+  exercise: [1, 2].map((questionNo) => ({
+    questions_no: questionNo,
+    question_text: `Long question ${questionNo}`,
+    question_image:
+      questionNo === 1 ? `http://${host}:${port}/__test__/chart.png` : null,
+    explanation: "E2E EXPLANATION",
+    hint: ["Use one central idea."],
+    correct: {
+      sample_answer: "E2E SAMPLE ANSWER",
+      ai_grading_rubric: "E2E RUBRIC",
+    },
+  })),
 };
+const CHART_PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+  "base64"
+);
+const storedExercises = new Map(
+  [...PRACTICE_EXERCISES, LONG_EXERCISE].map((item) => [
+    item.meta.exercise_id,
+    item,
+  ])
+);
+/** Exercise id to its attempts, newest first, and its latest graded answers. */
+const storedAttempts = new Map();
+const gradedAnswers = new Map();
+
+/** Long Writing verifies only when every question's exact answer is graded. */
+function verifyAttempt(exercise, answers) {
+  if (exercise.meta.type !== "long_writing")
+    return {
+      status: "verified",
+      verified_score: { correct_count: 2, total: 2 },
+    };
+  const verified = exercise.exercise.every(
+    ({ questions_no: no }) =>
+      answers[no] !== undefined &&
+      gradedAnswers.get(`${exercise.meta.exercise_id}:${no}`) === answers[no]
+  );
+  return verified
+    ? { status: "verified", verified_score: { aggregate: 9 } }
+    : { status: "unverified", verified_score: null };
+}
 
 function hasTrustedDemoBffHeaders(request) {
   return (
@@ -314,6 +398,13 @@ function multipartField(body, name) {
 const server = createServer(async (request, response) => {
   const requestUrl = new URL(request.url ?? "/", `http://${host}:${port}`);
   const pathname = requestUrl.pathname;
+
+  if (serveEmbed(requestUrl, response)) return;
+  if (pathname === "/__test__/chart.png") {
+    response.writeHead(200, { "Content-Type": "image/png" });
+    response.end(CHART_PNG);
+    return;
+  }
 
   if (pathname.startsWith("/v1/") && !pathname.startsWith("/v1/auth/")) {
     const authorization = request.headers.authorization ?? "";
@@ -1769,7 +1860,7 @@ const server = createServer(async (request, response) => {
   );
 
   const practiceMatch = pathname.match(
-    /^\/v2\/ielts\/writing\/(practice-sessions\/([^/]+)\/micro-exercises|practice-exercises\/([^/]+)(?:\/(attempts|grades))?)$/
+    /^\/v2\/ielts\/writing\/(long-writing-exercises|practice-sessions\/([^/]+)\/micro-exercises|practice-exercises\/([^/]+)(?:\/(attempts|grades))?)$/
   );
   if (practiceMatch) {
     if (!hasTrustedDemoBffHeaders(request)) {
@@ -1792,7 +1883,8 @@ const server = createServer(async (request, response) => {
         typeof idempotencyKey === "string" ? idempotencyKey : null,
       body: body ?? null,
     });
-    if (practiceMatch[2] !== undefined) {
+    const isLongCreate = practiceMatch[1] === "long-writing-exercises";
+    if (isLongCreate || practiceMatch[2] !== undefined) {
       if (!idempotencyKey) {
         sendJson(response, 400, {
           error: {
@@ -1803,26 +1895,40 @@ const server = createServer(async (request, response) => {
         return;
       }
       sendJson(response, 200, {
-        data: PRACTICE_SNAPSHOT,
+        data: isLongCreate
+          ? LONG_EXERCISE
+          : PRACTICE_EXERCISES[body.exercise_index - 1],
         meta: { request_id: "req_practice_create" },
       });
       return;
     }
+    const stored = storedExercises.get(practiceMatch[3]);
+    if (!stored) {
+      sendJson(response, 404, { error: { code: "NOT_FOUND" } });
+      return;
+    }
     if (request.method === "GET" && practiceMatch[4] === undefined) {
       sendJson(response, 200, {
-        data: PRACTICE_SNAPSHOT,
+        data: stored,
         meta: { request_id: "req_practice_get" },
       });
       return;
     }
     if (request.method === "GET" && practiceMatch[4] === "attempts") {
       sendJson(response, 200, {
-        data: { attempts: [], next_cursor: null },
+        data: {
+          attempts: storedAttempts.get(practiceMatch[3]) ?? [],
+          next_cursor: null,
+        },
         meta: { request_id: "req_practice_history" },
       });
       return;
     }
     if (practiceMatch[4] === "grades") {
+      gradedAnswers.set(
+        `${practiceMatch[3]}:${body.question_no}`,
+        body.user_answer
+      );
       sendJson(response, 200, {
         data: {
           grade_id: "grade-1",
@@ -1839,18 +1945,20 @@ const server = createServer(async (request, response) => {
       return;
     }
     if (practiceMatch[4] === "attempts") {
+      const attempts = storedAttempts.get(practiceMatch[3]) ?? [];
+      const attempt = {
+        attempt_id: `attempt-${attempts.length + 1}`,
+        exercise_id: practiceMatch[3],
+        answers: body.answers,
+        reported_score: null,
+        ...verifyAttempt(stored, body.answers),
+        duration_ms: null,
+        completed_at: null,
+        server_receipt_time: "2026-12-18T00:00:00Z",
+      };
+      storedAttempts.set(practiceMatch[3], [attempt, ...attempts]);
       sendJson(response, 200, {
-        data: {
-          attempt_id: "attempt-1",
-          exercise_id: practiceMatch[3],
-          answers: body.answers,
-          reported_score: null,
-          verified_score: { correct_count: 2, total: 2 },
-          duration_ms: null,
-          completed_at: null,
-          server_receipt_time: "2026-12-18T00:00:00Z",
-          status: "verified",
-        },
+        data: attempt,
         meta: { request_id: "req_practice_attempt" },
       });
       return;

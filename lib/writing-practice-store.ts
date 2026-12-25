@@ -14,7 +14,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 
 export const WRITING_PRACTICE_COOKIE = "__Secure-aihub_writing_practice";
 
-export type PendingKind = "create" | "grade" | "attempt";
+export type PendingKind = "create" | "create_long" | "grade" | "attempt";
 
 export interface PendingOperation {
   readonly kind: PendingKind;
@@ -36,6 +36,9 @@ export interface PracticeSession {
   readonly environment: string;
   readonly keyScope: string;
   exerciseId: string | null;
+  /** The type and proxied question images of that exercise. */
+  exerciseType: string | null;
+  images: ReadonlyMap<number, string>;
   readonly pending: Map<string, PendingOperation>;
   lastUsedAt: number;
 }
@@ -110,11 +113,23 @@ export function openPracticeSession(request: Request, identity: string) {
     environment,
     keyScope: scope,
     exerciseId: null,
+    exerciseType: null,
+    images: new Map(),
     pending: new Map(),
     lastUsedAt: now,
   };
   sessions.set(token, session);
   return { token, session, isNew: true };
+}
+
+/**
+ * The session an existing cookie names, for a request that cannot carry the
+ * identity headers. It never creates one and is only for reading display data.
+ */
+export function resumePracticeSessionByCookie(request: Request) {
+  prune(Date.now());
+  const token = tokenFromRequest(request);
+  return token === null ? null : (sessions.get(token) ?? null);
 }
 
 /** The reserved operation for a slot, inserted with `key` when absent. */
@@ -142,6 +157,11 @@ export function settlePending(
 ) {
   const operation = session.pending.get(slot);
   if (operation) operation.result = result;
+}
+
+/** Drops a finished operation, so the same action can be taken anew. */
+export function forgetPending(session: PracticeSession, slot: string) {
+  session.pending.delete(slot);
 }
 
 export function listPending(session: PracticeSession) {

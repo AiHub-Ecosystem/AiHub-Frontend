@@ -1,6 +1,6 @@
 import { createSender } from "./envelope.js";
 import { isInboundType, parseEnvelope } from "./protocol.js";
-import { render } from "./render.js";
+import { render, renderHistory } from "./render.js";
 import { Session } from "./session.js";
 
 const rootElement = document.getElementById("app");
@@ -9,6 +9,7 @@ if (!rootElement) {
 }
 const root: HTMLElement = rootElement;
 const notice = document.getElementById("notice");
+const history = document.getElementById("history");
 
 function validParentOrigin(): string | null {
   const value = new URLSearchParams(window.location.search).get("parent");
@@ -43,6 +44,12 @@ const send = createSender(
 const session = new Session(send, {
   render: (snapshot) => render(root, snapshot, handlers),
   notice: showNotice,
+  history: (attempts) => {
+    if (history) {
+      renderHistory(history, attempts);
+      sendResize();
+    }
+  },
 });
 
 const handlers = {

@@ -3,6 +3,7 @@ import {
   lettersForCount,
   listOptions,
   recordOptions,
+  type AttemptSummary,
   type ExerciseType,
   type Snapshot,
   type SnapshotQuestion,
@@ -128,19 +129,20 @@ function listControl(
   return group;
 }
 
+/** An `areaLimit` makes it a graded open answer; without one it is one line. */
 function textControl(
   question: SnapshotQuestion,
-  area: boolean,
+  areaLimit: number | undefined,
   handlers: RenderHandlers
 ): HTMLElement {
   const group = element("div");
   group.className = "control";
-  const input = area ? element("textarea") : element("input");
-  if (area) {
-    (input as HTMLTextAreaElement).rows = 6;
-    (input as HTMLTextAreaElement).maxLength = SHORT_WRITING_MAX_LENGTH;
+  const input = element(areaLimit === undefined ? "input" : "textarea");
+  if (input instanceof HTMLTextAreaElement) {
+    input.rows = areaLimit! > SHORT_WRITING_MAX_LENGTH ? 14 : 6;
+    input.maxLength = areaLimit!;
   } else {
-    (input as HTMLInputElement).type = "text";
+    input.type = "text";
   }
   input.setAttribute(
     "aria-label",
@@ -150,7 +152,7 @@ function textControl(
     handlers.answer(question.questions_no, input.value)
   );
   group.append(input);
-  if (area) {
+  if (areaLimit !== undefined) {
     const grade = element("button", "Grade answer");
     grade.type = "button";
     grade.addEventListener("click", () =>
@@ -263,7 +265,8 @@ function controlFor(
   question: SnapshotQuestion,
   handlers: RenderHandlers
 ): HTMLElement {
-  switch (rulesFor(type).control) {
+  const rules = rulesFor(type);
+  switch (rules.control) {
     case "radio":
       return choiceControl(question, false, handlers);
     case "checkbox":
@@ -271,9 +274,9 @@ function controlFor(
     case "list":
       return listControl(question, handlers);
     case "text":
-      return textControl(question, false, handlers);
+      return textControl(question, undefined, handlers);
     case "area":
-      return textControl(question, true, handlers);
+      return textControl(question, rules.maxLength, handlers);
     case "spans":
       return annotationControl(question, handlers);
     case "order":
@@ -301,6 +304,8 @@ function questionSection(
   const image = allowedImageSource(question.question_image);
   if (image) {
     const img = element("img");
+    // The frame is sized before the image arrives, so size it again after.
+    img.addEventListener("load", handlers.resize);
     img.src = image;
     img.alt = "";
     section.append(img);
@@ -312,6 +317,38 @@ function questionSection(
   }
   section.append(controlFor(type, question, handlers));
   return section;
+}
+
+/** Shows the stored attempts of a standalone exercise; hidden without one. */
+export function renderHistory(
+  container: HTMLElement,
+  attempts: readonly AttemptSummary[] | null
+): void {
+  container.hidden = attempts === null;
+  if (attempts === null) {
+    container.replaceChildren();
+    return;
+  }
+  const title = element("h2", "Attempt history");
+  if (attempts.length === 0) {
+    container.replaceChildren(title, element("p", "No attempts yet."));
+    return;
+  }
+  const list = element("ol");
+  for (const attempt of attempts) {
+    const receivedAt = new Date(attempt.server_receipt_time ?? "");
+    const parts = [
+      ...(Number.isNaN(receivedAt.getTime())
+        ? []
+        : [receivedAt.toLocaleString()]),
+      `Status: ${attempt.status}`,
+      ...(typeof attempt.aggregate === "number"
+        ? [`Average score: ${attempt.aggregate}`]
+        : []),
+    ];
+    list.append(element("li", parts.join(" · ")));
+  }
+  container.replaceChildren(title, list);
 }
 
 export function render(

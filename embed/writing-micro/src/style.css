@@ -32,6 +32,15 @@ body {
   background: #ffe58a;
 }
 
+.question p {
+  white-space: pre-line;
+}
+
+.question img {
+  max-width: 100%;
+  height: auto;
+}
+
 .submit {
   margin-top: 1rem;
 }

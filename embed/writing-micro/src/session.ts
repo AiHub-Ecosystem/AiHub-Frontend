@@ -1,17 +1,26 @@
-import { validateAnswer, validateAnswers, type AnswerMap } from "./answers.js";
+import {
+  rulesFor,
+  validateAnswer,
+  validateAnswers,
+  type AnswerMap,
+} from "./answers.js";
 import type { Send } from "./envelope.js";
 import {
   createMessageId,
   isPlainObject,
   type InboundType,
 } from "./protocol.js";
-import { extractSnapshot } from "./snapshot.js";
-import type { Snapshot } from "./types.js";
+import { attemptSummary, extractSnapshot } from "./snapshot.js";
+import type { AttemptSummary, Snapshot } from "./types.js";
 
 export interface SessionView {
   render(snapshot: Snapshot): void;
   notice(text: string): void;
+  /** Stored attempts, newest first; null for an exercise without a history. */
+  history(attempts: readonly AttemptSummary[] | null): void;
 }
+
+type ActionType = "grade.request" | "attempt.submit.request";
 
 /**
  * Revision and pending state for one iframe. Only a fully valid `init` may
@@ -22,7 +31,15 @@ export class Session {
   private snapshot: Snapshot | null = null;
   private exerciseId: string | undefined;
   private readonly collected = new Map<number, unknown>();
-  private readonly pending = new Set<string>();
+  private attempts: AttemptSummary[] | null = null;
+  /** Sent message id to the action it carried. */
+  private readonly pending = new Map<string, string>();
+  /**
+   * The key of an action whose retryable failure left its outcome unknown.
+   * Repeating exactly that action reuses the key, so AIHUB replays a stored
+   * result instead of grading or storing twice; any change is a new action.
+   */
+  private readonly retryKeys = new Map<string, string>();
 
   constructor(
     private readonly send: Send,
@@ -34,10 +51,11 @@ export class Session {
   }
 
   answer(questionNo: number, value: unknown): void {
-    // Only short_writing treats a blank string as unanswered: the grade
+    // Only open writing treats a blank string as unanswered: the grade
     // schema needs minLength 1 for it, while a gap_filling "" is answered.
     const blankIsUnanswered =
-      this.snapshot?.meta.type === "short_writing" &&
+      this.snapshot !== null &&
+      rulesFor(this.snapshot.meta.type).control === "area" &&
       typeof value === "string" &&
       value.trim() === "";
     if (value === undefined || blankIsUnanswered) {
@@ -66,8 +84,11 @@ export class Session {
       this.exerciseId = extracted.exerciseId;
       this.collected.clear();
       this.pending.clear();
+      this.retryKeys.clear();
+      this.attempts = extracted.attempts ?? null;
       this.view.notice("");
       this.view.render(extracted.snapshot);
+      this.view.history(this.attempts);
       return;
     }
     // Only a valid init moves the revision; a result at another revision is
@@ -79,13 +100,19 @@ export class Session {
       messageType === "grade.result" ||
       messageType === "attempt.submit.result"
     ) {
-      if (!correlationId || !this.pending.delete(correlationId)) {
+      const action = this.settle(correlationId);
+      if (action === undefined) {
         return;
       }
+      this.retryKeys.delete(action);
       this.showResult(messageType, payload);
+      if (messageType === "attempt.submit.result") {
+        this.recordAttempt(payload);
+      }
     } else if (messageType === "error") {
-      if (correlationId) {
-        this.pending.delete(correlationId);
+      const action = this.settle(correlationId);
+      if (action !== undefined && payload["retryable"] !== true) {
+        this.retryKeys.delete(action);
       }
       this.showError(payload);
     }
@@ -105,17 +132,10 @@ export class Session {
       this.view.notice(`Answer for question ${questionNo} is invalid.`);
       return;
     }
-    const messageId = this.send(
-      "grade.request",
-      this.withExerciseId({
-        question_no: questionNo,
-        user_answer: userAnswer,
-        idempotency_key: createMessageId(),
-      })
-    );
-    if (messageId) {
-      this.pending.add(messageId);
-    }
+    this.dispatch("grade.request", {
+      question_no: questionNo,
+      user_answer: userAnswer,
+    });
   }
 
   submit(): void {
@@ -133,18 +153,56 @@ export class Session {
       this.view.notice(`Answer for question ${no} is invalid.`);
       return;
     }
-    const messageId = this.send(
-      "attempt.submit.request",
-      this.withExerciseId({ answers, idempotency_key: createMessageId() })
-    );
-    if (messageId) {
-      this.pending.add(messageId);
+    if (this.dispatch("attempt.submit.request", { answers })) {
       this.view.notice("Attempt submitted. Waiting for the result…");
     }
   }
 
   tooLarge(): void {
     this.view.notice("This answer is too large to send. Shorten it and retry.");
+  }
+
+  private dispatch(type: ActionType, body: Record<string, unknown>): boolean {
+    const action = JSON.stringify([type, body]);
+    // While the first request is still open its key is not reused: a second
+    // click is a second learner action, as before.
+    const inFlight = [...this.pending.values()].includes(action);
+    const key =
+      (inFlight ? undefined : this.retryKeys.get(action)) ?? createMessageId();
+    const messageId = this.send(
+      type,
+      this.withExerciseId({ ...body, idempotency_key: key })
+    );
+    if (!messageId) {
+      return false;
+    }
+    this.pending.set(messageId, action);
+    this.retryKeys.set(action, key);
+    return true;
+  }
+
+  private settle(messageId: string | undefined): string | undefined {
+    if (messageId === undefined) {
+      return undefined;
+    }
+    const action = this.pending.get(messageId);
+    this.pending.delete(messageId);
+    return action;
+  }
+
+  /** Adds a stored attempt to a standalone exercise's visible history. */
+  private recordAttempt(payload: Record<string, unknown>): void {
+    const stored = attemptSummary(
+      isPlainObject(payload["result"]) ? payload["result"] : payload
+    );
+    if (!this.attempts || !stored) {
+      return;
+    }
+    this.attempts = [
+      stored,
+      ...this.attempts.filter((item) => item.attempt_id !== stored.attempt_id),
+    ];
+    this.view.history(this.attempts);
   }
 
   private withExerciseId(
