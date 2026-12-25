@@ -270,6 +270,39 @@ test("a standalone Long Writing exercise is created, graded, submitted and reope
   await context.close();
 });
 
+test("an environment without an iframe says so and creates nothing", async ({
+  page,
+}) => {
+  await openDemo(page);
+  const create = page.getByRole("button", {
+    name: "Create Long Writing exercise",
+  });
+  await page.getByLabel("Weak development and support").check();
+  await page.getByLabel("Word choice").check();
+  await page.getByLabel("Exercise ID").fill(longExerciseId);
+  await expect(create).toBeEnabled();
+
+  // Only the Sandbox embed id is configured for these tests.
+  const calls: string[] = [];
+  page.on("request", (item) => {
+    if (item.url().includes("/app/api/demo/writing-practice/"))
+      calls.push(item.url());
+  });
+  await page.getByLabel("API key").fill("aihub_prod_e2e_production_key");
+  await expect(
+    page.getByText("Writing practice is not open for Production API keys yet.")
+  ).toBeVisible();
+  await expect(page.locator("iframe")).toHaveCount(0);
+  await expect(create).toBeDisabled();
+  await expect(
+    page.getByRole("button", { name: "Create or reopen" })
+  ).toBeDisabled();
+  await expect(
+    page.getByRole("button", { name: "Reopen by ID" })
+  ).toBeDisabled();
+  expect(calls).toEqual([]);
+});
+
 test("the proxied iframe keeps AIHUB's frame policy", async ({ request }) => {
   const entry = `/app/embed/sandbox/writing-micro/v1/index.html`;
   const allowed = await request.get(
