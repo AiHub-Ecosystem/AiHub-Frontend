@@ -1,6 +1,6 @@
 import { createSender } from "./envelope.js";
 import { isInboundType, parseEnvelope } from "./protocol.js";
-import { render, renderHistory } from "./render.js";
+import { render, renderHistory, renderNotice } from "./render.js";
 import { Session } from "./session.js";
 
 const rootElement = document.getElementById("app");
@@ -25,12 +25,11 @@ function validParentOrigin(): string | null {
 
 const parentOrigin = validParentOrigin();
 
-function showNotice(text: string): void {
+function showNotice(text: string, feedback?: string): void {
   if (!notice) {
     return;
   }
-  notice.textContent = text;
-  notice.hidden = text === "";
+  renderNotice(notice, text, feedback);
   sendResize();
 }
 

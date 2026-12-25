@@ -58,6 +58,9 @@ Answers follow ADR-0254 decision 11: `"A"`–`"D"` letters, letter sets, exact
 option text, one string per `gap_filling` question, UTF-16 `{ start, end }`
 annotation spans, and reorder letters by option position (continuing past `D`).
 
+`grade.result` carries the grader's `comment`. Its bold, italic and flat lists are
+shown as such from bundle 1.1.1; anything else, HTML included, stays literal text.
+
 Within version 1, message types are only added. A breaking change moves to
 `version: 2`, with both supported during migration.
 

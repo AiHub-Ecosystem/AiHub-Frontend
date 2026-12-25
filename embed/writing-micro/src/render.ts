@@ -16,6 +16,7 @@ import {
   spanForWordRange,
   tokenizeAnnotationText,
 } from "./answers.js";
+import { parseFeedback, type FeedbackRun } from "./feedback.js";
 
 export interface RenderHandlers {
   answer(questionNo: number, value: unknown): void;
@@ -229,6 +230,7 @@ function reorderControl(
   handlers: RenderHandlers
 ): HTMLElement {
   const box = element("div");
+  box.className = "control";
   const options = listOptions(question);
   const sequence: string[] = [];
   const order = element("p", "Order: —");
@@ -317,6 +319,43 @@ function questionSection(
   }
   section.append(controlFor(type, question, handlers));
   return section;
+}
+
+function appendRuns(target: HTMLElement, runs: readonly FeedbackRun[]): void {
+  for (const { text, tag } of runs) {
+    target.append(tag ? element(tag, text) : document.createTextNode(text));
+  }
+}
+
+/** The outcome of the last action, with the grader's feedback under it. */
+export function renderNotice(
+  container: HTMLElement,
+  text: string,
+  feedback = ""
+): void {
+  container.hidden = text === "";
+  const summary = element("p", text);
+  summary.className = "summary";
+  const details = element("div");
+  details.className = "feedback";
+  for (const { tag, lines, start } of parseFeedback(feedback)) {
+    const block = element(tag);
+    if (start !== undefined) {
+      block.setAttribute("start", String(start));
+    }
+    for (const runs of lines) {
+      const target = tag === "p" ? block : element("li");
+      appendRuns(target, runs);
+      if (target !== block) {
+        block.append(target);
+      }
+    }
+    details.append(block);
+  }
+  container.replaceChildren(
+    ...(text === "" ? [] : [summary]),
+    ...(details.hasChildNodes() ? [details] : [])
+  );
 }
 
 /** Shows the stored attempts of a standalone exercise; hidden without one. */

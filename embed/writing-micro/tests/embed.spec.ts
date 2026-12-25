@@ -620,3 +620,43 @@ test("clearing every highlight sends an empty span list", async ({ page }) => {
   await expect(words.nth(1)).toHaveAttribute("aria-pressed", "false");
   expect(await submittedAnswers(page, view)).toEqual({ "1": [] });
 });
+
+test("grader feedback is formatted, and its HTML stays text", async ({
+  page,
+}) => {
+  const view = await openBundle(page);
+  await postToBundle(page, hintsMessage);
+  await view
+    .getByRole("textbox", { name: "Answer for question 1" })
+    .fill("Rice is a staple food.");
+  await view.getByRole("button", { name: "Grade answer" }).first().click();
+  const graded = (item: Received) => item.data.type === "grade.request";
+  await expect
+    .poll(async () => (await received(page)).find(graded))
+    .toBeDefined();
+  const request = (await received(page)).find(graded)!.data as {
+    message_id: string;
+  };
+  await postToBundle(page, {
+    protocol: "wispace-micro",
+    version: 1,
+    type: "grade.result",
+    message_id: "55555555-5555-4555-8555-555555555555",
+    correlation_id: request.message_id,
+    revision: 1,
+    payload: {
+      question_no: 1,
+      score: 5,
+      comment: "**Strengths:**\n- Clear.\n- <img src=x onerror=alert(1)>",
+    },
+  });
+
+  const status = view.getByRole("status");
+  await expect(status.locator(".summary")).toHaveText("Score: 5");
+  await expect(status.locator("strong")).toHaveText("Strengths:");
+  await expect(status.getByRole("listitem")).toHaveText([
+    "Clear.",
+    "<img src=x onerror=alert(1)>",
+  ]);
+  await expect(status.locator("img")).toHaveCount(0);
+});

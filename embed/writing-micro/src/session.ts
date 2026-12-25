@@ -15,7 +15,8 @@ import type { AttemptSummary, Snapshot } from "./types.js";
 
 export interface SessionView {
   render(snapshot: Snapshot): void;
-  notice(text: string): void;
+  /** `feedback` is the grader's own text, shown under the summary. */
+  notice(text: string, feedback?: string): void;
   /** Stored attempts, newest first; null for an exercise without a history. */
   history(attempts: readonly AttemptSummary[] | null): void;
 }
@@ -221,9 +222,6 @@ export class Session {
     if (typeof fields["score"] === "number") {
       parts.push(`Score: ${fields["score"]}`);
     }
-    if (typeof fields["comment"] === "string") {
-      parts.push(fields["comment"]);
-    }
     if (
       type === "attempt.submit.result" &&
       typeof fields["correct_count"] === "number" &&
@@ -242,7 +240,8 @@ export class Session {
         ? parts.join(" · ")
         : type === "grade.result"
           ? "Grading finished."
-          : "Attempt submitted."
+          : "Attempt submitted.",
+      typeof fields["comment"] === "string" ? fields["comment"] : undefined
     );
   }
 
