@@ -90,6 +90,10 @@ A bundle version is immutable once published.
    `/embed/writing-micro/v1/` from a bundle version pinned in its runtime
    configuration; the URL version is the protocol version, not the bundle
    version.
+   Upload `index.html` with `Cache-Control: no-transform`. AIHUB reads the bundle
+   through Cloudflare, which otherwise adds an analytics script to HTML files:
+   the iframe's policy blocks it, and an object stored with a checksum then
+   fails to load.
 3. Upload a new version alongside the old one, then repin runtime configuration
    to it. Never overwrite a published directory.
 
