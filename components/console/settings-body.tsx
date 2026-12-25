@@ -19,6 +19,7 @@ import {
   organizationStatusLabel,
   type OrganizationMembership,
 } from "@/lib/organizations";
+import { isSandboxOrganization } from "@/lib/sandbox-organization";
 
 export type SettingsTab = "general" | "audit";
 
@@ -213,8 +214,10 @@ export function SettingsBody({
   organizationId: string;
   tab: SettingsTab;
 }) {
-  const { roster, organization, loading } =
-    useConsoleOrganization(organizationId);
+  const { roster, organization, loading } = useConsoleOrganization(
+    organizationId,
+    (item) => !isSandboxOrganization(item.id)
+  );
   if (loading) return null;
   if (!roster) return <RosterUnavailable />;
   if (!organization) return null;

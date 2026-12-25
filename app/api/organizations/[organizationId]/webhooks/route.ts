@@ -1,9 +1,9 @@
-import { previewWebhooks } from "@/data/console-preview";
 import {
   authorizeOrganizationPreview,
   previewJson,
   previewNoStore,
   readSmallJson,
+  unavailableJson,
 } from "@/lib/organization-preview-bff";
 import { validateCallbackUrl } from "@/lib/webhook-callback";
 import {
@@ -22,13 +22,13 @@ export async function GET(request: Request, context: RouteContext) {
     "active-manager"
   );
   if (access.response) return access.response;
-  return previewJson(previewWebhooks(new Date()));
+  return unavailableJson();
 }
 
 /**
  * Saves the callback URL. The first save issues a signing secret, returned
  * once in `signing_secret`; later reads only carry the masked form. Preview:
- * nothing is stored, so a reload shows the preview endpoint again.
+ * nothing is stored, so a reload reads as unavailable again.
  */
 export async function PUT(request: Request, context: RouteContext) {
   const { organizationId } = await context.params;

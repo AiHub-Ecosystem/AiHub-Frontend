@@ -16,6 +16,7 @@ import {
 } from "@/data/console-catalog";
 import { consoleProduct } from "@/data/console-products";
 import type { OrganizationUsage } from "@/data/console-preview";
+import { canManageApiKeys } from "@/lib/organizations";
 
 const number = (value: number) => value.toLocaleString("vi-VN");
 
@@ -29,9 +30,12 @@ const USAGE_PRODUCT: Record<string, string> = {
 export function SkillBody({
   organizationId,
   page,
+  endpointId,
 }: {
   organizationId: string;
   page: CatalogPage;
+  /** The endpoint to open first, from a link to it. */
+  endpointId?: string;
 }) {
   const { roster, organization, loading } =
     useConsoleOrganization(organizationId);
@@ -57,10 +61,6 @@ export function SkillBody({
     usagePayload?.data && usageProduct
       ? productUsage(usageProduct, usagePayload.data)
       : null;
-  const scopes = [
-    ...new Set(page.endpoints.flatMap((endpoint) => endpoint.scopes)),
-  ];
-
   return (
     <ConsoleShell
       actions={
@@ -73,39 +73,34 @@ export function SkillBody({
       roster={roster}
       section={catalogSection(page.group, page.skill)}
       title={`${group.title} · ${page.title}`}
+      wide
     >
-      <div className="cx-grid cx-g3 cx-mb">
-        <div className="cx-card">
-          <div className="cx-lbl">Trạng thái</div>
-          <div className="cx-val" style={{ fontSize: 20 }}>
-            {CATALOG_STATUS_LABELS[page.status]}
-          </div>
-          <div className="cx-d">
-            {page.status === "soon"
-              ? "Chưa mở cho Organization nào"
-              : enabled
-                ? `Đã bật cho ${organization.name}`
-                : `Chưa bật dịch vụ "${page.entitlement}" cho Organization này`}
-          </div>
-        </div>
-        <div className="cx-card">
-          <div className="cx-lbl">Lượt gọi trong kỳ</div>
-          <div className="cx-val cx-num">
-            {usage ? number(usage.calls) : "—"}
-          </div>
-          <div className="cx-d">
-            {usage ? `${number(usage.errors)} lỗi` : "Chưa có số liệu"}
-          </div>
-        </div>
-        <div className="cx-card">
-          <div className="cx-lbl">Scope cần có</div>
-          <div className="cx-d">
-            {scopes.length
-              ? scopes.map((scope) => <code key={scope}>{scope} </code>)
-              : "Không cần API key"}
-          </div>
-        </div>
-      </div>
+      <p className="cx-meta">
+        <span>
+          <i aria-hidden="true" className={`cx-dot cx-dot--${page.status}`} />
+          <b>{CATALOG_STATUS_LABELS[page.status]}</b>
+        </span>
+        {page.status !== "soon" && (
+          <>
+            {!enabled && (
+              <span className="cx-pill cx-pill--plain cx-pill--warn">
+                Chưa bật dịch vụ {page.entitlement} cho Organization này
+              </span>
+            )}
+            <span>
+              Lượt gọi trong kỳ:{" "}
+              <b>
+                {usage
+                  ? `${number(usage.calls)} (${number(usage.errors)} lỗi)`
+                  : "chưa có số liệu"}
+              </b>
+            </span>
+            <span>
+              Giá Production: <b>chưa công bố</b>
+            </span>
+          </>
+        )}
+      </p>
 
       {page.status === "soon" ? (
         <div className="cx-card">
@@ -117,8 +112,11 @@ export function SkillBody({
         </div>
       ) : (
         <EndpointPlayground
+          canCreateKeys={canManageApiKeys(organization)}
           endpoints={page.endpoints}
-          key={page.endpoints[0]?.id}
+          initialEndpointId={endpointId}
+          key={`${page.endpoints[0]?.id} ${endpointId ?? ""}`}
+          organizationId={organization.id}
         />
       )}
     </ConsoleShell>

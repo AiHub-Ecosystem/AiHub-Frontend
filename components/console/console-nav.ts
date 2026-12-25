@@ -11,6 +11,7 @@ import {
   canManageBilling,
   type OrganizationMembership,
 } from "@/lib/organizations";
+import { isSandboxOrganization } from "@/lib/sandbox-organization";
 
 /** Every page inside one Organization that the left rail can mark current. */
 export type ConsoleSection =
@@ -19,6 +20,7 @@ export type ConsoleSection =
   | "playground"
   | CatalogSection
   | "usage"
+  | "logs"
   | "quality"
   | "billing"
   | "members"
@@ -40,6 +42,7 @@ export type ConsoleIcon =
   | "plus"
   | "route"
   | "chart"
+  | "list"
   | "gauge"
   | "card"
   | "users"
@@ -89,7 +92,7 @@ export function consoleNav(
 ): ConsoleNavGroup[] {
   const base = organizationBase(organization.id);
   const keys = canManageApiKeys(organization);
-  return [
+  const groups: ConsoleNavGroup[] = [
     {
       label: null,
       items: [
@@ -133,9 +136,15 @@ export function consoleNav(
       items: [
         {
           section: "usage",
-          label: "Usage & Logs",
+          label: "Usage",
           href: `${base}/usage`,
           icon: "chart",
+        },
+        {
+          section: "logs",
+          label: "Logs",
+          href: `${base}/logs`,
+          icon: "list",
         },
       ],
     },
@@ -167,6 +176,10 @@ export function consoleNav(
       ],
     },
   ];
+  // The Sandbox Organization has no bill, members or settings to manage.
+  return isSandboxOrganization(organization.id)
+    ? groups.filter((group) => group.label !== "Tổ chức")
+    : groups;
 }
 
 /** Every item the rail can mark current: the groups and their skill pages. */
@@ -201,18 +214,20 @@ export function consoleSearchIndex(
       }))
     )
   );
-  const settings: ConsoleSearchEntry[] = [
-    {
-      label: "Audit log",
-      href: `${base}/settings?tab=audit`,
-      kind: "Trang",
-    },
-  ];
+  const settings: ConsoleSearchEntry[] = isSandboxOrganization(organization.id)
+    ? []
+    : [
+        {
+          label: "Audit log",
+          href: `${base}/settings?tab=audit`,
+          kind: "Trang",
+        },
+      ];
   const endpoints = CATALOG_GROUPS.flatMap((group) =>
     group.pages.flatMap((page) =>
       page.endpoints.map((endpoint) => ({
         label: `${endpoint.method} ${endpoint.path}`,
-        href: catalogPath(base, page.group, page.skill),
+        href: `${catalogPath(base, page.group, page.skill)}?endpoint=${endpoint.id}`,
         kind: "Endpoint" as const,
       }))
     )

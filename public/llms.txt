@@ -5,7 +5,7 @@
 ## Base URL
 - Live API: https://api.aihub.edu.vn
 - OpenAPI Spec: https://api.aihub.edu.vn/openapi.json
-- Console: /console/preview
+- Console: /app/console
 
 ## Authentication
 - Single Live Key: `Authorization: Bearer aihub_live_...`

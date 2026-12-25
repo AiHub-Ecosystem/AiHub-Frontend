@@ -1,8 +1,15 @@
 import { describe, expect, it } from "vitest";
 import {
+  BILLING_ITEMS,
+  CREDITS_PER_SPEAKING_TEST,
+  writingTask2Equivalent,
+} from "@/data/billing-plans";
+import {
   buildVietQrTransferMemo,
+  creditDaysLeft,
   formatVnd,
   renewalReminder,
+  TOP_UP_AMOUNTS_VND,
 } from "@/lib/billing";
 
 describe("formatVnd", () => {
@@ -63,5 +70,32 @@ describe("renewalReminder", () => {
 
   it("rejects a date it cannot read", () => {
     expect(() => renewalReminder("not a date", now)).toThrow(RangeError);
+  });
+});
+
+describe("price table", () => {
+  it("matches the Task 2 equivalents in the BRD", () => {
+    expect(
+      BILLING_ITEMS.map((item) => writingTask2Equivalent(item.credits))
+    ).toEqual([43, 1_086, 4_347, 14_347, 434]);
+  });
+
+  it("adds up to the 410 credits the BRD gives a 12-question Speaking test", () => {
+    expect(CREDITS_PER_SPEAKING_TEST).toBe(410);
+  });
+
+  it("only takes transfers for paid items, each with its own amount", () => {
+    expect(TOP_UP_AMOUNTS_VND).toEqual([
+      1_990_000, 6_990_000, 19_900_000, 900_000,
+    ]);
+    expect(new Set(TOP_UP_AMOUNTS_VND).size).toBe(TOP_UP_AMOUNTS_VND.length);
+  });
+});
+
+describe("creditDaysLeft", () => {
+  it("estimates from the last 7 days and hides the guess without usage", () => {
+    expect(creditDaysLeft(17_660, 26_950)).toBe(4);
+    expect(creditDaysLeft(0, 700)).toBe(0);
+    expect(creditDaysLeft(1_000, 0)).toBeNull();
   });
 });

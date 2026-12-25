@@ -184,38 +184,6 @@ test("empty state and stable create denials explain what to do next", async ({
   ).toBeVisible();
 });
 
-test("creation offers Sandbox by default and labels Production as billable", async ({
-  page,
-  request,
-}) => {
-  await setup(request, { apiKeys: [] });
-  await signIn(page);
-  await page.getByText("Tạo API key", { exact: true }).click();
-
-  const sandbox = page.locator('input[name="environment"][value="sandbox"]');
-  const production = page.locator(
-    'input[name="environment"][value="production"]'
-  );
-  await expect(sandbox).toBeChecked();
-  await expect(production).not.toBeChecked();
-  await expect(page.getByText("Production (tính phí)")).toBeVisible();
-  await expect(page.getByText("Sandbox (miễn phí)")).toBeVisible();
-
-  await page.getByLabel("Tên API key").fill("Sandbox demo key");
-  await page.locator('input[name="scopes"][value="writing.exercise"]').check();
-  await page.getByRole("button", { name: "Tạo key" }).click();
-  await expect(page.getByTestId("api-key-raw")).toBeVisible();
-
-  const recorded = await (
-    await request.get(`${mockUrl}/__test__/organizations/requests`)
-  ).json();
-  const created = recorded.requests.find(
-    (entry: { path?: string }) => entry.path === "create-api-key"
-  );
-  expect(created.allowed_environments).toEqual(["sandbox"]);
-  expect(created.scopes).toEqual(["writing.exercise"]);
-});
-
 test("a Production key is created for Production and says it is billed", async ({
   page,
   request,
@@ -224,7 +192,7 @@ test("a Production key is created for Production and says it is billed", async (
   await signIn(page);
   await page.getByText("Tạo API key", { exact: true }).click();
 
-  await page.locator('input[name="environment"][value="production"]').check();
+  await expect(page.locator('input[name="environment"]')).toHaveCount(0);
   await expect(
     page.getByText(/Mọi request.*tính vào hạn mức sử dụng của Organization/)
   ).toBeVisible();
@@ -322,10 +290,8 @@ test("creation uses roster scopes and reveals the raw key only once", async ({
     quickstart.getByText("writing.exercise", { exact: true })
   ).toBeVisible();
   await expect(
-    quickstart.getByText(
-      /Quickstart hiện chưa có lệnh mẫu cho các API Writing exercise/
-    )
-  ).toBeVisible();
+    quickstart.getByRole("link", { name: "trang Bài tập IELTS Writing" })
+  ).toHaveAttribute("href", /\/ielts\/bai-tap\/writing$/);
   expect(quickstart.url()).not.toContain(rawKey);
   expect(await quickstart.content()).not.toContain(rawKey);
   await quickstart.close();
@@ -412,7 +378,7 @@ test("a key holding writing.grade shows a Task 1 request beside Task 2", async (
   await expect(task1).toBeVisible();
   await expect(
     task1.getByText(
-      "https://api.aihubproduction.com/v1/ielts/writing/task1/grade",
+      "https://api.aihubproduction.com/v2/ielts/writing/task1/grade",
       { exact: true }
     )
   ).toBeVisible();
@@ -576,7 +542,7 @@ test("a key holding both scopes shows one tab per request, Writing first", async
   await expect(speakingTab).toHaveAttribute("aria-selected", "true");
   await expect(
     speaking.getByText(
-      "https://api.aihubproduction.com/v1/ielts/speaking/grading-json",
+      "https://api.aihubproduction.com/v2/ielts/speaking/questions/grade",
       { exact: true }
     )
   ).toBeVisible();
@@ -587,20 +553,20 @@ test("a key holding both scopes shows one tab per request, Writing first", async
   await expect(
     headers.getByRole("row", { name: /Idempotency-Key/ })
   ).toHaveCount(0);
-  await expect(
-    headers.getByRole("row", { name: /Content-Type/ })
-  ).toBeVisible();
+  // curl writes the multipart Content-Type itself.
+  await expect(headers.getByRole("row", { name: /Content-Type/ })).toHaveCount(
+    0
+  );
   await expect(speaking.getByText(/chưa hỗ trợ Idempotency-Key/)).toBeVisible();
   await expect(speaking.getByText(/chấm bài và tính phí/)).toBeVisible();
   // The note tells a holder with their own audio how to grade it instead.
-  // The multipart endpoint itself, not grading-json, which also starts so.
   await expect(speaking.getByText(/chưa hỗ trợ Idempotency-Key/)).toContainText(
-    /POST \/v1\/ielts\/speaking\/grading(?!-json)/
+    "Tệp của bạn"
   );
   await expect(
     speaking
       .getByRole("table", { name: "Speaking request body" })
-      .getByRole("row", { name: /audio_url/ })
+      .getByRole("row", { name: /^audio / })
   ).toContainText(
     "https://s3.wispace.app/ielts-task1/speaking-answers/part-1/do-you-enjoy-living-in-your-city-or-hometown.webm"
   );
@@ -705,7 +671,7 @@ test("create timeout refreshes the list without automatically retrying", async (
   const createRequest = requests.requests.find(
     (entry: { path: string }) => entry.path === "create-api-key"
   );
-  expect(createRequest).toMatchObject({ allowed_environments: ["sandbox"] });
+  expect(createRequest).toMatchObject({ allowed_environments: ["production"] });
 });
 
 test("active identity configuration uses a signed User Assertion in the sample", async ({
@@ -932,7 +898,7 @@ test("a key's Quickstart lists its Sample requests without its raw key", async (
     `API_KEY="\${API_KEY:?Chạy export API_KEY=<API key của bạn> trước}"`
   );
   await expect(task1.getByTestId("sample-request-command")).toContainText(
-    "https://api.aihubproduction.com/v1/ielts/writing/task1/grade"
+    "https://api.aihubproduction.com/v2/ielts/writing/task1/grade"
   );
 
   await page.getByRole("link", { name: "← API keys" }).click();
@@ -1092,7 +1058,7 @@ test("a Sandbox key's Quickstart targets the Sandbox host", async ({
   await expect(page.getByText("Sandbox (miễn phí)")).toBeVisible();
   const task1 = page.getByRole("tabpanel", { name: "Writing Task 1" });
   await expect(task1.getByTestId("sample-request-command")).toContainText(
-    "https://sandbox.aihubproduction.com/v1/ielts/writing/task1/grade"
+    "https://sandbox.aihubproduction.com/v2/ielts/writing/task1/grade"
   );
   await expect(
     task1.getByText(/Hạn mức Sandbox tính theo Organization/)
@@ -1235,7 +1201,7 @@ test("the reveal dialog copies a command that runs as pasted", async ({
   const bash = await clipboard();
   expect(bash.split(/\r?\n/)[0]).toBe(`API_KEY='${rawKey}'`);
   expect(bash).toContain(
-    "https://sandbox.aihubproduction.com/v1/ielts/writing/task2/grade"
+    "https://api.aihubproduction.com/v2/ielts/writing/task2/grade"
   );
 
   await dialog.getByRole("button", { name: "PowerShell" }).click();
@@ -1264,7 +1230,7 @@ test("a Quickstart offers the request as a curl Postman can import", async ({
   const command = page.getByTestId("sample-request-command");
   await page.getByRole("button", { name: "Postman" }).click();
   await expect(command).toContainText(
-    "curl --request POST 'https://api.aihubproduction.com/v1/ielts/writing/task1/grade'"
+    "curl --request POST 'https://api.aihubproduction.com/v2/ielts/writing/task1/grade'"
   );
   await expect(command).toContainText("--header 'X-API-Key: {{API_KEY}}'");
   await expect(command).toContainText("--data-raw '{");
@@ -1277,7 +1243,7 @@ test("a Quickstart offers the request as a curl Postman can import", async ({
   await expect(page.getByText(/Tạo biến API_KEY/)).toHaveCount(0);
 });
 
-test("the Speaking Sample request switches between the sample URL and your own file", async ({
+test("the Speaking Sample request switches between the sample answer and your own file", async ({
   page,
   request,
 }) => {
@@ -1289,23 +1255,25 @@ test("the Speaking Sample request switches between the sample URL and your own f
   await page.goto(quickstartPath("ak_01J00000000000000000000000"));
 
   const source = page.getByRole("group", { name: "Gửi audio bằng" });
-  const sampleUrl = source.getByRole("button", { name: /URL mẫu/ });
+  const sample = source.getByRole("button", { name: /Bài nói mẫu/ });
   const ownFile = source.getByRole("button", { name: "Tệp của bạn" });
   const command = page.getByTestId("sample-request-command");
   const body = page.getByRole("table", { name: "Speaking request body" });
 
-  await expect(sampleUrl).toHaveAttribute("aria-pressed", "true");
-  await expect(command).toContainText("/v1/ielts/speaking/grading-json");
-  await expect(body.getByRole("row", { name: /audio_url/ })).toBeVisible();
+  await expect(sample).toHaveAttribute("aria-pressed", "true");
+  await expect(command).toContainText("/v2/ielts/speaking/questions/grade");
+  await expect(command).toContainText("eduai-sample-answer.webm");
+  await expect(body.getByRole("row", { name: /^audio / })).toContainText(
+    "eduai-sample-answer.webm"
+  );
 
   await ownFile.click();
   await expect(ownFile).toHaveAttribute("aria-pressed", "true");
-  await expect(page.locator(".qs-endpoint")).not.toContainText("grading-json");
+  await expect(command).not.toContainText("eduai-sample-answer.webm");
   await expect(command).toContainText('-F "audio=@${AUDIO_FILE}"');
   await expect(body.getByRole("row", { name: /^audio / })).toContainText(
     "./answer.wav"
   );
-  await expect(body.getByRole("row", { name: /audio_url/ })).toHaveCount(0);
   await expect(
     page
       .getByRole("table", { name: "Speaking request headers" })
@@ -1336,6 +1304,6 @@ test("the reveal dialog also copies the Speaking command for your own file", asy
     .click();
   const copied = await page.evaluate(() => navigator.clipboard.readText());
   expect(copied).toContain(`API_KEY='${rawKey}'`);
-  expect(copied).toContain("/v1/ielts/speaking/grading'");
+  expect(copied).toContain("/v2/ielts/speaking/questions/grade'");
   expect(copied).toContain('-F "audio=@${AUDIO_FILE}"');
 });

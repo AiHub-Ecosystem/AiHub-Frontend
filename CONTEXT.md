@@ -92,11 +92,15 @@ One capability an API key permits, named as a dotted string such as `writing.gra
 _Avoid_: permission, entitlement, feature
 
 **Environment**:
-The request tier AIHUB derives from the hostname a request is sent to; an API key only works in the Environments it allows. A customer may allow `production`, `staging`, or `sandbox`. The Sandbox Environment is AIHUB's capped test tier: calls do not count against the Organization's paid usage, and a Sandbox key cannot call Production. Customer Sandbox keys may carry `writing.grade`, `speaking.grade`, or both; public demos require the scope for the selected skill ([ADR-0017](docs/adr/0017-sandbox-backed-scoring-demo.md)). The public demos and the signed-in Console both offer an explicit Sandbox/Production choice defaulting to Sandbox, and the Console binds each new key to the one environment it was created for ([ADR-0018](docs/adr/0018-explicit-demo-environments-and-safe-exports.md)).
+The request tier AIHUB derives from the hostname a request is sent to; an API key only works in the Environments it allows. A customer may allow `production`, `staging`, or `sandbox`. The Sandbox Environment is AIHUB's capped test tier: calls do not count against the Organization's paid usage, and a Sandbox key cannot call Production. Customer Sandbox keys may carry `writing.grade`, `speaking.grade`, or both; public demos require the scope for the selected skill ([ADR-0017](docs/adr/0017-sandbox-backed-scoring-demo.md)). The public demos and the signed-in Console both offer an explicit Sandbox/Production choice defaulting to Sandbox, while the Console creates Production keys only ([ADR-0030](docs/adr/0030-sandbox-organization-served-by-customer-web.md), [ADR-0018](docs/adr/0018-explicit-demo-environments-and-safe-exports.md)).
 _Avoid_: mode, live/test
 
+**Sandbox Organization**:
+The Organization every account sees first in the Console, labelled "Dữ liệu mẫu". Customer Web provides it, not AIHUB: it holds one ready key for the Playground, answers with fixed sample data, and cannot be changed ([ADR-0030](docs/adr/0030-sandbox-organization-served-by-customer-web.md)). It is not the Sandbox Environment, which is AIHUB's own test tier.
+_Avoid_: demo Organization, trial
+
 **Customer Sandbox API key**:
-An Organization-owned key restricted to the Sandbox Environment and issued separately from its Production key. Customer key creation permits only `writing.grade`, `speaking.grade`, or both; the public demo checks the selected skill's scope ([ADR-0017](docs/adr/0017-sandbox-backed-scoring-demo.md)). A key created in the Console carries the display prefix `aihub_sandbox_`.
+An Organization-owned key restricted to the Sandbox Environment and issued separately from its Production key. Customer key creation permits only `writing.grade`, `speaking.grade`, or both; the public demo checks the selected skill's scope ([ADR-0017](docs/adr/0017-sandbox-backed-scoring-demo.md)). It carries the display prefix `aihub_sandbox_`. The Console no longer creates one; existing keys keep working.
 
 **Customer Production API key**:
 An Organization-owned key restricted to Production, carrying the display prefix `aihub_prod_`. Its calls may incur charges under the Organization's Production policy, so a demo visitor must acknowledge billable use before the first Production grade of a visit ([ADR-0018](docs/adr/0018-explicit-demo-environments-and-safe-exports.md)).

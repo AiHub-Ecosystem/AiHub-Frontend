@@ -5,6 +5,7 @@ import {
   validatedOrganizationName,
   type OrganizationMembership,
 } from "@/lib/organizations";
+import { SANDBOX_ORGANIZATION } from "@/lib/sandbox-organization";
 
 const membership = (
   role: OrganizationMembership["membershipRole"],
@@ -42,6 +43,15 @@ describe("organization routing", () => {
         membership("member", "active", "org-another"),
       ])
     ).toBe("/console/orgs");
+  });
+});
+
+describe("organization landing with the Sandbox", () => {
+  it("does not count the Sandbox as one of the caller's own", () => {
+    expect(organizationLanding([SANDBOX_ORGANIZATION])).toBe("/console/orgs");
+    expect(
+      organizationLanding([SANDBOX_ORGANIZATION, membership("owner")])
+    ).toBe("/console/orgs/org-123456789");
   });
 });
 

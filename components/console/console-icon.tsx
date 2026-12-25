@@ -12,6 +12,7 @@ const PATHS: Record<IconName, string> = {
   plus: "M12 3v18M3 12h18",
   route: "M4 18c4-8 12-8 16 0M12 8a2 2 0 1 0 0 4 2 2 0 0 0 0-4z",
   chart: "M4 19V5m0 14h16M8 15v-4m4 4V8m4 7v-6",
+  list: "M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01",
   gauge: "M6 20V10m6 10V4m6 16v-7",
   card: "M5 6h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2zM3 10h18",
   users:

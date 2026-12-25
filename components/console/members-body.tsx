@@ -17,6 +17,7 @@ import {
   membershipRoleLabel,
   type OrganizationMembership,
 } from "@/lib/organizations";
+import { isSandboxOrganization } from "@/lib/sandbox-organization";
 
 type List<T> = { data?: { items: T[]; next_cursor: string | null } };
 
@@ -234,8 +235,10 @@ function canListMembers(organization: OrganizationMembership) {
 }
 
 export function MembersBody({ organizationId }: { organizationId: string }) {
-  const { roster, organization, loading } =
-    useConsoleOrganization(organizationId);
+  const { roster, organization, loading } = useConsoleOrganization(
+    organizationId,
+    (item) => !isSandboxOrganization(item.id)
+  );
   const allowed = !!organization && canListMembers(organization);
   const { data, loading: membersLoading } = useDpopJson<
     List<OrganizationMember>

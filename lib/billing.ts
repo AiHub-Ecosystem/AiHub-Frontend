@@ -1,10 +1,23 @@
+import { BILLING_ITEMS } from "@/data/billing-plans";
+
 /** Days before a plan renews when the Console starts reminding. */
 export const RENEWAL_REMINDER_DAYS = 7;
 
 const DAY_MS = 86_400_000;
 
-/** Amounts a Console top-up may request, in VND: one month of each paid plan. */
-export const TOP_UP_AMOUNTS_VND = [1_990_000, 6_990_000, 19_900_000] as const;
+/** Amounts a bank transfer may be requested for, in VND: one per paid item. */
+export const TOP_UP_AMOUNTS_VND: readonly number[] = BILLING_ITEMS.filter(
+  (item) => item.price_vnd > 0
+).map((item) => item.price_vnd);
+
+/**
+ * Whole days the credits last at the average of the last 7 days, or null when
+ * nothing was used, because then there is nothing to estimate from.
+ */
+export function creditDaysLeft(remaining: number, usedLast7Days: number) {
+  if (usedLast7Days <= 0) return null;
+  return Math.floor(Math.max(0, remaining) / (usedLast7Days / 7));
+}
 
 /**
  * `1990000` → `"1.990.000 ₫"`. Grouped by hand rather than with Intl so the

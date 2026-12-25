@@ -7,6 +7,7 @@ import "../../../../api-keys.css";
 import "../../../../quickstart.css";
 import "../../../../console.css";
 import "../../../../console-shell.css";
+import "../../../../console-lms.css";
 
 export const metadata: Metadata = { title: "Playground — EduAI" };
 export const dynamic = "force-dynamic";

@@ -8,6 +8,7 @@ import {
 } from "@/components/console/organization-preview";
 import type { OrganizationUsage } from "@/data/console-preview";
 import { canManageApiKeys } from "@/lib/organizations";
+import { isSandboxOrganization } from "@/lib/sandbox-organization";
 import { barHeights, quotaStatus } from "@/lib/usage-quota";
 
 const number = (value: number) => value.toLocaleString("vi-VN");
@@ -37,19 +38,20 @@ export function UsageBody({ organizationId }: { organizationId: string }) {
     () => true,
     "usage"
   );
+  const sandbox = isSandboxOrganization(organizationId);
   return (
     <OrganizationPreviewFrame
       description="Lượt gọi, hạn mức và latency theo endpoint và theo ngày."
       section="usage"
       state={state}
-      title="Usage & Logs"
+      title="Usage"
       unavailable={
         <section className="cx-card">
-          <h2>Chưa có số liệu usage</h2>
+          <h2>{sandbox ? "Không giới hạn lượt" : "Chưa có số liệu usage"}</h2>
           <p className="cx-sub">
-            Console chưa đọc được lượt gọi của Organization. Khi số liệu sẵn
-            sàng, lượt gọi, lỗi và độ trễ sẽ hiện ở đây. Trong lúc chờ, hãy lưu
-            request ID của mỗi lần gọi để EduAI tra giúp khi cần.
+            {sandbox
+              ? "Sandbox miễn phí và không giới hạn lượt, nên Console không đếm lượt gọi ở đây."
+              : "Console chưa đọc được lượt gọi của Organization. Khi số liệu sẵn sàng, lượt gọi, lỗi và độ trễ sẽ hiện ở đây. Trong lúc chờ, hãy lưu request ID của mỗi lần gọi để EduAI tra giúp khi cần."}
           </p>
           {state.organization && canManageApiKeys(state.organization) && (
             <p style={{ marginTop: 14 }}>

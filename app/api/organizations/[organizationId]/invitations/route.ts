@@ -22,6 +22,7 @@ import {
   type OrganizationRouteContext,
 } from "@/lib/organization-resource-bff";
 import { UUID_V4_PATTERN } from "@/lib/organizations";
+import { refuseSandboxChange } from "@/lib/sandbox-organization";
 
 export async function GET(request: Request, context: OrganizationRouteContext) {
   return readOrganizationResource(
@@ -47,6 +48,8 @@ export async function POST(
   const denied = await requireWebSession(request);
   if (denied) return denied;
   const { organizationId } = await context.params;
+  const sandboxRefusal = refuseSandboxChange(organizationId);
+  if (sandboxRefusal) return sandboxRefusal;
   if (!validOrganizationId(organizationId))
     return new Response(null, { status: 404, headers: apiKeyNoStore });
   const idempotencyKey = request.headers.get("idempotency-key") ?? "";

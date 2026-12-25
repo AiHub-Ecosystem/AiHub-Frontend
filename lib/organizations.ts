@@ -1,3 +1,5 @@
+import { isSandboxOrganization } from "@/lib/sandbox-organization";
+
 export type OrganizationMembership = {
   id: string;
   name: string;
@@ -27,9 +29,10 @@ export function organizationDestination(organization: OrganizationMembership) {
   return `/console/orgs/${encodeURIComponent(organization.id)}`;
 }
 
+/** The Sandbox Organization, which everyone has, does not count here. */
 export function organizationLanding(roster: OrganizationMembership[]) {
-  if (roster.length === 0) return "/console/orgs";
-  if (roster.length === 1) return organizationDestination(roster[0]);
+  const own = roster.filter((item) => !isSandboxOrganization(item.id));
+  if (own.length === 1) return organizationDestination(own[0]);
   return "/console/orgs";
 }
 

@@ -5,8 +5,16 @@ import {
   validateGenerateRequest,
   type GenerateRequest,
 } from "@/data/demo-mock";
+import { isSameOrigin } from "@/lib/demo-gateway";
 
 export async function POST(request: Request) {
+  if (!isSameOrigin(request)) {
+    return NextResponse.json(
+      { detail: [{ msg: "Yêu cầu không hợp lệ." }] },
+      { status: 403 }
+    );
+  }
+
   const body = await request.json().catch(() => null);
   const errors = validateGenerateRequest(body);
   if (errors.length > 0) {

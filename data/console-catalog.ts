@@ -4,31 +4,44 @@
  * the endpoints a customer calls for that group and skill, and the Playground
  * runs the ones marked callable.
  *
- * `public` endpoints are in the pinned aihub-be contract
- * (data/aihub-contract/openapi.json). `live` ones are served by the deployed
- * API but are not in that contract yet (the content library). `async` is the
- * v2 grader. `internal` and `planned` cannot be called with an API key.
+ * Every endpoint is on `/v2`, because `/v1` stops answering on 2027-11-02.
+ * `public` ones are in the pinned aihub-be contract
+ * (data/aihub-contract/openapi-v2.json). `internal` and `planned` ones cannot
+ * be called with an API key.
  */
-import { SPEAKING_SAMPLE_ANSWER_REQUEST } from "@/data/speaking-question";
+import {
+  PUBLISHED_SAMPLE_ANSWER_URL,
+  SAMPLE_ANSWER_FILE_NAME,
+  SPEAKING_V2_SAMPLE_FIELDS,
+} from "@/data/speaking-question";
+import {
+  LONG_WRITING_EXERCISE_REQUEST,
+  MICRO_EXERCISE_GRADE_REQUEST,
+  MICRO_EXERCISE_REQUEST,
+} from "@/data/writing-exercise-requests";
 import { WRITING_TASK1_REQUEST } from "@/data/writing-task1-request";
 import { WRITING_TASK2_REQUEST } from "@/data/writing-task2-request";
 
 export type CatalogGroupSlug = "kho-de" | "cham-chua" | "bai-tap";
 export type CatalogSkillSlug = "writing" | "speaking" | "reading" | "listening";
 export type CatalogStatus = "stable" | "beta" | "soon";
-export type CatalogAvailability =
-  | "public"
-  | "live"
-  | "async"
-  | "internal"
-  | "planned";
+export type CatalogAvailability = "public" | "internal" | "planned";
 
 export type PlaygroundParam = {
   name: string;
   location: "path" | "query" | "header";
-  label: string;
+  /** Shown beside the name, as the contract types it. */
+  type: "integer" | "string";
+  help: string;
+  placeholder?: string;
+  /** Filled in already and rarely changed: shown under "Nâng cao". */
+  advanced?: boolean;
   required?: boolean;
   defaultValue?: string;
+  /** The integers the contract accepts. */
+  range?: { min: number; max: number };
+  /** The only values the contract accepts. */
+  options?: string[];
   /** Filled with a fresh UUID each time the form opens or after a send. */
   generate?: "uuid";
 };
@@ -45,7 +58,12 @@ export type CatalogEndpoint = {
   params: PlaygroundParam[];
   body:
     | { kind: "json"; sample: unknown }
-    | { kind: "multipart"; note: string }
+    /** Form fields, plus one file the relay takes from a fixed EduAI URL. */
+    | {
+        kind: "multipart";
+        sample: unknown;
+        file: { field: string; url: string; name: string };
+      }
     | null;
   /** Any one of these scopes opens the endpoint. */
   scopes: string[];
@@ -73,7 +91,9 @@ export type CatalogGroup = {
 const IDEMPOTENCY: PlaygroundParam = {
   name: "Idempotency-Key",
   location: "header",
-  label: "Idempotency-Key",
+  advanced: true,
+  type: "string",
+  help: "Chống chấm trùng. Mỗi bài một UUID; chỉ dùng lại khi gửi lại đúng bài đó.",
   required: true,
   generate: "uuid",
 };
@@ -86,7 +106,9 @@ const IDEMPOTENCY: PlaygroundParam = {
 const USER_IDENTITY: PlaygroundParam = {
   name: "X-User-Identity",
   location: "header",
-  label: "X-User-Identity",
+  advanced: true,
+  type: "string",
+  help: "Mã học viên trong hệ thống của bạn. Nếu Organization đã cấu hình identity, dán assertion đã ký.",
   required: true,
   defaultValue: "test-user-1",
 };
@@ -94,13 +116,17 @@ const USER_IDENTITY: PlaygroundParam = {
 const LIMIT: PlaygroundParam = {
   name: "limit",
   location: "query",
-  label: "limit",
+  type: "integer",
+  help: "Số mục mỗi trang, từ 1 đến 200. Bỏ trống là 20.",
+  range: { min: 1, max: 200 },
   defaultValue: "10",
 };
 const CURSOR: PlaygroundParam = {
   name: "cursor",
   location: "query",
-  label: "cursor",
+  type: "string",
+  placeholder: "Trang đầu",
+  help: "Để sang trang sau, dùng next_cursor của response trước.",
 };
 
 const CONTENT_SCOPES = [
@@ -120,7 +146,7 @@ function contentList(
     method: "GET",
     path,
     summary,
-    availability: "live",
+    availability: "public",
     auth: "key",
     params: [LIMIT, CURSOR],
     body: null,
@@ -138,13 +164,15 @@ function contentTest(
     method: "GET",
     path,
     summary,
-    availability: "live",
+    availability: "public",
     auth: "key",
     params: [
       {
         name: "id",
         location: "path",
-        label: "id (lấy từ danh sách đề)",
+        type: "integer",
+        help: "Mã đề, lấy từ endpoint danh sách.",
+        range: { min: 1, max: 2_147_483_647 },
         required: true,
       },
     ],
@@ -193,7 +221,7 @@ export const CATALOG_GROUPS: CatalogGroup[] = [
           {
             id: "kho-de.speaking.questions",
             method: "GET",
-            path: "/v1/ielts/speaking/questions",
+            path: "/v2/ielts/speaking/questions",
             summary: "Câu hỏi Speaking theo Part",
             availability: "public",
             auth: "none",
@@ -201,7 +229,9 @@ export const CATALOG_GROUPS: CatalogGroup[] = [
               {
                 name: "part",
                 location: "query",
-                label: "part (1, 2 hoặc 3)",
+                type: "integer",
+                help: "Lọc theo Part 1, 2 hoặc 3. Bỏ trống để lấy tất cả.",
+                options: ["1", "2", "3"],
                 defaultValue: "1",
               },
             ],
@@ -263,7 +293,8 @@ export const CATALOG_GROUPS: CatalogGroup[] = [
   {
     slug: "cham-chua",
     title: "Chấm chữa IELTS",
-    description: "Chấm band, nhận xét và lỗi theo câu cho bài làm của học viên.",
+    description:
+      "Chấm band, nhận xét và lỗi theo câu cho bài làm của học viên.",
     pages: [
       {
         group: "cham-chua",
@@ -277,7 +308,7 @@ export const CATALOG_GROUPS: CatalogGroup[] = [
           {
             id: "cham-chua.writing.task2-grade",
             method: "POST",
-            path: "/v1/ielts/writing/task2/grade",
+            path: "/v2/ielts/writing/task2/grade",
             summary: "Chấm Task 2 (Essay)",
             availability: "public",
             auth: "key",
@@ -288,7 +319,7 @@ export const CATALOG_GROUPS: CatalogGroup[] = [
           {
             id: "cham-chua.writing.task1-grade",
             method: "POST",
-            path: "/v1/ielts/writing/task1/grade",
+            path: "/v2/ielts/writing/task1/grade",
             summary: "Chấm Task 1 kèm ảnh biểu đồ",
             availability: "public",
             auth: "key",
@@ -309,27 +340,21 @@ export const CATALOG_GROUPS: CatalogGroup[] = [
         entitlement: "speaking",
         endpoints: [
           {
-            id: "cham-chua.speaking.grading-json",
+            id: "cham-chua.speaking.question-grade",
             method: "POST",
-            path: "/v1/ielts/speaking/grading-json",
-            summary: "Chấm từ audio đã có URL (JSON)",
+            path: "/v2/ielts/speaking/questions/grade",
+            summary: "Chấm một câu trả lời từ file audio",
             availability: "public",
             auth: "key",
-            params: [USER_IDENTITY, { ...IDEMPOTENCY, required: false }],
-            body: { kind: "json", sample: SPEAKING_SAMPLE_ANSWER_REQUEST },
-            scopes: ["speaking.grade"],
-          },
-          {
-            id: "cham-chua.speaking.grading",
-            method: "POST",
-            path: "/v1/ielts/speaking/grading",
-            summary: "Chấm từ file audio (multipart)",
-            availability: "public",
-            auth: "key",
-            params: [],
+            params: [USER_IDENTITY],
             body: {
               kind: "multipart",
-              note: "Gửi file audio cần multipart/form-data, nên Playground chưa chạy được. Dùng lệnh curl trong trang Tài liệu hoặc chấm bằng endpoint JSON ở trên.",
+              sample: SPEAKING_V2_SAMPLE_FIELDS,
+              file: {
+                field: "audio",
+                url: PUBLISHED_SAMPLE_ANSWER_URL,
+                name: SAMPLE_ANSWER_FILE_NAME,
+              },
             },
             scopes: ["speaking.grade"],
           },
@@ -349,40 +374,40 @@ export const CATALOG_GROUPS: CatalogGroup[] = [
         title: "IELTS Writing",
         status: "beta",
         description:
-          "Sinh bài tập Writing luyện đúng lỗi học viên mắc, từ bài làm thật cùng lỗi.",
+          "Sinh bài tập Writing luyện đúng lỗi học viên mắc, rồi chấm câu trả lời.",
         entitlement: "writing",
         endpoints: [
           {
-            id: "bai-tap.writing.sample-references",
-            method: "GET",
-            path: "/external/micro-exercise/sample-references",
-            summary: "Lấy bài làm thật chứa lỗi cần luyện",
-            availability: "internal",
-            auth: "key",
-            params: [],
-            body: null,
-            scopes: ["writing.exercise"],
-          },
-          {
             id: "bai-tap.writing.micro",
             method: "POST",
-            path: "/create-micro-exercise",
+            path: "/v2/ielts/writing/micro-exercises",
             summary: "Sinh bài tập cho một lỗi",
-            availability: "internal",
+            availability: "public",
             auth: "key",
-            params: [],
-            body: null,
+            params: [USER_IDENTITY, IDEMPOTENCY],
+            body: { kind: "json", sample: MICRO_EXERCISE_REQUEST },
             scopes: ["writing.exercise"],
           },
           {
             id: "bai-tap.writing.long",
             method: "POST",
-            path: "/create-longwriting-exercise",
-            summary: "Sinh bài tập cho nhiều lỗi cùng lúc",
-            availability: "internal",
+            path: "/v2/ielts/writing/long-writing-exercises",
+            summary: "Sinh bài viết dài cho 2–4 lỗi",
+            availability: "public",
             auth: "key",
-            params: [],
-            body: null,
+            params: [USER_IDENTITY, IDEMPOTENCY],
+            body: { kind: "json", sample: LONG_WRITING_EXERCISE_REQUEST },
+            scopes: ["writing.exercise"],
+          },
+          {
+            id: "bai-tap.writing.grade",
+            method: "POST",
+            path: "/v2/ielts/writing/micro-exercises/grade",
+            summary: "Chấm câu trả lời của học viên",
+            availability: "public",
+            auth: "key",
+            params: [USER_IDENTITY, IDEMPOTENCY],
+            body: { kind: "json", sample: MICRO_EXERCISE_GRADE_REQUEST },
             scopes: ["writing.exercise"],
           },
         ],
@@ -393,7 +418,8 @@ export const CATALOG_GROUPS: CatalogGroup[] = [
         skill: "speaking",
         title: "IELTS Speaking",
         status: "soon",
-        description: "Bài tập luyện Speaking theo lỗi phát âm và diễn đạt. Sắp ra mắt.",
+        description:
+          "Bài tập luyện Speaking theo lỗi phát âm và diễn đạt. Sắp ra mắt.",
         entitlement: null,
         endpoints: [],
         docsHref: "/docs",
@@ -429,12 +455,9 @@ export function callablePages(): CatalogPage[] {
   );
 }
 
-/** An endpoint an API key can reach through the relay with a JSON body. */
+/** An endpoint an API key can reach through the relay. */
 export function isCallable(endpoint: CatalogEndpoint) {
-  return (
-    ["public", "live", "async"].includes(endpoint.availability) &&
-    endpoint.body?.kind !== "multipart"
-  );
+  return endpoint.availability === "public";
 }
 
 /** The ids the rail and the page header use for one catalog page. */
@@ -473,8 +496,6 @@ export const CATALOG_STATUS_LABELS: Record<CatalogStatus, string> = {
 export const CATALOG_AVAILABILITY_LABELS: Record<CatalogAvailability, string> =
   {
     public: "Công khai",
-    live: "Live · ngoài hợp đồng",
-    async: "v2 · async",
     internal: "Nội bộ",
     planned: "Chưa có",
   };

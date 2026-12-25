@@ -30,6 +30,10 @@ import {
   organizationStatusLabel,
   type OrganizationMembership,
 } from "@/lib/organizations";
+import {
+  isSandboxOrganization,
+  SANDBOX_DATA_LABEL,
+} from "@/lib/sandbox-organization";
 
 const RAIL_KEY = "aihub.console.rail";
 export const THEME_KEY = "aihub.console.theme";
@@ -110,7 +114,9 @@ function OrganizationMenu({
         </span>
         <span className="cx-orgsw-name">{organization.name}</span>
         <span className={`cx-env cx-env--${organization.status}`}>
-          {organizationStatusLabel(organization.status)}
+          {isSandboxOrganization(organization.id)
+            ? SANDBOX_DATA_LABEL
+            : organizationStatusLabel(organization.status)}
         </span>
         <span aria-hidden="true" className="cx-chev">
           ▾
@@ -127,14 +133,16 @@ function OrganizationMenu({
             <span>{item.name}</span>
             {/* Only what differs from an active Owner is spelled out. */}
             <span className="cx-muted">
-              {[
-                item.membershipRole !== "owner" &&
-                  membershipRoleLabel(item.membershipRole),
-                item.status !== "active" &&
-                  organizationStatusLabel(item.status),
-              ]
-                .filter(Boolean)
-                .join(" · ")}
+              {isSandboxOrganization(item.id)
+                ? SANDBOX_DATA_LABEL
+                : [
+                    item.membershipRole !== "owner" &&
+                      membershipRoleLabel(item.membershipRole),
+                    item.status !== "active" &&
+                      organizationStatusLabel(item.status),
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
             </span>
           </Link>
         ))}
@@ -304,6 +312,7 @@ export function ConsoleShell({
   title,
   description,
   actions,
+  wide = false,
   children,
 }: {
   organization: OrganizationMembership;
@@ -312,6 +321,8 @@ export function ConsoleShell({
   title: ReactNode;
   description?: ReactNode;
   actions?: ReactNode;
+  /** For pages with side-by-side panels, which need more than one column. */
+  wide?: boolean;
   children: ReactNode;
 }) {
   const collapsed = usePref(RAIL_KEY) === "collapsed";
@@ -459,8 +470,10 @@ export function ConsoleShell({
               {username && (
                 <p className="cx-menu-head">
                   <span className="cx-muted">
-                    {membershipRoleLabel(organization.membershipRole)} ·{" "}
-                    {organization.name}
+                    {isSandboxOrganization(organization.id)
+                      ? SANDBOX_DATA_LABEL
+                      : membershipRoleLabel(organization.membershipRole)}{" "}
+                    · {organization.name}
                   </span>
                 </p>
               )}
@@ -520,7 +533,7 @@ export function ConsoleShell({
         </aside>
 
         <main className="cx-main">
-          <div className="cx-wrap">
+          <div className={wide ? "cx-wrap cx-wrap--wide" : "cx-wrap"}>
             <nav aria-label="Breadcrumb" className="cx-crumbs">
               <span>{organization.name}</span>
               <span aria-hidden="true">›</span>
@@ -533,6 +546,12 @@ export function ConsoleShell({
               </div>
               {actions && <div className="cx-actions">{actions}</div>}
             </div>
+            {isSandboxOrganization(organization.id) && (
+              <p className="cx-notice" role="note">
+                Bạn đang ở Sandbox: mọi kết quả là dữ liệu mẫu, miễn phí và
+                không giới hạn lượt.
+              </p>
+            )}
             {organization.status === "suspended" && (
               <p className="cx-notice" role="status">
                 Organization đang tạm ngưng. Trang này chỉ hiển thị thông tin

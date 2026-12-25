@@ -10,10 +10,12 @@ import { IdentityReadinessNotice } from "@/components/organizations/identity-rea
 import { OrganizationCreationForm } from "@/components/organizations/organization-creation-form";
 import { OrganizationIdentityDialog } from "@/components/organizations/organization-identity-dialog";
 import { ConsoleDirectoryShell } from "@/components/console/console-directory-shell";
+import { organizationBase } from "@/components/console/console-nav";
 import { ConsoleShell } from "@/components/console/console-shell";
 import { RosterUnavailable } from "@/components/organizations/roster-unavailable";
 import { RetryButton } from "@/components/retry-button";
 import { SampleRequests } from "@/components/organizations/sample-requests";
+import { catalogPath } from "@/data/console-catalog";
 import { apiKeyEnvironmentLabel } from "@/lib/api-keys";
 import { parseOrganizationApiKeyList } from "@/lib/api-keys";
 import {
@@ -25,6 +27,11 @@ import {
   shortOrganizationId,
   type OrganizationMembership,
 } from "@/lib/organizations";
+import {
+  isSandboxOrganization,
+  SANDBOX_API_KEY,
+  SANDBOX_DATA_LABEL,
+} from "@/lib/sandbox-organization";
 import { hasQuickstart } from "@/lib/sample-request";
 import { useDpopJson } from "@/components/console/use-dpop-json";
 
@@ -65,9 +72,7 @@ export function ConsoleRedirectBody({ next }: { next: string }) {
     !loading && roster
       ? next
         ? next.replace(/^\/app(?=\/|$)/u, "")
-        : roster.length < 2
-          ? organizationLanding(roster)
-          : "/console/orgs"
+        : organizationLanding(roster)
       : null;
   useClientRedirect(destination);
   if (loading) return null;
@@ -92,6 +97,7 @@ export function OrgsBody() {
   const { roster, loading } = useRoster();
   if (loading) return null;
   if (!roster) return <RosterUnavailable />;
+  const hasOwn = roster.some((item) => !isSandboxOrganization(item.id));
   const duplicateNames = new Set(
     roster
       .filter((organization, index) =>
@@ -111,7 +117,7 @@ export function OrgsBody() {
       description="Quản lý Organization và mở workspace bạn cần."
       title="Organizations"
     >
-      {roster.length ? (
+      {roster.length > 0 && (
         <ul aria-label="Organizations" className="cx-orglist">
           {roster.map((organization) => (
             <li key={organization.id}>
@@ -125,19 +131,33 @@ export function OrgsBody() {
                   )}
                 </span>
                 <span className="cx-orglist-meta">
-                  <span>{membershipRoleLabel(organization.membershipRole)}</span>
-                  <span>{organizationStatusLabel(organization.status)}</span>
+                  {isSandboxOrganization(organization.id) ? (
+                    <span className="cx-pill cx-pill--beta">
+                      {SANDBOX_DATA_LABEL}
+                    </span>
+                  ) : (
+                    <>
+                      <span>
+                        {membershipRoleLabel(organization.membershipRole)}
+                      </span>
+                      <span>
+                        {organizationStatusLabel(organization.status)}
+                      </span>
+                    </>
+                  )}
                   <span aria-hidden="true">→</span>
                 </span>
               </Link>
             </li>
           ))}
         </ul>
-      ) : (
-        <section className="cx-card">
-          <h2>Chưa có Organization</h2>
+      )}
+      {!hasOwn && (
+        <section className="cx-card" style={{ marginTop: 16 }}>
+          <h2>Chưa có Organization production</h2>
           <p className="cx-sub">
-            Bạn chưa tham gia Organization nào. Tạo Organization để bắt đầu.
+            Mở Sandbox để gọi thử với dữ liệu mẫu. Khi cần kết quả thật, hãy tạo
+            Organization của bạn.
           </p>
         </section>
       )}
@@ -157,6 +177,8 @@ export function ApiKeysBody({ organizationId }: { organizationId: string }) {
   if (loading) return null;
   if (!roster) return <RosterUnavailable />;
   if (!organization || denied) return null;
+  if (isSandboxOrganization(organization.id))
+    return <SandboxApiKeysBody organization={organization} roster={roster} />;
 
   return (
     <ConsoleShell
@@ -168,7 +190,7 @@ export function ApiKeysBody({ organizationId }: { organizationId: string }) {
           />
         )
       }
-      description="Key để backend của bạn gọi EduAI. Mỗi key gắn với môi trường và scope; key chỉ hiện đầy đủ một lần khi tạo."
+      description="Key để backend của bạn gọi EduAI. Mỗi key gắn với các scope bạn chọn; key chỉ hiện đầy đủ một lần khi tạo."
       organization={organization}
       roster={roster}
       section="api-keys"
@@ -180,6 +202,53 @@ export function ApiKeysBody({ organizationId }: { organizationId: string }) {
         identityConfigured={organization.identityConfigured}
         organizationId={organization.id}
       />
+    </ConsoleShell>
+  );
+}
+
+/** The Sandbox Organization's one ready key; more keys need a real one. */
+function SandboxApiKeysBody({
+  organization,
+  roster,
+}: {
+  organization: OrganizationMembership;
+  roster: OrganizationMembership[];
+}) {
+  return (
+    <ConsoleShell
+      actions={
+        <OrganizationCreationForm triggerLabel="Tạo Organization production" />
+      }
+      description="Sandbox có sẵn một key và không tạo thêm được. Cần key để gọi API thật thì tạo Organization production."
+      organization={organization}
+      roster={roster}
+      section="api-keys"
+      title="API Keys"
+    >
+      <section aria-labelledby="sandbox-key-title" className="cx-card">
+        <div className="cx-chead">
+          <h2 id="sandbox-key-title">{SANDBOX_API_KEY.name}</h2>
+          <span className="cx-pill cx-pill--soft-ok">Dùng được ngay</span>
+        </div>
+        <p className="cx-src">
+          Scope:{" "}
+          {SANDBOX_API_KEY.scopes.map((scope) => (
+            <code key={scope}>{scope} </code>
+          ))}
+        </p>
+        <p className="cx-sub">
+          Key này được chọn sẵn trong Playground và chỉ chạy ở đó, nên không có
+          chuỗi key để copy.
+        </p>
+        <p style={{ marginTop: 14 }}>
+          <Link
+            className="cx-btn cx-btn--p"
+            href={`${organizationBase(organization.id)}/playground`}
+          >
+            Gọi thử trên Playground
+          </Link>
+        </p>
+      </section>
     </ConsoleShell>
   );
 }
@@ -198,7 +267,11 @@ export function IdentityBody({
       ? `/console/orgs/${encodeURIComponent(organization.id)}?identity=open${onboarding ? "&onboarding=1" : ""}`
       : null;
   useClientRedirect(
-    !loading && roster && !organization ? "/console/orgs/denied" : ownerRedirect
+    !loading &&
+      roster &&
+      (!organization || isSandboxOrganization(organization.id))
+      ? "/console/orgs/denied"
+      : ownerRedirect
   );
   if (loading) return null;
   if (!roster) return <RosterUnavailable />;
@@ -255,10 +328,18 @@ export function QuickstartBody({
     (!organization ||
       organization.status !== "active" ||
       !["owner", "admin"].includes(organization.membershipRole));
-  useClientRedirect(denied ? "/console/orgs/denied" : null);
+  // The Sandbox key runs in the Playground only, so it has no commands to copy.
+  const sandbox = isSandboxOrganization(organizationId);
+  useClientRedirect(
+    denied
+      ? "/console/orgs/denied"
+      : sandbox
+        ? `${organizationBase(organizationId)}/playground`
+        : null
+  );
   if (loading) return null;
   if (!roster) return <RosterUnavailable />;
-  if (!organization || denied) return null;
+  if (!organization || denied || sandbox) return null;
   return (
     <QuickstartKeysBody
       organization={organization}
@@ -342,7 +423,17 @@ function QuickstartKeysBody({
         )}
         {apiKey.scopes.includes("writing.exercise") && (
           <p className="qs-callout qs-callout--info">
-            Quickstart hiện chưa có lệnh mẫu cho các API Writing exercise.
+            Lệnh mẫu cho các API Writing exercise nằm ở{" "}
+            <Link
+              href={catalogPath(
+                organizationBase(organization.id),
+                "bai-tap",
+                "writing"
+              )}
+            >
+              trang Bài tập IELTS Writing
+            </Link>
+            .
           </p>
         )}
       </div>

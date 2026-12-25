@@ -5,7 +5,7 @@ import {
 
 type RouteContext = { params: Promise<{ organizationId: string }> };
 
-/** Plans, renewal and invoices are not in the pinned contract (ADR-0027). */
+/** Credit, plan and payments are not in the pinned contract yet (ADR-0027). */
 export async function GET(request: Request, context: RouteContext) {
   const { organizationId } = await context.params;
   const access = await authorizeOrganizationPreview(

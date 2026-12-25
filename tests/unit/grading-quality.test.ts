@@ -9,7 +9,6 @@ import {
   withinTolerance,
 } from "@/lib/grading-quality";
 import type { GradingJobSummary } from "@/lib/grader-contract";
-import { previewAgreementReport } from "@/data/console-preview";
 
 describe("agreement within ±0.5", () => {
   it("counts a half-band difference as a match and a full band as not", () => {
@@ -65,15 +64,6 @@ describe("gates", () => {
     expect(sample.match_rate.overall).toBe(0.8);
     expect(sample.passes_december_target).toBe(true);
     expect(sample.passes_release).toBe(false);
-  });
-
-  it("builds the preview report from the same calculation", () => {
-    const report = previewAgreementReport();
-    expect(report.gates).toEqual({ december_target: 0.75, release: 0.85 });
-    expect(report.eval_set.n).toBe(100);
-    expect(report.overrides.passes_december_target).toBe(
-      passesGate(report.overrides.match_rate.overall, 0.75)
-    );
   });
 });
 

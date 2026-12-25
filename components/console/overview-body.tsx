@@ -36,6 +36,7 @@ import {
   membershipRoleLabel,
   type OrganizationMembership,
 } from "@/lib/organizations";
+import { isSandboxOrganization } from "@/lib/sandbox-organization";
 import { quotaStatus } from "@/lib/usage-quota";
 import {
   overviewStats,
@@ -52,13 +53,20 @@ const time = (value: string) =>
     month: "2-digit",
   });
 
-function UsageEmpty({ playgroundHref }: { playgroundHref: string | null }) {
+function UsageEmpty({
+  playgroundHref,
+  sandbox,
+}: {
+  playgroundHref: string | null;
+  sandbox: boolean;
+}) {
   return (
     <div className="cx-card">
-      <h2>Chưa có số liệu lượt gọi</h2>
+      <h2>{sandbox ? "Không giới hạn lượt" : "Chưa có số liệu lượt gọi"}</h2>
       <p className="cx-sub">
-        Console chưa đọc được lượt gọi, độ trễ và chi phí của Organization. Khi
-        số liệu sẵn sàng, chúng sẽ hiện ở đây.
+        {sandbox
+          ? "Sandbox miễn phí và không giới hạn lượt, nên Console không đếm lượt gọi ở đây."
+          : "Console chưa đọc được lượt gọi, độ trễ và chi phí của Organization. Khi số liệu sẵn sàng, chúng sẽ hiện ở đây."}
       </p>
       {playgroundHref && (
         <p style={{ marginTop: 14 }}>
@@ -200,7 +208,11 @@ function Quickstart({
               ) : (
                 <Link
                   className="cx-btn cx-btn--sm"
-                  href={`${organizationBase(organization.id)}${step.action.path}`}
+                  href={
+                    step.action.path.startsWith("/console")
+                      ? step.action.path
+                      : `${organizationBase(organization.id)}${step.action.path}`
+                  }
                 >
                   {step.action.label}
                 </Link>
@@ -399,6 +411,7 @@ export function OrganizationBody({
     : null;
   const usage = usagePayload?.data ?? null;
   const base = organizationBase(organization.id);
+  const sandbox = isSandboxOrganization(organization.id);
 
   return (
     <ConsoleShell
@@ -425,19 +438,25 @@ export function OrganizationBody({
               <Link className="cx-btn" href={`${base}/playground`}>
                 Mở Playground
               </Link>
-              <Link className="cx-btn cx-btn--p" href={`${base}/api-keys`}>
-                + Tạo API key
-              </Link>
+              {!sandbox && (
+                <Link className="cx-btn cx-btn--p" href={`${base}/api-keys`}>
+                  + Tạo API key
+                </Link>
+              )}
             </>
           )}
         </>
       }
       description={
-        <>
-          Organization <b>{organization.name}</b> · Vai trò:{" "}
-          {membershipRoleLabel(organization.membershipRole)} ·{" "}
-          <code>{organization.id}</code>
-        </>
+        sandbox ? (
+          "Nơi gọi thử EduAI với dữ liệu mẫu trước khi tạo Organization của bạn."
+        ) : (
+          <>
+            Organization <b>{organization.name}</b> · Vai trò:{" "}
+            {membershipRoleLabel(organization.membershipRole)} ·{" "}
+            <code>{organization.id}</code>
+          </>
+        )
       }
       organization={organization}
       roster={roster}
@@ -455,6 +474,7 @@ export function OrganizationBody({
           <DailyChart usage={usage} />
         ) : usagePayload?.source === "unavailable" ? (
           <UsageEmpty
+            sandbox={sandbox}
             playgroundHref={manageKeys ? `${base}/playground` : null}
           />
         ) : (
@@ -464,7 +484,7 @@ export function OrganizationBody({
       </div>
       <div className="cx-grid cx-g2">
         <Products organization={organization} />
-        <RecentActivity organization={organization} />
+        {!sandbox && <RecentActivity organization={organization} />}
       </div>
     </ConsoleShell>
   );

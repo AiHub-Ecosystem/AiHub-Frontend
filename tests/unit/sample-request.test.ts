@@ -31,9 +31,6 @@ const REAL_PROMPT_TEXT = "Do you enjoy living in your city or hometown?";
 const PUBLISHED_SAMPLE_ANSWER_URL =
   "https://s3.wispace.app/ielts-task1/speaking-answers/part-1/do-you-enjoy-living-in-your-city-or-hometown.webm";
 
-/** The multipart spellings a copied Speaking command must no longer carry. */
-const FILE_UPLOAD_SYNTAX = ["answer.wav", "-F", "--form", "audio=@"];
-
 function mintedKey(
   overrides: Partial<MintedOrganizationApiKey> = {}
 ): MintedOrganizationApiKey {
@@ -173,9 +170,9 @@ describe("Writing Task 1 Sample request", () => {
 
   it("targets the Task 1 grading endpoint", () => {
     expect(task1()?.url).toBe(
-      "https://api.aihubproduction.com/v1/ielts/writing/task1/grade"
+      "https://api.aihubproduction.com/v2/ielts/writing/task1/grade"
     );
-    expect(task1()?.command).toContain("/v1/ielts/writing/task1/grade");
+    expect(task1()?.command).toContain("/v2/ielts/writing/task1/grade");
   });
 
   it("orders the body rows exactly as the command sends the fields", () => {
@@ -283,7 +280,7 @@ describe("Writing Task 1 Sample request", () => {
     );
 
     expect(sandbox?.url).toBe(
-      "https://sandbox.aihubproduction.com/v1/ielts/writing/task1/grade"
+      "https://sandbox.aihubproduction.com/v2/ielts/writing/task1/grade"
     );
     expect(sandbox?.usageNote).toMatch(/miễn phí/);
   });
@@ -296,7 +293,7 @@ describe("Writing Sample request", () => {
 
     expect(sample).toMatchObject({
       method: "POST",
-      url: "https://api.aihubproduction.com/v1/ielts/writing/task2/grade",
+      url: "https://api.aihubproduction.com/v2/ielts/writing/task2/grade",
       headers: [
         { name: "X-API-Key", value: "aihub_sk_ABC123…" },
         { name: "X-User-Identity", value: "test-user-1" },
@@ -343,7 +340,7 @@ describe("Writing Sample request", () => {
       false
     );
 
-    expect(sample?.url).toBe("/v1/ielts/writing/task2/grade");
+    expect(sample?.url).toBe("/v2/ielts/writing/task2/grade");
     expect(sample?.command).toBeNull();
   });
 
@@ -366,30 +363,22 @@ describe("Writing Sample request", () => {
 });
 
 describe("Speaking Sample request", () => {
-  it("presents the JSON grading endpoint with a masked key", () => {
-    const sample = sampleFor(
-      mintedKey({ scopes: ["speaking.grade"] }),
-      "speaking",
-      false
-    );
+  const speaking = () =>
+    sampleFor(mintedKey({ scopes: ["speaking.grade"] }), "speaking", false);
 
-    expect(sample).toMatchObject({
+  it("presents the /v2 question grade with a masked key", () => {
+    expect(speaking()).toMatchObject({
       method: "POST",
-      url: "https://api.aihubproduction.com/v1/ielts/speaking/grading-json",
+      url: "https://api.aihubproduction.com/v2/ielts/speaking/questions/grade",
       headers: [
         { name: "X-API-Key", value: "aihub_sk_ABC123…" },
         { name: "X-User-Identity", value: "test-user-1" },
-        { name: "Content-Type", value: "application/json" },
       ],
     });
   });
 
   it("carries no Idempotency-Key and warns that a rerun grades again", () => {
-    const sample = sampleFor(
-      mintedKey({ scopes: ["speaking.grade"] }),
-      "speaking",
-      false
-    );
+    const sample = speaking();
 
     expect(
       sample?.headers.some((header) => header.name === "Idempotency-Key")
@@ -399,60 +388,34 @@ describe("Speaking Sample request", () => {
     expect(sample?.note).toMatch(/chấm.*(lần nữa|lại)/);
   });
 
-  it("sends the Published sample answer, so every command runs as copied", () => {
-    const sample = sampleFor(
-      mintedKey({ scopes: ["speaking.grade"] }),
-      "speaking",
-      false
-    );
+  it("downloads the Published sample answer first, so it runs as copied", () => {
+    const { command, powershellCommand } = speaking()!;
 
-    expect(sample?.body[0]).toMatchObject({
-      field: "audio_url",
-      sampleValue: PUBLISHED_SAMPLE_ANSWER_URL,
-      required: true,
-    });
-    for (const command of [
-      sample?.command,
-      sample?.powershellCommand,
-      sample?.postmanCommand,
-    ]) {
-      expect(command).toContain(
-        `"audio_url": "${PUBLISHED_SAMPLE_ANSWER_URL}"`
+    for (const text of [command!, powershellCommand!]) {
+      expect(text).toContain(`'${PUBLISHED_SAMPLE_ANSWER_URL}'`);
+      expect(text.indexOf(PUBLISHED_SAMPLE_ANSWER_URL)).toBeLessThan(
+        text.indexOf("--request POST")
       );
-      // The published copy is unsigned, so it carries no signature query.
-      expect(command).not.toMatch(/"audio_url": "[^"]*\?/);
-      expect(command).toContain('"part": 1');
-      expect(command).toContain(`"question_id": "${REAL_QUESTION_ID}"`);
-      expect(command).toContain(`"prompt_text": "${REAL_PROMPT_TEXT}"`);
-      expect(command).toContain('"test_type": "Practice"');
-      for (const syntax of FILE_UPLOAD_SYNTAX)
-        expect(command).not.toContain(syntax);
+      expect(text).toContain("./eduai-sample-answer.webm");
+      expect(text).toContain('-F "part=1"');
+      expect(text).toContain(`-F "question_id=${REAL_QUESTION_ID}"`);
+      expect(text).toContain(`-F "prompt_text=${REAL_PROMPT_TEXT}"`);
+      // /v2 spells it in lower case; /v1's "Practice" is a 400.
+      expect(text).toContain('-F "test_type=practice"');
+      expect(text).not.toContain("Content-Type");
     }
-  });
-
-  it("says the answer is EduAI's and how to grade your own audio", () => {
-    const note =
-      sampleFor(mintedKey({ scopes: ["speaking.grade"] }), "speaking", false)
-        ?.note ?? "";
-
-    expect(note).toMatch(/Published sample answer/);
-    // The multipart endpoint itself, not grading-json, which also starts so.
-    expect(note).toMatch(/POST \/v1\/ielts\/speaking\/grading(?!-json)/);
-    expect(note).toMatch(/audio_url.*s3\.wispace\.app/);
+    // A failed download must not go on to the paid request.
+    expect(command).toContain(`'${PUBLISHED_SAMPLE_ANSWER_URL}' && \\`);
+    expect(powershellCommand).toContain("$LASTEXITCODE -ne 0");
   });
 
   it("names a question in EduAI's catalog and says where the IDs come from", () => {
-    const sample = sampleFor(
-      mintedKey({ scopes: ["speaking.grade"] }),
-      "speaking",
-      false
-    );
-    const question = sample?.body.find(
+    const question = speaking()?.body.find(
       (field) => field.field === "question_id"
     );
 
     expect(question).toMatchObject({ sampleValue: REAL_QUESTION_ID });
-    expect(question?.meaning).toMatch(/GET \/v1\/ielts\/speaking\/questions/);
+    expect(question?.meaning).toMatch(/GET \/v2\/ielts\/speaking\/questions/);
     expect(question?.meaning).toMatch(/thay bằng/);
   });
 
@@ -472,13 +435,12 @@ describe("Speaking Sample request", () => {
         ?.body ?? [];
 
     expect(body.map((field) => [field.field, field.required])).toEqual([
-      ["audio_url", true],
+      ["audio", true],
       ["part", true],
       ["question_id", true],
       ["prompt_text", false],
       ["test_type", false],
       ["test_code", false],
-      ["transcript", false],
     ]);
   });
 
@@ -490,19 +452,6 @@ describe("Speaking Sample request", () => {
     )?.command;
 
     expect(command).not.toContain("test_code");
-    expect(command).not.toContain('"transcript"');
-  });
-
-  it("sends the content type its JSON body needs", () => {
-    const sample = sampleFor(
-      mintedKey({ scopes: ["speaking.grade"] }),
-      "speaking",
-      false
-    );
-
-    expect(sample?.command).toContain(
-      '--header "Content-Type: application/json"'
-    );
   });
 
   it("ends both commands without a dangling line continuation", () => {
@@ -526,9 +475,9 @@ describe("Speaking Sample request", () => {
     );
 
     expect(sample?.expectedOutcomeFields).toEqual([
-      "scorability",
-      "estimated_band",
       "transcript",
+      "scores",
+      "criteria",
     ]);
   });
 
@@ -542,7 +491,7 @@ describe("Speaking Sample request", () => {
       false
     );
 
-    expect(sample?.url).toBe("/v1/ielts/speaking/grading-json");
+    expect(sample?.url).toBe("/v2/ielts/speaking/questions/grade");
     expect(sample?.command).toBeNull();
   });
 
@@ -584,10 +533,10 @@ describe("Sandbox Environment", () => {
     const sample = sampleFor(sandboxKey, "writing-task2", false);
 
     expect(sample?.url).toBe(
-      "https://sandbox.aihubproduction.com/v1/ielts/writing/task2/grade"
+      "https://sandbox.aihubproduction.com/v2/ielts/writing/task2/grade"
     );
     expect(sample?.command).toContain(
-      "https://sandbox.aihubproduction.com/v1/ielts/writing/task2/grade"
+      "https://sandbox.aihubproduction.com/v2/ielts/writing/task2/grade"
     );
   });
 
@@ -640,7 +589,7 @@ describe("Sandbox Environment", () => {
     );
 
     expect(sample?.url).toBe(
-      "https://sandbox.aihubproduction.com/v1/ielts/writing/task2/grade"
+      "https://sandbox.aihubproduction.com/v2/ielts/writing/task2/grade"
     );
   });
 
@@ -708,7 +657,7 @@ describe("PowerShell command", () => {
     );
     expect(command).toContain('--data-binary "@$bodyFile"');
     expect(command).toContain(
-      "'https://api.aihubproduction.com/v1/ielts/writing/task1/grade' `"
+      "'https://api.aihubproduction.com/v2/ielts/writing/task1/grade' `"
     );
     expect(command).toContain('--header "X-API-Key: $apiKey" `');
     // A BOM would reach the server as the first bytes of the JSON body.
@@ -721,19 +670,6 @@ describe("PowerShell command", () => {
     );
     expect(command).not.toContain(apiKey.api_key);
     for (const syntax of bashOnly) expect(command).not.toContain(syntax);
-  });
-
-  it("sends Speaking as a JSON body with curl.exe", () => {
-    const command =
-      sampleFor(mintedKey({ scopes: ["speaking.grade"] }), "speaking", false)
-        ?.powershellCommand ?? "";
-
-    expect(command).toContain(`"part": 1`);
-    expect(command).toContain("--header 'Content-Type: application/json'");
-    expect(command).toContain('--data-binary "@$bodyFile"');
-    expect(command).not.toContain("Idempotency-Key");
-    for (const syntax of [...bashOnly, ...FILE_UPLOAD_SYNTAX])
-      expect(command).not.toContain(syntax);
   });
 
   it("has no command where bash has none", () => {
@@ -796,7 +732,7 @@ describe("Postman command", () => {
     const command = sample?.postmanCommand ?? "";
 
     expect(command.split("\n")[0]).toBe(
-      "curl --request POST 'https://api.aihubproduction.com/v1/ielts/writing/task1/grade' \\"
+      "curl --request POST 'https://api.aihubproduction.com/v2/ielts/writing/task1/grade' \\"
     );
     expect(command).toContain("--header 'X-API-Key: {{API_KEY}}' \\");
     expect(command).toContain("--header 'X-User-Identity: test-user-1' \\");
@@ -824,16 +760,15 @@ describe("Postman command", () => {
     expect(command).not.toContain("{{API_KEY}}");
   });
 
-  it("sends Speaking as a JSON body Postman can import", () => {
+  it("sends Speaking as a form with a file the holder picks", () => {
     const command =
       sampleFor(mintedKey({ scopes: ["speaking.grade"] }), "speaking", false)
         ?.postmanCommand ?? "";
 
-    expect(command).toContain("--data-raw '{");
-    expect(command).toContain("--header 'Content-Type: application/json'");
+    expect(command).toContain(`--form 'audio=@"eduai-sample-answer.webm"'`);
+    expect(command).toContain("--form 'test_type=practice'");
     expect(command).not.toContain("Idempotency-Key");
-    for (const syntax of [...shellOnly, ...FILE_UPLOAD_SYNTAX])
-      expect(command).not.toContain(syntax);
+    for (const syntax of shellOnly) expect(command).not.toContain(syntax);
   });
 
   it("has no command where the shells have none", () => {
@@ -854,7 +789,7 @@ describe("Speaking with the holder's own audio file", () => {
 
   it("uploads the file to the multipart grading endpoint", () => {
     expect(upload()?.url).toBe(
-      "https://api.aihubproduction.com/v1/ielts/speaking/grading"
+      "https://api.aihubproduction.com/v2/ielts/speaking/questions/grade"
     );
     expect(upload()?.body.map((field) => field.field)).toEqual([
       "audio",
@@ -863,7 +798,6 @@ describe("Speaking with the holder's own audio file", () => {
       "prompt_text",
       "test_type",
       "test_code",
-      "transcript",
     ]);
     expect(upload()?.body[0]).toMatchObject({
       field: "audio",
@@ -896,8 +830,7 @@ describe("Speaking with the holder's own audio file", () => {
       sample?.powershellCommand,
       sample?.postmanCommand,
     ]) {
-      expect(command).toContain("/v1/ielts/speaking/grading");
-      expect(command).not.toContain("grading-json");
+      expect(command).toContain("/v2/ielts/speaking/questions/grade");
       expect(command).not.toContain("Content-Type");
       expect(command).not.toContain(PUBLISHED_SAMPLE_ANSWER_URL);
     }

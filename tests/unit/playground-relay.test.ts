@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import Ajv from "ajv";
 import { describe, expect, it } from "vitest";
 import {
   CATALOG_GROUPS,
@@ -5,6 +7,7 @@ import {
   catalogEndpoint,
   catalogPage,
   isCallable,
+  type CatalogEndpoint,
 } from "@/data/console-catalog";
 import {
   buildRelayRequest,
@@ -12,18 +15,41 @@ import {
   readCappedText,
   relayCurl,
 } from "@/lib/playground-relay";
-import contract from "@/data/aihub-contract/openapi.json";
+import { PUBLISHED_SAMPLE_ANSWER_URL } from "@/data/speaking-question";
+
+type Operation = {
+  parameters?: {
+    $ref?: string;
+    name: string;
+    in: string;
+    required?: boolean;
+  }[];
+  requestBody?: { content: Record<string, { schema: object }> };
+};
+// Read, not imported: TypeScript would infer a type for all 1.2 MB of it.
+const contract = JSON.parse(
+  readFileSync("data/aihub-contract/openapi-v2.json", "utf8")
+) as {
+  paths: Record<string, Record<string, Operation>>;
+  components: { parameters?: Record<string, Operation["parameters"]> };
+};
+const operationOf = (endpoint: CatalogEndpoint) =>
+  contract.paths[endpoint.path]?.[endpoint.method.toLowerCase()];
+const allEndpoints = CATALOG_GROUPS.flatMap((group) =>
+  group.pages.flatMap((page) => page.endpoints)
+);
 
 const build = (
   endpointId: unknown,
   values: Record<string, unknown> = {},
-  extra: { environment?: unknown; body?: unknown } = {}
+  extra: { environment?: unknown; body?: unknown; fileName?: string } = {}
 ) =>
   buildRelayRequest({
     endpointId,
     environment: extra.environment ?? "sandbox",
     values,
     body: extra.body,
+    fileName: extra.fileName,
   });
 
 describe("catalog", () => {
@@ -59,23 +85,69 @@ describe("catalog", () => {
     expect(new Set(ids).size).toBe(ids.length);
   });
 
-  it("only lists a public endpoint that the pinned contract defines", () => {
-    const paths = Object.keys(contract.paths);
-    for (const group of CATALOG_GROUPS)
-      for (const page of group.pages)
-        for (const endpoint of page.endpoints)
-          if (endpoint.availability === "public")
-            expect(paths, endpoint.path).toContain(endpoint.path);
+  it("only lists /v2 operations that the pinned contract defines", () => {
+    for (const endpoint of allEndpoints) {
+      expect(endpoint.path).toMatch(/^\/v2\//);
+      expect(
+        operationOf(endpoint),
+        `${endpoint.method} ${endpoint.path}`
+      ).toBeDefined();
+    }
   });
 
-  it("does not offer internal, planned or multipart endpoints to run", () => {
-    expect(isCallable(catalogEndpoint("bai-tap.writing.micro")!)).toBe(false);
-    expect(isCallable(catalogEndpoint("cham-chua.speaking.grading")!)).toBe(
-      false
-    );
-    expect(isCallable(catalogEndpoint("cham-chua.writing.task2-grade")!)).toBe(
-      true
-    );
+  it("asks for every parameter the contract requires", () => {
+    for (const endpoint of allEndpoints) {
+      const required = (operationOf(endpoint).parameters ?? [])
+        .map((item) =>
+          item.$ref
+            ? (item.$ref
+                .slice(2)
+                .split("/")
+                .reduce<unknown>(
+                  (value, key) => (value as Record<string, unknown>)[key],
+                  contract
+                ) as typeof item)
+            : item
+        )
+        .filter((item) => item.required)
+        .map((item) => item.name);
+      const offered = endpoint.params
+        .filter((param) => param.required)
+        .map((param) => param.name);
+      expect(offered, endpoint.id).toEqual(expect.arrayContaining(required));
+    }
+  });
+
+  it("offers a sample body the contract accepts", () => {
+    const ajv = new Ajv({ strict: false, validateFormats: false });
+    const withBody = allEndpoints.filter((endpoint) => endpoint.body);
+    expect(withBody).toHaveLength(6);
+    for (const endpoint of withBody) {
+      const body = endpoint.body!;
+      const { schema } =
+        operationOf(endpoint).requestBody!.content[
+          body.kind === "json" ? "application/json" : "multipart/form-data"
+        ];
+      const sample =
+        body.kind === "json"
+          ? body.sample
+          : { ...(body.sample as object), [body.file.field]: "(file)" };
+      const validate = ajv.compile({
+        ...schema,
+        components: contract.components,
+      });
+      expect(
+        validate(sample),
+        `${endpoint.id}: ${ajv.errorsText(validate.errors)}`
+      ).toBe(true);
+    }
+  });
+
+  it("does not offer an internal or planned endpoint to run", () => {
+    const endpoint = catalogEndpoint("cham-chua.writing.task2-grade")!;
+    expect(isCallable(endpoint)).toBe(true);
+    for (const availability of ["internal", "planned"] as const)
+      expect(isCallable({ ...endpoint, availability })).toBe(false);
     expect(
       callablePages().map((page) => `${page.group}/${page.skill}`)
     ).toEqual([
@@ -85,6 +157,7 @@ describe("catalog", () => {
       "kho-de/listening",
       "cham-chua/writing",
       "cham-chua/speaking",
+      "bai-tap/writing",
     ]);
   });
 });
@@ -111,7 +184,7 @@ describe("buildRelayRequest", () => {
     expect(result).toMatchObject({
       ok: true,
       request: {
-        url: "https://api.aihubproduction.com/v1/ielts/speaking/questions?part=2",
+        url: "https://api.aihubproduction.com/v2/ielts/speaking/questions?part=2",
       },
     });
   });
@@ -200,15 +273,42 @@ describe("buildRelayRequest", () => {
     ).toEqual({ ok: false, reason: "INVALID_ENVIRONMENT" });
   });
 
-  it("refuses endpoints that cannot be called with an API key", () => {
-    expect(build("bai-tap.writing.micro")).toEqual({
-      ok: false,
-      reason: "ENDPOINT_NOT_CALLABLE",
+  it("builds Speaking as form fields plus the catalog's own file", () => {
+    const result = build(
+      "cham-chua.speaking.question-grade",
+      { "X-User-Identity": "u" },
+      { body: '{"part":1,"question_id":"q"}' }
+    );
+    expect(result).toMatchObject({
+      ok: true,
+      request: {
+        url: "https://sandbox.aihubproduction.com/v2/ielts/speaking/questions/grade",
+        body: undefined,
+        form: {
+          fields: [
+            ["part", "1"],
+            ["question_id", "q"],
+          ],
+          file: { field: "audio", url: PUBLISHED_SAMPLE_ANSWER_URL },
+        },
+      },
     });
-    expect(build("cham-chua.speaking.grading")).toEqual({
-      ok: false,
-      reason: "ENDPOINT_NOT_CALLABLE",
-    });
+    // The sender writes the multipart boundary itself.
+    expect(result.ok && result.request.headers).not.toHaveProperty(
+      "Content-Type"
+    );
+  });
+
+  it("refuses form fields that are nested, or that replace the file", () => {
+    for (const body of ['{"audio":"x"}', '{"a":{"b":1}}', "[1]", '"x"', "null"])
+      expect(
+        build(
+          "cham-chua.speaking.question-grade",
+          { "X-User-Identity": "u" },
+          { body }
+        ),
+        body
+      ).toEqual({ ok: false, reason: "INVALID_BODY" });
   });
 });
 
@@ -234,9 +334,44 @@ describe("relayCurl", () => {
     const curl = relayCurl(built.request);
     expect(curl).toContain('X-API-Key: \'"$API_KEY"');
     expect(curl).toContain(
-      "--request POST 'https://sandbox.aihubproduction.com/v1/ielts/writing/task2/grade'"
+      "--request POST 'https://sandbox.aihubproduction.com/v2/ielts/writing/task2/grade'"
     );
     expect(curl).toContain(`'{"essay":"it'\\''s"}'`);
+  });
+
+  it("downloads the sample audio, then uploads it with literal fields", () => {
+    const built = build(
+      "cham-chua.speaking.question-grade",
+      { "X-User-Identity": "u" },
+      { body: '{"part":1,"prompt_text":"@it\'s"}' }
+    );
+    if (!built.ok) throw new Error("expected a request");
+    const curl = relayCurl(built.request);
+    expect(curl.split("\n")[0]).toBe(
+      `curl --fail --silent --show-error --output 'eduai-sample-answer.webm' '${PUBLISHED_SAMPLE_ANSWER_URL}' && \\`
+    );
+    expect(curl).toContain("--form 'audio=@eduai-sample-answer.webm'");
+    // --form would read a leading @ as a file on the holder's machine.
+    expect(curl).toContain("--form-string 'prompt_text=@it'\\''s'");
+    expect(curl).toContain('X-API-Key: \'"$API_KEY"');
+    expect(curl).not.toContain("Content-Type");
+  });
+
+  it("reads the caller's own file, whatever its name", () => {
+    for (const [fileName, argument] of [
+      ["answer.mp3", "--form 'audio=@answer.mp3'"],
+      ['it\'s; a "take".mp3', `--form 'audio=@"it'\\''s; a \\"take\\".mp3"'`],
+    ]) {
+      const built = build(
+        "cham-chua.speaking.question-grade",
+        { "X-User-Identity": "u" },
+        { body: '{"part":1}', fileName }
+      );
+      if (!built.ok) throw new Error("expected a request");
+      const curl = relayCurl(built.request);
+      expect(curl).toContain(argument);
+      expect(curl).not.toContain("--output");
+    }
   });
 
   it("leaves the key header out only for an endpoint that takes no key", () => {

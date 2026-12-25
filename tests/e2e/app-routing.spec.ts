@@ -12,3 +12,8 @@ test("application routes reach authentication and Console", async ({
   expect(appRoot.status()).toBe(307);
   expect(appRoot.headers().location).toBe("/app/console");
 });
+
+test("The real Console still requires a session", async ({ page }) => {
+  await page.goto("/app/console");
+  await expect(page).toHaveURL(/\/app\/login\?next=%2Fapp%2Fconsole/);
+});

@@ -886,8 +886,10 @@ export default function Page() {
                     nếu Organization đã được bật các dịch vụ tương ứng.
                   </p>
                   <p>
-                    Trong Console, chọn Sandbox và scope{" "}
-                    <code>writing.exercise</code> để gọi API Writing exercise.
+                    Muốn gọi API Writing exercise, thêm scope{" "}
+                    <code>writing.exercise</code> vào lệnh. Muốn xem thử dữ liệu
+                    mẫu mà không cần khóa, mở Organization Sandbox trong
+                    Console.
                   </p>
                 </div>
                 <div className="docs-sandbox-card">

@@ -8,6 +8,7 @@ import {
   webSessionIdFromRequest,
 } from "@/lib/auth-session";
 import { validatedOrganizationName } from "@/lib/organizations";
+import { refuseSandboxChange } from "@/lib/sandbox-organization";
 
 export async function PATCH(
   request: Request,
@@ -17,6 +18,8 @@ export async function PATCH(
   const denied = await requireWebSession(request);
   if (denied) return denied;
   const { organizationId } = await context.params;
+  const sandboxRefusal = refuseSandboxChange(organizationId);
+  if (sandboxRefusal) return sandboxRefusal;
   if (!/^[A-Za-z0-9_-]{1,128}$/.test(organizationId))
     return new Response(null, { status: 404 });
   let body: unknown;

@@ -3,6 +3,7 @@ import {
   isDemoSessionToken,
 } from "@/lib/demo-auth";
 import { dpopHandshakeResponse } from "@/lib/dpop-handshake";
+import { withSandboxOrganization } from "@/lib/sandbox-organization";
 import {
   authenticatedAihubFetch,
   rejectedWebSessionCookie,
@@ -16,10 +17,10 @@ export async function GET(request: Request) {
   if (denied) return denied;
   const sessionId = webSessionIdFromRequest(request)!;
   if (isDemoSessionToken(sessionId)) {
-    return Response.json(DEMO_ORGANIZATION_ROSTER_PAYLOAD, {
-      status: 200,
-      headers: { "Cache-Control": "no-store" },
-    });
+    return Response.json(
+      withSandboxOrganization(DEMO_ORGANIZATION_ROSTER_PAYLOAD),
+      { status: 200, headers: { "Cache-Control": "no-store" } }
+    );
   }
   try {
     const upstream = await authenticatedAihubFetch(
@@ -49,12 +50,9 @@ export async function GET(request: Request) {
         }
       );
     }
-    return new Response(await upstream.text(), {
+    return Response.json(withSandboxOrganization(await upstream.json()), {
       status: 200,
-      headers: {
-        "Cache-Control": "no-store",
-        "Content-Type": "application/json",
-      },
+      headers: { "Cache-Control": "no-store" },
     });
   } catch {
     return Response.json(

@@ -9,6 +9,7 @@ import {
   forwardApiKeyResponse,
   validOrganizationId,
 } from "@/lib/organization-api-keys-bff";
+import { isSandboxOrganization } from "@/lib/sandbox-organization";
 
 export type OrganizationRouteContext = {
   params: Promise<{ organizationId: string }>;
@@ -32,6 +33,12 @@ export async function readOrganizationResource(
   const { organizationId } = await context.params;
   if (!validOrganizationId(organizationId))
     return new Response(null, { status: 404, headers: apiKeyNoStore });
+  // The Sandbox Organization has no members, invitations or history to read.
+  if (isSandboxOrganization(organizationId))
+    return Response.json(
+      { data: { items: [], next_cursor: null } },
+      { status: 200, headers: apiKeyNoStore }
+    );
   const search = query.toString();
   try {
     const upstream = await authenticatedAihubFetch(

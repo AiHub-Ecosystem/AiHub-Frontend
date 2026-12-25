@@ -55,6 +55,7 @@ export function OrganizationPreviewFrame<T>({
   title,
   description,
   unavailable,
+  wide,
   children,
 }: {
   state: ReturnType<typeof useOrganizationPreview<T>>;
@@ -63,6 +64,7 @@ export function OrganizationPreviewFrame<T>({
   description?: string;
   /** Shown while EduAI has no endpoint for this page. */
   unavailable?: ReactNode;
+  wide?: boolean;
   children: (data: T, organization: OrganizationMembership) => ReactNode;
 }) {
   const { roster, organization, loading, denied, data, dataLoading } = state;
@@ -76,6 +78,7 @@ export function OrganizationPreviewFrame<T>({
       roster={roster}
       section={section}
       title={title}
+      wide={wide}
     >
       {dataLoading ? null : data?.source === "unavailable" ? (
         unavailable

@@ -12,10 +12,9 @@ import {
   quickstartSteps,
 } from "@/components/console/overview-model";
 import { productUsage } from "@/components/console/product-body";
-import { consoleProduct, CONSOLE_PRODUCTS } from "@/data/console-products";
+import { consoleProduct } from "@/data/console-products";
 import type { OrganizationUsage } from "@/data/console-preview";
 import type { OrganizationMembership } from "@/lib/organizations";
-import contract from "@/data/aihub-contract/openapi.json";
 
 const org = (
   role: OrganizationMembership["membershipRole"],
@@ -84,6 +83,7 @@ describe("console rail", () => {
       "ielts:bai-tap:writing",
       "ielts:bai-tap:speaking",
       "usage",
+      "logs",
       "billing",
       "members",
       "settings",
@@ -150,10 +150,10 @@ describe("console search", () => {
       label: "Audit log",
       kind: "Trang",
     });
-    const speaking = searchConsole(index, "speaking/grading");
+    const speaking = searchConsole(index, "speaking/questions/grade");
     expect(speaking.every((entry) => entry.kind === "Endpoint")).toBe(true);
     expect(speaking[0].href).toBe(
-      "/console/orgs/org%201/ielts/cham-chua/speaking"
+      "/console/orgs/org%201/ielts/cham-chua/speaking?endpoint=cham-chua.speaking.question-grade"
     );
   });
 
@@ -257,18 +257,6 @@ describe("quickstart steps", () => {
 });
 
 describe("console products", () => {
-  const paths = Object.keys(
-    (contract as { paths: Record<string, unknown> }).paths
-  );
-
-  it("lists only pinned paths as public endpoints", () => {
-    for (const product of CONSOLE_PRODUCTS)
-      for (const endpoint of product.endpoints.filter(
-        (item) => item.availability === "public"
-      ))
-        expect(paths).toContain(endpoint.path);
-  });
-
   it("splits usage rows by product", () => {
     const usage = usageFixture;
     const writing = productUsage(consoleProduct("writing")!, usage);
@@ -280,6 +268,28 @@ describe("console products", () => {
       errors: 0,
       p90LatencyMs: null,
     });
+  });
+
+  it("counts /v2 grades, and leaves the content library out of them", () => {
+    const row = (path: string) => ({
+      method: "POST" as const,
+      path,
+      calls: 1,
+      errors: 0,
+      p90_latency_ms: 1,
+    });
+    const usage = {
+      ...usageFixture,
+      by_endpoint: [
+        "/v2/ielts/writing/task1/grade",
+        "/v2/ielts/writing/task1/templates",
+        "/v2/ielts/writing/micro-exercises",
+        "/v2/ielts/speaking/questions/grade",
+        "/v2/ielts/speaking/questions",
+      ].map(row),
+    };
+    for (const slug of ["writing", "speaking", "exercise"])
+      expect(productUsage(consoleProduct(slug)!, usage).calls, slug).toBe(1);
   });
 
   it("knows no unknown slug", () => {

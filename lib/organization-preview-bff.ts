@@ -12,6 +12,10 @@ import {
   parseOrganizationRoster,
   type OrganizationMembership,
 } from "@/lib/organizations";
+import {
+  isSandboxOrganization,
+  SANDBOX_ORGANIZATION,
+} from "@/lib/sandbox-organization";
 import { PREVIEW_SOURCE } from "@/data/console-preview";
 
 export const previewNoStore = {
@@ -71,6 +75,10 @@ export async function authorizeOrganizationPreview(
     return {
       response: new Response(null, { status: 404, headers: previewNoStore }),
     };
+  if (isSandboxOrganization(organizationId))
+    return mutation
+      ? { response: error("SANDBOX_READ_ONLY", 403) }
+      : { organization: SANDBOX_ORGANIZATION };
 
   const sessionId = webSessionIdFromRequest(request)!;
   if (isDemoSessionToken(sessionId)) {

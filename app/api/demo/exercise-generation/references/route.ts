@@ -5,6 +5,7 @@ import {
   type ReferenceQuery,
 } from "@/data/demo-mock";
 import { DEFAULT_NUM_REFERENCES } from "@/data/aiwriting";
+import { isSameOrigin } from "@/lib/demo-gateway";
 
 // The backend returns sample references flat, not in the nested MockReference
 // shape the mock generator produces.
@@ -16,6 +17,13 @@ type SampleReference = {
 };
 
 export async function POST(request: Request) {
+  if (!isSameOrigin(request)) {
+    return NextResponse.json(
+      { detail: [{ msg: "Yêu cầu không hợp lệ." }] },
+      { status: 403 }
+    );
+  }
+
   const body = await request.json().catch(() => null);
   const errors = validateReferenceQuery(body);
   if (errors.length > 0) {

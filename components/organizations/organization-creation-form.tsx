@@ -35,8 +35,10 @@ function attemptExpired(attempt: CreationAttempt, now = Date.now()) {
 
 export function OrganizationCreationForm({
   openOnMount = false,
+  triggerLabel = "Tạo Organization",
 }: {
   openOnMount?: boolean;
+  triggerLabel?: string;
 }) {
   const router = useRouter();
   const inFlight = useRef(false);
@@ -170,9 +172,7 @@ export function OrganizationCreationForm({
         return;
       }
       clearAttempt();
-      router.push(
-        `/console/orgs/${encodeURIComponent(id)}`
-      );
+      router.push(`/console/orgs/${encodeURIComponent(id)}`);
     } catch {
       setError("Không thể kết nối. Bạn có thể thử lại an toàn.");
     } finally {
@@ -185,7 +185,7 @@ export function OrganizationCreationForm({
     <Dialog onOpenChange={setOpen} open={open}>
       <DialogTrigger asChild>
         <button className="console-primary-action" type="button">
-          {openOnMount ? "Mở lại biểu mẫu" : "Tạo Organization"}
+          {openOnMount ? "Mở lại biểu mẫu" : triggerLabel}
         </button>
       </DialogTrigger>
       <DialogContent aria-describedby="organization-create-description">

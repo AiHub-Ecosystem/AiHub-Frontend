@@ -5,6 +5,7 @@ import path from "node:path";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const appData = path.join(root, "data");
 const pinnedPath = path.join(appData, "aihub-contract/openapi.json");
+const pinnedV2Path = path.join(appData, "aihub-contract/openapi-v2.json");
 const limitsPath = path.join(appData, "aihub-contract/limits.json");
 const sourcePath = path.join(appData, "aihub-contract/source.json");
 const policy = JSON.parse(
@@ -170,27 +171,31 @@ export function assertPinnedOpenApiMatchesSource(
     );
 }
 
-async function verifyPinnedOpenApiSource(source) {
-  const localSourcePath = process.env.AIHUB_OPENAPI_SOURCE_PATH;
+async function verifyPinnedOpenApiSource(
+  source,
+  pinnedFile,
+  sourcePath,
+  localSourceVariable
+) {
+  const localSourcePath = process.env[localSourceVariable];
   if (localSourcePath) {
     assertPinnedOpenApiMatchesSource(
-      readFileSync(pinnedPath),
+      readFileSync(pinnedFile),
       readFileSync(localSourcePath)
     );
     return;
   }
 
-  const sourcePath = source.path ?? "openapi.json";
   const sourceUrl = `https://raw.githubusercontent.com/${source.repository}/${source.commit}/${sourcePath}`;
   const response = await fetch(sourceUrl, {
     signal: AbortSignal.timeout(15_000),
   });
   if (!response.ok)
     throw new Error(
-      `Unable to fetch AIHUB OpenAPI at pinned commit (${response.status}); publish it or set AIHUB_OPENAPI_SOURCE_PATH to a local checkout`
+      `Unable to fetch AIHUB OpenAPI at pinned commit (${response.status}); publish it or set ${localSourceVariable} to a local checkout`
     );
   assertPinnedOpenApiMatchesSource(
-    readFileSync(pinnedPath),
+    readFileSync(pinnedFile),
     Buffer.from(await response.arrayBuffer())
   );
 }
@@ -206,7 +211,19 @@ async function main() {
       "AIHUB contract source must name an exact AIHUB commit SHA"
     );
 
-  await verifyPinnedOpenApiSource(source);
+  await verifyPinnedOpenApiSource(
+    source,
+    pinnedPath,
+    source.path ?? "openapi.json",
+    "AIHUB_OPENAPI_SOURCE_PATH"
+  );
+  // The Console's catalog and Sample requests call /v2, at the same commit.
+  await verifyPinnedOpenApiSource(
+    source,
+    pinnedV2Path,
+    source.v2Path,
+    "AIHUB_OPENAPI_V2_SOURCE_PATH"
+  );
 
   if (process.argv.includes("--write-limits")) {
     const limits = contractLimits(pinned);

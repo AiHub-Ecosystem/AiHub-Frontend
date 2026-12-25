@@ -7,6 +7,7 @@ import "../../../../../../aihub.css";
 import "../../../../../../auth.css";
 import "../../../../../../console.css";
 import "../../../../../../console-shell.css";
+import "../../../../../../console-lms.css";
 
 export const dynamic = "force-dynamic";
 
@@ -24,12 +25,21 @@ export async function generateMetadata({
 
 export default async function OrganizationSkillPage({
   params,
+  searchParams,
 }: PageProps<"/console/orgs/[organizationId]/ielts/[group]/[skill]">) {
   const { organizationId, group, skill } = await params;
   const page = catalogPage(group, skill);
   if (!page) notFound();
+  const { endpoint } = await searchParams;
+  const endpointId = page.endpoints.find((item) => item.id === endpoint)?.id;
   await requirePageWebSession(
-    `/console/orgs/${encodeURIComponent(organizationId)}/ielts/${page.group}/${page.skill}`
+    `/console/orgs/${encodeURIComponent(organizationId)}/ielts/${page.group}/${page.skill}${endpointId ? `?endpoint=${endpointId}` : ""}`
   );
-  return <SkillBody organizationId={organizationId} page={page} />;
+  return (
+    <SkillBody
+      endpointId={endpointId}
+      organizationId={organizationId}
+      page={page}
+    />
+  );
 }
