@@ -15,6 +15,10 @@ import type { OrganizationMembership } from "@/lib/organizations";
 /** A BFF payload for a page whose EduAI endpoint is not pinned yet. */
 export type PreviewPayload<T> = { source: "preview" | "aihub"; data: T };
 
+/** The same, for a page that may have no endpoint and so no data at all. */
+export type OptionalPayload<T> =
+  PreviewPayload<T> | { source: "unavailable"; data: null };
+
 /**
  * Visible on every page built on preview data, so nobody mistakes the
  * numbers for their Organization's real usage, bills or deliveries.
@@ -38,7 +42,7 @@ export function useOrganizationPreview<T>(
   const denied =
     !loading && !!roster && (!organization || !canOpen(organization));
   useClientRedirect(denied ? "/console/orgs/denied" : null);
-  const { data, loading: dataLoading } = useDpopJson<PreviewPayload<T>>(
+  const { data, loading: dataLoading } = useDpopJson<OptionalPayload<T>>(
     `/app/api/organizations/${encodeURIComponent(organizationId)}/${resource}`
   );
   return { roster, organization, loading, denied, data, dataLoading };
@@ -50,12 +54,15 @@ export function OrganizationPreviewFrame<T>({
   section,
   title,
   description,
+  unavailable,
   children,
 }: {
   state: ReturnType<typeof useOrganizationPreview<T>>;
   section: ConsoleSection;
   title: string;
   description?: string;
+  /** Shown while EduAI has no endpoint for this page. */
+  unavailable?: ReactNode;
   children: (data: T, organization: OrganizationMembership) => ReactNode;
 }) {
   const { roster, organization, loading, denied, data, dataLoading } = state;
@@ -70,7 +77,9 @@ export function OrganizationPreviewFrame<T>({
       section={section}
       title={title}
     >
-      {dataLoading ? null : data ? (
+      {dataLoading ? null : data?.source === "unavailable" ? (
+        unavailable
+      ) : data ? (
         <>
           {data.source === "preview" && <PreviewBadge />}
           {children(data.data, organization)}

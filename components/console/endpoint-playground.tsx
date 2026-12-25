@@ -19,8 +19,6 @@ import {
   type RelayResult,
 } from "@/lib/playground-relay";
 
-/** Stand-in shown in the curl until Send fills in a fresh UUID. */
-const UUID_PLACEHOLDER = "uuid-tu-tao-khi-gui";
 const CLIENT_TIMEOUT_MS = 100_000;
 
 const ERROR_MESSAGES: Record<string, string> = {
@@ -36,8 +34,7 @@ const ERROR_MESSAGES: Record<string, string> = {
 };
 
 type Outcome =
-  | { kind: "result"; result: RelayResult }
-  | { kind: "error"; message: string };
+  { kind: "result"; result: RelayResult } | { kind: "error"; message: string };
 
 function prettyBody(result: RelayResult) {
   if (!result.contentType?.includes("json")) return result.body;
@@ -86,6 +83,9 @@ export function EndpointPlayground({
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
+  // The curl's own UUID. It changes with the request, because reusing an
+  // Idempotency-Key with a different body answers 409 IDEMPOTENCY_CONFLICT.
+  const [curlUuid, setCurlUuid] = useState(() => crypto.randomUUID());
 
   const endpoint = endpoints.find((item) => item.id === selectedId);
   if (!endpoint) return null;
@@ -119,19 +119,21 @@ export function EndpointPlayground({
     ? buildRelayRequest({
         endpointId: endpoint.id,
         environment,
-        values: effectiveValues(UUID_PLACEHOLDER),
+        values: effectiveValues(curlUuid),
         body: bodyText,
       })
     : null;
-  const curl =
-    preview?.ok === true
-      ? relayCurl(preview.request, needsKey && apiKey.length > 0)
-      : null;
+  const curl = preview?.ok === true ? relayCurl(preview.request) : null;
+
+  function requestChanged() {
+    setCurlUuid(crypto.randomUUID());
+    setCopied(false);
+  }
 
   function select(id: string) {
     setSelectedId(id);
     setOutcome(null);
-    setCopied(false);
+    requestChanged();
   }
 
   async function send() {
@@ -164,7 +166,10 @@ export function EndpointPlayground({
           ? (payload as Record<string, unknown>)
           : null;
       if (response.ok && record && typeof record.status === "number") {
-        setOutcome({ kind: "result", result: record as unknown as RelayResult });
+        setOutcome({
+          kind: "result",
+          result: record as unknown as RelayResult,
+        });
       } else {
         const error = record?.error as { code?: unknown } | undefined;
         const code = typeof error?.code === "string" ? error.code : "";
@@ -267,6 +272,7 @@ export function EndpointPlayground({
                     onChange={() => {
                       setEnvironment(name);
                       setConfirmed(false);
+                      requestChanged();
                     }}
                     type="radio"
                     value={name}
@@ -282,8 +288,8 @@ export function EndpointPlayground({
                   onChange={(event) => setConfirmed(event.target.checked)}
                   type="checkbox"
                 />
-                Tôi hiểu request này chạy trên Production và có thể bị tính
-                phí như lượt gọi thật.
+                Tôi hiểu request này chạy trên Production và có thể bị tính phí
+                như lượt gọi thật.
               </label>
             )}
 
@@ -323,15 +329,16 @@ export function EndpointPlayground({
                 <input
                   className="cx-inp"
                   id={`pg-${param.name}`}
-                  onChange={(event) =>
+                  onChange={(event) => {
                     setValues((current) => ({
                       ...current,
                       [endpoint.id]: {
                         ...current[endpoint.id],
                         [param.name]: event.target.value,
                       },
-                    }))
-                  }
+                    }));
+                    requestChanged();
+                  }}
                   placeholder={
                     param.generate === "uuid"
                       ? "Để trống để tự tạo khi gửi"
@@ -350,12 +357,13 @@ export function EndpointPlayground({
                 <textarea
                   className="cx-inp cx-pg-body"
                   id="pg-body"
-                  onChange={(event) =>
+                  onChange={(event) => {
                     setBodies((current) => ({
                       ...current,
                       [endpoint.id]: event.target.value,
-                    }))
-                  }
+                    }));
+                    requestChanged();
+                  }}
                   rows={14}
                   spellCheck={false}
                   value={bodyText}
@@ -378,6 +386,13 @@ export function EndpointPlayground({
                 </button>
               )}
             </div>
+            {curl && needsKey && (
+              <p className="cx-src">
+                Lệnh đọc key từ biến môi trường <code>API_KEY</code>. Đặt biến
+                này bằng key {demoEnvironmentLabel(environment)} của bạn trước
+                khi chạy.
+              </p>
+            )}
             {curl && (
               <pre className="cx-pg-pre" tabIndex={0}>
                 {curl}
@@ -396,7 +411,9 @@ export function EndpointPlayground({
             <div className="cx-chead">
               <h2>Response</h2>
               <span>
-                <span className={`cx-pill ${statusTone(outcome.result.status)}`}>
+                <span
+                  className={`cx-pill ${statusTone(outcome.result.status)}`}
+                >
                   {outcome.result.status} {outcome.result.statusText}
                 </span>{" "}
                 <span className="cx-muted">

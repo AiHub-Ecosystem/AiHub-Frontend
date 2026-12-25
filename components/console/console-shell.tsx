@@ -445,7 +445,10 @@ export function ConsoleShell({
               <path d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z" />
             </svg>
           </button>
-          <details className="cx-account account-menu" onKeyDown={closeOnEscape}>
+          <details
+            className="cx-account account-menu"
+            onKeyDown={closeOnEscape}
+          >
             <summary aria-label="Tài khoản" className="cx-ibtn">
               <span aria-hidden="true" className="cx-avatar">
                 {username ? initials(username) : "·"}
@@ -548,17 +551,5 @@ export function ConsoleShell({
         theme={theme}
       />
     </div>
-  );
-}
-
-/** A badge for numbers that come from preview data, not the Organization. */
-export function PreviewPill() {
-  return (
-    <span
-      className="cx-pill cx-pill--warn"
-      title="Dữ liệu minh hoạ: backend chưa có endpoint này"
-    >
-      Preview
-    </span>
   );
 }

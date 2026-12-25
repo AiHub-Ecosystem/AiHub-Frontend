@@ -610,7 +610,7 @@ describe("Sandbox Environment", () => {
 
     expect(usageNote).toMatch(/miễn phí/);
     expect(usageNote).toMatch(/không tính vào hạn mức trả phí/);
-    expect(usageNote).toMatch(/25 lần chấm mỗi tháng/);
+    expect(usageNote).not.toMatch(/\d+ (lần|lượt)/);
     expect(usageNote).toMatch(/tính theo Organization, không tính theo key/);
     expect(usageNote).toMatch(/429 QUOTA_EXCEEDED/);
     expect(usageNote).toMatch(/00:00 UTC/);

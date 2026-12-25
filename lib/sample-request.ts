@@ -9,7 +9,6 @@ import { WRITING_TASK2_REQUEST } from "@/data/writing-task2-request";
 import type { ApiKeyScope } from "@/lib/api-key-scopes";
 import {
   API_KEY_RAW_FORMAT,
-  SANDBOX_ORGANIZATION_MONTHLY_ALLOWANCE,
   type ApiKeyEnvironment,
   type OrganizationApiKey,
 } from "@/lib/api-keys";
@@ -295,7 +294,7 @@ function billing(host: string | null): SampleBilling {
 /** Empty when there is no runnable command, so the page renders it nowhere. */
 function usageNote(host: string | null): string {
   if (host === ENVIRONMENT_HOSTS.sandbox)
-    return `Lệnh này miễn phí và không tính vào hạn mức trả phí của Organization. Sandbox cho phép ${SANDBOX_ORGANIZATION_MONTHLY_ALLOWANCE} lần chấm mỗi tháng tính theo Organization, không tính theo key, nên thu hồi rồi tạo key mới không làm hồi lại hạn mức. Hết hạn mức thì request trả về 429 QUOTA_EXCEEDED, và hạn mức hồi lại lúc 00:00 UTC ngày 1 của tháng sau.`;
+    return "Lệnh này miễn phí và không tính vào hạn mức trả phí của Organization. Hạn mức Sandbox tính theo Organization, không tính theo key, nên thu hồi rồi tạo key mới không làm hồi lại hạn mức. Hết hạn mức thì request trả về 429 QUOTA_EXCEEDED, và hạn mức hồi lại lúc 00:00 UTC ngày 1 của tháng sau.";
   if (host === null) return "";
   return "Lệnh gửi request thật và tính vào hạn mức sử dụng của Organization.";
 }

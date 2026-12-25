@@ -66,20 +66,30 @@ beforeEach(() => {
 });
 
 describe("Console preview BFF", () => {
-  it("labels usage as preview data and checks membership on the pinned roster", async () => {
+  it("says usage is unavailable and checks membership on the pinned roster", async () => {
     auth.authenticatedAihubFetch.mockResolvedValue(roster("member"));
     const response = await getUsage(request(), context());
     expect(response.status).toBe(200);
-    expect(response.headers.get("X-AIHUB-Data-Source")).toBe("preview");
+    expect(response.headers.get("X-AIHUB-Data-Source")).toBe("unavailable");
     expect(response.headers.get("Cache-Control")).toBe("no-store");
-    const body = await response.json();
-    expect(body.source).toBe("preview");
-    expect(body.data.daily).toHaveLength(14);
+    expect(await response.json()).toEqual({
+      source: "unavailable",
+      data: null,
+    });
     expect(auth.authenticatedAihubFetch).toHaveBeenCalledWith(
       expect.any(Request),
       "s".repeat(43),
       "/v1/organizations/me/members"
     );
+  });
+
+  it("returns no invented plan or invoice for billing", async () => {
+    auth.authenticatedAihubFetch.mockResolvedValue(roster("owner"));
+    const response = await getBilling(request(), context());
+    expect(await response.json()).toEqual({
+      source: "unavailable",
+      data: null,
+    });
   });
 
   it("answers 404 for an Organization the caller does not belong to", async () => {

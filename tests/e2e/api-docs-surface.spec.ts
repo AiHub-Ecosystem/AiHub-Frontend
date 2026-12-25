@@ -242,8 +242,8 @@ test("/docs separates Customer Sandbox from the demo assertion route", async ({
     "POST /v1/organizations/{organization_id}/api-keys"
   );
   await expect(sandbox).toContainText("writing.grade");
-  await expect(sandbox).toContainText("25");
-  await expect(sandbox).toContainText("500");
+  await expect(sandbox).toContainText("429 QUOTA_EXCEEDED");
+  await expect(sandbox).not.toContainText("25");
   await expect(sandbox).toContainText("POST /v1/sandbox/assertions");
   await expect(sandbox).toContainText("Organization demo");
   await expect(sandbox).not.toContainText("staging.");

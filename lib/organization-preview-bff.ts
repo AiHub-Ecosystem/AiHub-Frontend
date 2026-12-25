@@ -6,10 +6,7 @@ import {
   webSessionClearHeaders,
   webSessionIdFromRequest,
 } from "@/lib/auth-session";
-import {
-  DEMO_ORGANIZATION_ROSTER,
-  isDemoSessionToken,
-} from "@/lib/demo-auth";
+import { DEMO_ORGANIZATION_ROSTER, isDemoSessionToken } from "@/lib/demo-auth";
 import { dpopHandshakeResponse } from "@/lib/dpop-handshake";
 import {
   parseOrganizationRoster,
@@ -130,6 +127,22 @@ export function previewJson(data: unknown, status = 200) {
   return Response.json(
     { source: PREVIEW_SOURCE, data },
     { status, headers: previewNoStore }
+  );
+}
+
+/**
+ * For a page whose endpoint does not exist yet: says there is no data, which is
+ * different from a failed load and from a real zero.
+ */
+export function unavailableJson() {
+  return Response.json(
+    { source: "unavailable", data: null },
+    {
+      headers: {
+        "Cache-Control": "no-store",
+        "X-AIHUB-Data-Source": "unavailable",
+      },
+    }
   );
 }
 

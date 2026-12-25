@@ -162,17 +162,63 @@ test("a member sees the roster without owner actions", async ({
   await expect(page).toHaveURL(/\/console\/orgs\/member-id$/);
   await expect(page.getByText("Vai trò: Thành viên")).toBeVisible();
   await expect(page.getByRole("button", { name: "Đổi tên" })).toHaveCount(0);
-  // Members read usage and grading quality, but manage no keys, billing or
-  // webhooks.
+  // Members read usage, but manage no keys or billing.
   const sections = page.getByRole("navigation", { name: "Console" });
   await expect(
     sections.getByRole("link", { name: "Usage & Logs" })
   ).toBeVisible();
-  await expect(
-    sections.getByRole("link", { name: "Chất lượng chấm" })
-  ).toBeVisible();
   for (const name of ["API Keys", "Playground", "Billing & Credit"])
     await expect(sections.getByRole("link", { name })).toHaveCount(0);
+});
+
+test("an owner sees no invented usage, plan or invoice", async ({
+  page,
+  request,
+}) => {
+  await setup(request, [org("new-id", "New Org")]);
+  await signIn(page);
+  await expect(page).toHaveURL(/\/console\/orgs\/new-id$/);
+  await expect(
+    page.getByRole("heading", { name: "Chưa có số liệu lượt gọi" })
+  ).toBeVisible();
+  await expect(page.locator("body")).not.toContainText("Growth");
+  await expect(page.locator("body")).not.toContainText("25 lượt");
+
+  await page.goto("/app/console/orgs/new-id/usage");
+  await expect(
+    page.getByRole("heading", { name: "Chưa có số liệu usage" })
+  ).toBeVisible();
+
+  await page.goto("/app/console/orgs/new-id/billing");
+  await expect(
+    page.getByRole("heading", { name: "Chưa có hoá đơn" })
+  ).toBeVisible();
+  await expect(page.locator("body")).not.toContainText("Growth");
+  await expect(page.locator("body")).not.toContainText("INV-");
+
+  for (const hidden of ["quality", "webhooks"]) {
+    const response = await page.goto(`/app/console/orgs/new-id/${hidden}`);
+    expect(response?.status()).toBe(404);
+  }
+});
+
+test("the Writing curl carries the key variable and a fresh idempotency key", async ({
+  page,
+  request,
+}) => {
+  await setup(request, [org("curl-id", "Curl Org")]);
+  await signIn(page);
+  await expect(page).toHaveURL(/\/console\/orgs\/curl-id$/);
+  await page.goto("/app/console/orgs/curl-id/ielts/cham-chua/writing");
+  await waitForHydration(page);
+  const curl = page.locator("pre", { hasText: "curl --request POST" });
+  await expect(curl).toContainText(`X-API-Key: '"$API_KEY"`);
+  const uuid = /Idempotency-Key: ([0-9a-f-]{36})'/;
+  const first = (await curl.innerText()).match(uuid)?.[1];
+  expect(first).toBeTruthy();
+  await page.getByLabel("Body (JSON)").fill('{"essay":"changed"}');
+  await expect(curl).toContainText('{"essay":"changed"}');
+  expect((await curl.innerText()).match(uuid)?.[1]).not.toBe(first);
 });
 
 test("a suspended organization shows its status", async ({ page, request }) => {

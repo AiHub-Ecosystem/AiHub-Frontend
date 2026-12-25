@@ -2,9 +2,9 @@
 
 import Link from "next/link";
 import { useConsoleOrganization } from "@/components/console/console-bodies";
-import { ConsoleShell, PreviewPill } from "@/components/console/console-shell";
+import { ConsoleShell } from "@/components/console/console-shell";
 import { EndpointPlayground } from "@/components/console/endpoint-playground";
-import type { PreviewPayload } from "@/components/console/organization-preview";
+import type { OptionalPayload } from "@/components/console/organization-preview";
 import { productUsage } from "@/components/console/product-body";
 import { useDpopJson } from "@/components/console/use-dpop-json";
 import { RosterUnavailable } from "@/components/organizations/roster-unavailable";
@@ -38,7 +38,9 @@ export function SkillBody({
   const usageProduct = consoleProduct(
     USAGE_PRODUCT[`${page.group}/${page.skill}`] ?? ""
   );
-  const { data: usagePayload } = useDpopJson<PreviewPayload<OrganizationUsage>>(
+  const { data: usagePayload } = useDpopJson<
+    OptionalPayload<OrganizationUsage>
+  >(
     organization && usageProduct && page.status !== "soon"
       ? `/app/api/organizations/${encodeURIComponent(organizationId)}/usage`
       : null
@@ -87,9 +89,7 @@ export function SkillBody({
           </div>
         </div>
         <div className="cx-card">
-          <div className="cx-lbl">
-            Lượt gọi trong kỳ {usage && <PreviewPill />}
-          </div>
+          <div className="cx-lbl">Lượt gọi trong kỳ</div>
           <div className="cx-val cx-num">
             {usage ? number(usage.calls) : "—"}
           </div>
@@ -116,7 +116,10 @@ export function SkillBody({
           </p>
         </div>
       ) : (
-        <EndpointPlayground endpoints={page.endpoints} key={page.endpoints[0]?.id} />
+        <EndpointPlayground
+          endpoints={page.endpoints}
+          key={page.endpoints[0]?.id}
+        />
       )}
     </ConsoleShell>
   );

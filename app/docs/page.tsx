@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { SANDBOX_ORGANIZATION_MONTHLY_ALLOWANCE } from "@/lib/api-keys";
 import { CodeBlock } from "@/components/docs/code-block";
 import { DocsToc } from "./docs-toc";
 import { PRODUCT_DOCS } from "@/data/api-reference";
@@ -893,19 +892,10 @@ export default function Page() {
                 </div>
                 <div className="docs-sandbox-card">
                   <h3>Hạn mức miễn phí</h3>
-                  <div className="docs-sandbox-quota">
-                    <p>
-                      <strong>{SANDBOX_ORGANIZATION_MONTHLY_ALLOWANCE}</strong>
-                      <span>lượt / tổ chức</span>
-                    </p>
-                    <p>
-                      <strong>500</strong>
-                      <span>lượt / toàn bộ môi trường thử</span>
-                    </p>
-                  </div>
                   <p>
-                    Tính theo tháng UTC. Hạn mức chung gồm cả lượt demo của
-                    EduAI nên có thể hết trước hạn mức của tổ chức bạn.
+                    Gọi thử không mất phí. Hạn mức tính theo tháng UTC cho từng
+                    tổ chức và cho toàn bộ môi trường thử. Khi hết lượt, API trả{" "}
+                    <code>429 QUOTA_EXCEEDED</code>.
                   </p>
                 </div>
               </div>

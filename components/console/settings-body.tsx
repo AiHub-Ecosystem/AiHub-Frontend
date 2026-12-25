@@ -15,7 +15,6 @@ import {
   type OrganizationAuditEvent,
 } from "@/lib/organization-members";
 import {
-  canManageApiKeys,
   membershipRoleLabel,
   organizationStatusLabel,
   type OrganizationMembership,
@@ -237,9 +236,6 @@ export function SettingsBody({
         >
           Chung
         </Link>
-        {canManageApiKeys(organization) && (
-          <Link href={`${base}/webhooks`}>Webhooks</Link>
-        )}
         {auditAllowed && (
           <Link
             aria-current={tab === "audit" ? "page" : undefined}

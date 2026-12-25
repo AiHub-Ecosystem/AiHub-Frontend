@@ -1094,7 +1094,9 @@ test("a Sandbox key's Quickstart targets the Sandbox host", async ({
   await expect(task1.getByTestId("sample-request-command")).toContainText(
     "https://sandbox.aihubproduction.com/v1/ielts/writing/task1/grade"
   );
-  await expect(task1.getByText(/25 lần chấm mỗi tháng/)).toBeVisible();
+  await expect(
+    task1.getByText(/Hạn mức Sandbox tính theo Organization/)
+  ).toBeVisible();
 });
 
 test("a staging-only key's Quickstart explains there is no host to call", async ({

@@ -27,8 +27,7 @@ export type ConsoleSection =
 
 /** A product group in the rail, or one skill page inside it. */
 export type CatalogSection =
-  | `ielts:${CatalogGroupSlug}`
-  | `ielts:${CatalogGroupSlug}:${CatalogSkillSlug}`;
+  `ielts:${CatalogGroupSlug}` | `ielts:${CatalogGroupSlug}:${CatalogSkillSlug}`;
 
 export type ConsoleIcon =
   | "home"
@@ -138,12 +137,6 @@ export function consoleNav(
           href: `${base}/usage`,
           icon: "chart",
         },
-        {
-          section: "quality",
-          label: "Chất lượng chấm",
-          href: `${base}/quality`,
-          icon: "gauge",
-        },
       ],
     },
     {
@@ -214,15 +207,6 @@ export function consoleSearchIndex(
       href: `${base}/settings?tab=audit`,
       kind: "Trang",
     },
-    ...(canManageApiKeys(organization)
-      ? [
-          {
-            label: "Webhooks",
-            href: `${base}/webhooks`,
-            kind: "Trang" as const,
-          },
-        ]
-      : []),
   ];
   const endpoints = CATALOG_GROUPS.flatMap((group) =>
     group.pages.flatMap((page) =>

@@ -78,10 +78,10 @@ export function quickstartSteps(
     },
     {
       title: "Chọn gói để dùng Production",
-      hint: "Sandbox: 25 lượt Writing mỗi tháng, miễn phí.",
+      hint: "Gói cước chưa mở bán. Thử miễn phí trên Sandbox trước.",
       done: false,
       action: canManageBilling(organization)
-        ? { label: "Xem gói", path: "/billing" }
+        ? { label: "Xem", path: "/billing" }
         : undefined,
     },
   ];

@@ -66,9 +66,7 @@ export function isPlausibleApiKey(value: unknown): value is string {
 
 export function buildRelayRequest(
   input: RelayInput
-):
-  | { ok: true; request: RelayRequest }
-  | { ok: false; reason: RelayRefusal } {
+): { ok: true; request: RelayRequest } | { ok: false; reason: RelayRefusal } {
   if (typeof input.endpointId !== "string") return refuse("UNKNOWN_ENDPOINT");
   const endpoint = catalogEndpoint(input.endpointId);
   if (!endpoint) return refuse("UNKNOWN_ENDPOINT");
@@ -178,10 +176,15 @@ export async function readCappedText(
   return { text: text + decoder.decode(), truncated };
 }
 
-/** A copyable curl with the key as a variable, never the pasted key itself. */
-export function relayCurl(request: RelayRequest, hasKey: boolean): string {
+/**
+ * A copyable curl with the key as a variable, never the pasted key itself. The
+ * header is there whether or not a key was pasted: outside the Console there is
+ * no server-held Sandbox key to fall back on.
+ */
+export function relayCurl(request: RelayRequest): string {
   const lines = [`curl --request ${request.method} '${request.url}'`];
-  if (hasKey) lines.push(`  --header 'X-API-Key: '"$API_KEY"`);
+  if (request.endpoint.auth === "key")
+    lines.push(`  --header 'X-API-Key: '"$API_KEY"`);
   for (const [name, value] of Object.entries(request.headers))
     lines.push(`  --header '${name}: ${value.replaceAll("'", "'\\''")}'`);
   if (request.body !== undefined)

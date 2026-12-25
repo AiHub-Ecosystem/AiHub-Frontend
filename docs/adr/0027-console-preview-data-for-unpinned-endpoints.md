@@ -2,6 +2,7 @@
 
 - Status: Proposed
 - Date: 2026-12-08
+- Amended: 2026-12-25 (no invented usage or billing; webhooks and quality hidden)
 - Related: [ADR-0022](0022-gate-aihub-integration-on-pinned-openapi.md), PRD v2 (G-27 usage and quota)
 
 ## Context
@@ -33,6 +34,23 @@ Until AIHUB publishes these endpoints and the pin is moved:
   (`AIHUB <ORGANIZATION ID> <REF>`, A–Z/0–9 only) is the real format proposal.
 - The pinned contract and the E2E mock are unchanged: the mock gains no route
   for an endpoint the contract does not describe.
+
+## Amendment, 2026-12-25
+
+Customers read the sample numbers as their own, even with the label. So:
+
+- Usage and billing return `source: "unavailable"` with `data: null` and
+  `X-AIHUB-Data-Source: unavailable`. The pages show an empty state. They do
+  not show `0`: AIHUB counts requests, the Console just cannot read the count.
+- The webhooks and quality pages answer 404 and are gone from the rail, search
+  and Settings. Their components and BFF routes stay for when the endpoints
+  exist. The top-up route also stays, but no page reaches it.
+- No page states a Sandbox allowance figure (see ADR-0009).
+- `/console/preview` is a public prototype, not a customer's Console, and keeps
+  its sample numbers.
+
+This replaces the parts of the Decision above that describe usage and billing
+preview data.
 
 ## Proposed AIHUB endpoints
 

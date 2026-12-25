@@ -76,16 +76,16 @@ describe("catalog", () => {
     expect(isCallable(catalogEndpoint("cham-chua.writing.task2-grade")!)).toBe(
       true
     );
-    expect(callablePages().map((page) => `${page.group}/${page.skill}`)).toEqual(
-      [
-        "kho-de/writing",
-        "kho-de/speaking",
-        "kho-de/reading",
-        "kho-de/listening",
-        "cham-chua/writing",
-        "cham-chua/speaking",
-      ]
-    );
+    expect(
+      callablePages().map((page) => `${page.group}/${page.skill}`)
+    ).toEqual([
+      "kho-de/writing",
+      "kho-de/speaking",
+      "kho-de/reading",
+      "kho-de/listening",
+      "cham-chua/writing",
+      "cham-chua/speaking",
+    ]);
   });
 });
 
@@ -156,7 +156,10 @@ describe("buildRelayRequest", () => {
   it("sends a JSON body re-serialised, with the declared headers", () => {
     const result = build(
       "cham-chua.writing.task2-grade",
-      { "Idempotency-Key": "11111111-2222-4333-8444-555555555555", "X-User-Identity": "test-user-1" },
+      {
+        "Idempotency-Key": "11111111-2222-4333-8444-555555555555",
+        "X-User-Identity": "test-user-1",
+      },
       { body: '{ "essay": "x" }' }
     );
     expect(result).toMatchObject({
@@ -219,15 +222,27 @@ describe("isPlausibleApiKey", () => {
 
 describe("relayCurl", () => {
   it("writes the key as a variable and never the key", () => {
-    const built = build("cham-chua.writing.task2-grade", {
-      "Idempotency-Key": "11111111-2222-4333-8444-555555555555",
-      "X-User-Identity": "test-user-1",
-    }, { body: '{"essay":"it\'s"}' });
+    const built = build(
+      "cham-chua.writing.task2-grade",
+      {
+        "Idempotency-Key": "11111111-2222-4333-8444-555555555555",
+        "X-User-Identity": "test-user-1",
+      },
+      { body: '{"essay":"it\'s"}' }
+    );
     if (!built.ok) throw new Error("expected a request");
-    const curl = relayCurl(built.request, true);
-    expect(curl).toContain("X-API-Key: '\"$API_KEY\"");
-    expect(curl).toContain("--request POST 'https://sandbox.aihubproduction.com/v1/ielts/writing/task2/grade'");
+    const curl = relayCurl(built.request);
+    expect(curl).toContain('X-API-Key: \'"$API_KEY"');
+    expect(curl).toContain(
+      "--request POST 'https://sandbox.aihubproduction.com/v1/ielts/writing/task2/grade'"
+    );
     expect(curl).toContain(`'{"essay":"it'\\''s"}'`);
+  });
+
+  it("leaves the key header out only for an endpoint that takes no key", () => {
+    const built = build("kho-de.speaking.questions");
+    if (!built.ok) throw new Error("expected a request");
+    expect(relayCurl(built.request)).not.toContain("X-API-Key");
   });
 });
 

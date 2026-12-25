@@ -142,6 +142,23 @@ export function BillingBody({ organizationId }: { organizationId: string }) {
       section="billing"
       state={state}
       title="Billing & Credit"
+      unavailable={
+        <div className="ops-stack">
+          <section className="cx-card">
+            <h2>Chưa có gói cước</h2>
+            <p className="cx-sub">
+              EduAI chưa mở bán gói trên Console, nên Organization này không có
+              gói nào và không cần thanh toán gì ở đây.
+            </p>
+          </section>
+          <section className="cx-card">
+            <h2>Chưa có hoá đơn</h2>
+            <p className="cx-sub">
+              Hoá đơn sẽ hiện ở đây sau lần thanh toán đầu tiên.
+            </p>
+          </section>
+        </div>
+      }
     >
       {(billing, organization) => {
         const current = billing.plans.find(
