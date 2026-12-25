@@ -32,12 +32,13 @@ export class Session {
   private exerciseId: string | undefined;
   private readonly collected = new Map<number, unknown>();
   private attempts: AttemptSummary[] | null = null;
-  /** Sent message id to the action it carried. */
-  private readonly pending = new Map<string, string>();
+  /** Sent message id to the action it carried and its idempotency key. */
+  private readonly pending = new Map<string, { action: string; key: string }>();
   /**
    * The key of an action whose retryable failure left its outcome unknown.
    * Repeating exactly that action reuses the key, so AIHUB replays a stored
    * result instead of grading or storing twice; any change is a new action.
+   * A key is taken out when it is reused, so it never serves two open requests.
    */
   private readonly retryKeys = new Map<string, string>();
 
@@ -100,19 +101,17 @@ export class Session {
       messageType === "grade.result" ||
       messageType === "attempt.submit.result"
     ) {
-      const action = this.settle(correlationId);
-      if (action === undefined) {
+      if (!this.settle(correlationId)) {
         return;
       }
-      this.retryKeys.delete(action);
       this.showResult(messageType, payload);
       if (messageType === "attempt.submit.result") {
         this.recordAttempt(payload);
       }
     } else if (messageType === "error") {
-      const action = this.settle(correlationId);
-      if (action !== undefined && payload["retryable"] !== true) {
-        this.retryKeys.delete(action);
+      const request = this.settle(correlationId);
+      if (request && payload["retryable"] === true) {
+        this.retryKeys.set(request.action, request.key);
       }
       this.showError(payload);
     }
@@ -164,11 +163,7 @@ export class Session {
 
   private dispatch(type: ActionType, body: Record<string, unknown>): boolean {
     const action = JSON.stringify([type, body]);
-    // While the first request is still open its key is not reused: a second
-    // click is a second learner action, as before.
-    const inFlight = [...this.pending.values()].includes(action);
-    const key =
-      (inFlight ? undefined : this.retryKeys.get(action)) ?? createMessageId();
+    const key = this.retryKeys.get(action) ?? createMessageId();
     const messageId = this.send(
       type,
       this.withExerciseId({ ...body, idempotency_key: key })
@@ -176,18 +171,20 @@ export class Session {
     if (!messageId) {
       return false;
     }
-    this.pending.set(messageId, action);
-    this.retryKeys.set(action, key);
+    this.pending.set(messageId, { action, key });
+    this.retryKeys.delete(action);
     return true;
   }
 
-  private settle(messageId: string | undefined): string | undefined {
+  private settle(
+    messageId: string | undefined
+  ): { action: string; key: string } | undefined {
     if (messageId === undefined) {
       return undefined;
     }
-    const action = this.pending.get(messageId);
+    const request = this.pending.get(messageId);
     this.pending.delete(messageId);
-    return action;
+    return request;
   }
 
   /** Adds a stored attempt to a standalone exercise's visible history. */

@@ -283,4 +283,32 @@ describe("standalone Long Writing", () => {
     session.grade(1);
     expect(keyOf(4)).not.toBe(keyOf(3));
   });
+
+  it("keeps a failed request's key when a double click's other request succeeds", () => {
+    const { session, sent } = open();
+    const keyOf = (index: number) => sent[index]!["idempotency_key"];
+    session.answer(1, "Draft");
+    session.grade(1);
+    session.grade(1);
+    expect(keyOf(1)).not.toBe(keyOf(0));
+
+    session.accept("error", 1, { code: "X", retryable: true }, "message-2");
+    session.accept("grade.result", 1, { score: 7 }, "message-1");
+    session.grade(1);
+    expect(keyOf(2)).toBe(keyOf(1));
+    // The reused key is in flight again, so another click is a new action.
+    session.grade(1);
+    expect(keyOf(3)).not.toBe(keyOf(1));
+  });
+
+  it("keeps a failed request's key when the failure comes last", () => {
+    const { session, sent } = open();
+    session.answer(1, "Draft");
+    session.grade(1);
+    session.grade(1);
+    session.accept("grade.result", 1, { score: 7 }, "message-1");
+    session.accept("error", 1, { code: "X", retryable: true }, "message-2");
+    session.grade(1);
+    expect(sent[2]!["idempotency_key"]).toBe(sent[1]!["idempotency_key"]);
+  });
 });
