@@ -41,6 +41,10 @@ export class Session {
   private exerciseId: string | undefined;
   private readonly collected = new Map<number, unknown>();
   private attempts: AttemptSummary[] | null = null;
+  /** Set by a session 401: the session ended, so submits must stop. */
+  private sessionClosed = false;
+  /** True when the exercise came from AIHUB over HTTP, not from an `init`. */
+  private sessionMode = false;
   /** Sent message id to the action it carried and its idempotency key. */
   private readonly pending = new Map<string, PendingRequest>();
   /**
@@ -58,6 +62,30 @@ export class Session {
 
   get currentRevision(): number {
     return Math.max(this.revision, 0);
+  }
+
+  /**
+   * Opens an exercise whose data did not come from an `init` message. Session
+   * mode loads it over HTTP (ADR-0283 decision 9), so the revision is not
+   * part of that path and the parent's messages are ignored by its transport.
+   */
+  open(exercise: Snapshot, exerciseId: string, attempts: AttemptSummary[]): void {
+    this.revision = 0;
+    this.sessionMode = true;
+    this.snapshot = exercise;
+    this.exerciseId = exerciseId;
+    this.collected.clear();
+    this.pending.clear();
+    this.retryKeys.clear();
+    this.attempts = [...attempts];
+    this.view.notice("");
+    this.view.render(exercise);
+    this.view.history(this.attempts);
+  }
+
+  /** True once a session has stopped accepting submits (ADR-0283 decision 15). */
+  get closed(): boolean {
+    return this.sessionClosed;
   }
 
   answer(questionNo: number, value: unknown): void {
@@ -150,7 +178,7 @@ export class Session {
 
   submit(): void {
     const snapshot = this.snapshot;
-    if (!snapshot) {
+    if (!snapshot || this.sessionClosed) {
       return;
     }
     const answers: AnswerMap = {};
@@ -166,6 +194,13 @@ export class Session {
     if (this.dispatch("attempt.submit.request", { answers })) {
       this.view.notice("Attempt submitted. Waiting for the result…");
     }
+  }
+
+  /** Ends the session: answers stay on screen, further submits are refused. */
+  close(): void {
+    this.sessionClosed = true;
+    this.pending.clear();
+    this.retryKeys.clear();
   }
 
   tooLarge(): void {
@@ -234,15 +269,22 @@ export class Session {
     if (typeof fields["score"] === "number") {
       parts.push(`Score: ${fields["score"]}`);
     }
+    // A session result nests the objective total under `score` (ADR-0283
+    // decision 10); the relay mode carries the two counts at the top level.
+    const objective = isPlainObject(fields["score"]) ? fields["score"] : fields;
     if (
       questionNo === undefined &&
-      typeof fields["correct_count"] === "number" &&
-      typeof fields["total"] === "number"
+      typeof objective["correct_count"] === "number" &&
+      typeof objective["total"] === "number"
     ) {
-      parts.push(`${fields["correct_count"]}/${fields["total"]} correct`);
+      parts.push(`${objective["correct_count"]}/${objective["total"]} correct`);
     }
     if (typeof fields["status"] === "string") {
-      parts.push(`Status: ${fields["status"]}`);
+      // Session mode shows the total only (ADR-0283 decision 10); the relay
+      // mode has always shown the status beside it.
+      if (!this.sessionMode) {
+        parts.push(`Status: ${fields["status"]}`);
+      }
     }
     if (typeof fields["aggregate"] === "number") {
       parts.push(`Average score: ${fields["aggregate"]}`);
@@ -261,6 +303,12 @@ export class Session {
   }
 
   private showError(payload: Record<string, unknown>): void {
+    // Session mode maps a failure to plain English before it reaches here, so
+    // a learner message replaces the raw code; relay mode keeps `Error: code`.
+    if (typeof payload["message"] === "string") {
+      this.view.notice(payload["message"]);
+      return;
+    }
     const code =
       typeof payload["code"] === "string" ? payload["code"] : "ERROR";
     let text = `Error: ${code}`;

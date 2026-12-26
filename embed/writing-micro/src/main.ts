@@ -1,3 +1,6 @@
+import { readEmbedOptions } from "./embed-session.js";
+import { createSessionApi } from "./session-api.js";
+import { createSessionMode } from "./session-mode.js";
 import { createSender } from "./envelope.js";
 import { isInboundType, parseEnvelope } from "./protocol.js";
 import { render, renderFeedback, renderHistory } from "./render.js";
@@ -11,19 +14,8 @@ const root: HTMLElement = rootElement;
 const notice = document.getElementById("notice");
 const history = document.getElementById("history");
 
-function validParentOrigin(): string | null {
-  const value = new URLSearchParams(window.location.search).get("parent");
-  if (!value) {
-    return null;
-  }
-  try {
-    return new URL(value).origin === value ? value : null;
-  } catch {
-    return null;
-  }
-}
-
-const parentOrigin = validParentOrigin();
+const embed = readEmbedOptions(window.location.search, window.location.hash);
+const parentOrigin = embed.parentOrigin;
 
 function showNotice(text: string): void {
   if (!notice) {
@@ -34,33 +26,76 @@ function showNotice(text: string): void {
   sendResize();
 }
 
-const send = createSender(
-  (envelope, targetOrigin) => window.parent.postMessage(envelope, targetOrigin),
-  parentOrigin,
-  () => session.currentRevision,
-  () => session.tooLarge()
-);
-
-const session = new Session(send, {
-  render: (snapshot) => render(root, snapshot, handlers),
+const view = {
+  render: (snapshot: Parameters<typeof render>[1]) =>
+    render(root, snapshot, handlers),
   notice: showNotice,
-  feedback: (questionNo, summary, text) => {
+  feedback: (questionNo: number, summary: string, text: string) => {
     renderFeedback(root, questionNo, summary, text);
     sendResize();
   },
-  history: (attempts) => {
+  history: (attempts: Parameters<typeof renderHistory>[1]) => {
     if (history) {
       renderHistory(history, attempts);
       sendResize();
     }
   },
-});
+};
+
+const send = createSender(
+  (envelope, targetOrigin) => window.parent.postMessage(envelope, targetOrigin),
+  parentOrigin,
+  () => relaySession.currentRevision,
+  () => relaySession.tooLarge()
+);
+
+/**
+ * A failed load offers one button that tries again. It lives beside the
+ * exercise so the learner never has to reload the frame.
+ */
+function showLoadFailure(text: string, canRetry: boolean): void {
+  const message = document.createElement("p");
+  message.textContent = text;
+  root.replaceChildren(message);
+  if (canRetry) {
+    const retry = document.createElement("button");
+    retry.type = "button";
+    retry.textContent = "Try again";
+    retry.addEventListener("click", () => sessionMode?.load());
+    root.append(retry);
+  }
+  sendResize();
+}
+
+/** Session mode calls AIHUB itself; the relay mode carries every message. */
+const sessionMode = embed.sessionMode
+  ? createSessionMode({
+      api: createSessionApi({
+        fetchImpl: (input, init) => fetch(input, init),
+        token: embed.token ?? "",
+      }),
+      view,
+      post: (message) => {
+        if (parentOrigin) {
+          window.parent.postMessage(message, parentOrigin);
+        }
+      },
+      // Session mode has no revision: the exercise came over HTTP, not an
+      // `init`, so every message it sends carries 0 (ADR-0283 decision 17).
+      revision: () => 0,
+      onLoadFailed: showLoadFailure,
+    })
+  : null;
+
+const relaySession = new Session(send, view);
+/** Whichever mode this URL chose owns the answers and the submit. */
+const active = sessionMode?.session ?? relaySession;
 
 const handlers = {
   answer: (questionNo: number, value: unknown) =>
-    session.answer(questionNo, value),
-  grade: (questionNo: number) => session.grade(questionNo),
-  submit: () => session.submit(),
+    active.answer(questionNo, value),
+  grade: (questionNo: number) => active.grade(questionNo),
+  submit: () => active.submit(),
   resize: () => sendResize(),
 };
 
@@ -77,7 +112,9 @@ function sendResize(): void {
 }
 
 window.addEventListener("message", (event: MessageEvent) => {
-  if (!parentOrigin || event.origin !== parentOrigin) {
+  // Session mode ignores every parent message, `init` and results included
+  // (ADR-0283 decision 17); the exercise came from AIHUB, not from the host.
+  if (sessionMode || !parentOrigin || event.origin !== parentOrigin) {
     return;
   }
   if (event.source !== window.parent) {
@@ -98,7 +135,7 @@ window.addEventListener("message", (event: MessageEvent) => {
   if (!isInboundType(parsed.message.type)) {
     return;
   }
-  session.accept(
+  relaySession.accept(
     parsed.message.type,
     parsed.message.revision,
     parsed.message.payload,
@@ -106,7 +143,14 @@ window.addEventListener("message", (event: MessageEvent) => {
   );
 });
 
-if (!parentOrigin) {
+if (sessionMode) {
+  if (!embed.token) {
+    root.textContent = "This practice link is missing its session token.";
+  } else {
+    window.addEventListener("resize", sendResize);
+    sessionMode.load();
+  }
+} else if (!parentOrigin) {
   root.textContent = "This practice item cannot be loaded.";
 } else {
   send("ready", {});

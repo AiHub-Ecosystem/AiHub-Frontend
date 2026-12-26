@@ -44,6 +44,10 @@ export interface AttemptSummary {
   status: string;
   aggregate?: number | null;
   server_receipt_time?: string;
+  /** Session-mode attempts: when the attempt was completed, or null. */
+  completed_at?: string | null;
+  /** ADR-0283 decision 10: the objective score, absent for open writing. */
+  score?: { correct_count: number; total: number } | null;
 }
 
 /** ADR-0254 decision 11: AIHUB's own limit, because Writing sets none. */
