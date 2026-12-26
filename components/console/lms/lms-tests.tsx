@@ -183,7 +183,7 @@ export function TestScreen({
       />
       <div className={part.paragraphs.length > 0 ? "cx-lms-exam" : undefined}>
         {part.paragraphs.length > 0 && (
-          <section className="cx-lms-card cx-lms-passage">
+          <section className="cx-lms-card">
             <h3>{part.title}</h3>
             {part.paragraphs.map((paragraph, index) => (
               <p key={index}>

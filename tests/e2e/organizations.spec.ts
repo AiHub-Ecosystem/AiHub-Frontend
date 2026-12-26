@@ -437,6 +437,13 @@ test("Demo sends the request from an LMS screen and shows the result as one", as
   await expect(page.getByLabel("Body (JSON)")).toHaveValue(
     new RegExp(essay, "u")
   );
+  // Request leads back to the code, and Demo to the essay as it was left.
+  const code = region("Code mẫu");
+  await code.getByRole("button", { name: "Request", exact: true }).click();
+  await expect(code.locator("pre")).toContainText(essay);
+  await expect(code.getByLabel("Bài làm")).toHaveCount(0);
+  await code.getByRole("button", { name: "Demo" }).click();
+  await expect(code.getByLabel("Bài làm")).toHaveValue(essay);
   await region("Code mẫu").getByRole("button", { name: "Nộp bài" }).click();
   await expect(response.getByText("200 OK")).toBeVisible();
   await expect(response.getByText("Writing Score")).toBeVisible();
@@ -481,6 +488,39 @@ test("Demo sends the request from an LMS screen and shows the result as one", as
   await page.getByRole("button", { name: "Bắt đầu làm bài" }).click();
   await response.getByRole("radio", { name: "TRUE" }).check();
   await expect(response.getByText("Đã làm 1/1")).toBeVisible();
+});
+
+test("Demo keeps the request and response panels where they are", async ({
+  page,
+}) => {
+  await signIn(page);
+  await page.goto("/app/console/orgs/org_sandbox/ielts/cham-chua/writing");
+  await waitForHydration(page);
+  const code = page.getByRole("region", { name: "Code mẫu", exact: true });
+  const response = page.getByRole("region", { name: "Response", exact: true });
+  const frames = async () => [
+    await code.boundingBox(),
+    await response.boundingBox(),
+  ];
+  for (const width of [1440, 1280, 390]) {
+    await page.setViewportSize({ width, height: 800 });
+    await code.getByRole("button", { name: "Request", exact: true }).click();
+    const before = await frames();
+    await code.getByRole("button", { name: "Demo" }).click();
+    await expect(code.getByLabel("Bài làm")).toBeVisible();
+    expect(await frames()).toEqual(before);
+    // The send button stays in view however long the screen is.
+    await expect(
+      code.getByRole("button", { name: "Nộp bài" })
+    ).toBeInViewport();
+  }
+  await page.setViewportSize({ width: 1440, height: 800 });
+  const before = await frames();
+  await code.getByRole("button", { name: "Nộp bài" }).click();
+  await expect(response.getByText("200 OK")).toBeVisible();
+  expect(await frames()).toEqual(before);
+  await response.getByRole("button", { name: "JSON" }).click();
+  expect(await frames()).toEqual(before);
 });
 
 test("the Playground runs /v2, Bài tập and Speaking included", async ({
