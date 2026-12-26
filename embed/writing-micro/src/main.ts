@@ -1,6 +1,6 @@
 import { readEmbedOptions } from "./embed-session.js";
 import { createSessionApi } from "./session-api.js";
-import { createSessionMode } from "./session-mode.js";
+import { createSessionMode, type SessionMode } from "./session-mode.js";
 import { createSender, type Send } from "./envelope.js";
 import { isInboundType, parseEnvelope, type Envelope } from "./protocol.js";
 import { render, renderFeedback, renderHistory } from "./render.js";
@@ -68,14 +68,6 @@ function senderFor(revision: () => number, onTooLarge: () => void): Send {
   return createSender(post, parentOrigin, revision, onTooLarge);
 }
 
-const relaySend = senderFor(
-  () => relaySession.currentRevision,
-  () => relaySession.tooLarge()
-);
-const relaySession = new Session(relaySend, view);
-/** Session mode sends the same envelope shape, with revision 0. */
-const sessionSend = senderFor(() => 0, () => undefined);
-
 /**
  * A failed load offers one button that tries again. It lives beside the
  * exercise so the learner never has to reload the frame.
@@ -96,28 +88,40 @@ function showLoadFailure(text: string, canRetry: boolean): void {
 }
 
 /** Session mode calls AIHUB itself; the relay mode carries every message. */
-const sessionMode = embed.sessionMode
-  ? createSessionMode({
-      api: createSessionApi({
-        fetchImpl: (input, init) => fetch(input, init),
-        token: embed.token ?? "",
-      }),
-      view,
-      // Session mode has no revision: the exercise came over HTTP, not an
-      // `init`, so every message it sends carries 0.
-      send: sessionSend,
-      onLoadFailed: showLoadFailure,
-    })
-  : null;
+let send: Send;
+let relaySession: Session | null = null;
+let sessionMode: SessionMode | null = null;
+let active: Session;
 
-/** Whichever mode this URL chose owns the answers and the submit. */
-const active = sessionMode?.session ?? relaySession;
-const send: Send = sessionSend ?? relaySend;
+if (embed.sessionMode) {
+  // Session mode has no revision: the exercise came over HTTP, not an `init`,
+  // so every message it sends carries 0.
+  send = senderFor(() => 0, () => undefined);
+  sessionMode = createSessionMode({
+    api: createSessionApi({
+      fetchImpl: (input, init) => fetch(input, init),
+      token: embed.token ?? "",
+    }),
+    view,
+    send,
+    onLoadFailed: showLoadFailure,
+  });
+  active = sessionMode.session;
+} else {
+  const relaySend = senderFor(
+    () => relay.currentRevision,
+    () => relay.tooLarge()
+  );
+  const relay = new Session(relaySend, view);
+  send = relaySend;
+  relaySession = relay;
+  active = relay;
+}
 
 window.addEventListener("message", (event: MessageEvent) => {
   // Session mode ignores every parent message, `init` and results included;
   // the exercise came from AIHUB, not from the host.
-  if (sessionMode || !parentOrigin || event.origin !== parentOrigin) {
+  if (!relaySession || !parentOrigin || event.origin !== parentOrigin) {
     return;
   }
   if (event.source !== window.parent) {
@@ -147,16 +151,16 @@ window.addEventListener("message", (event: MessageEvent) => {
 });
 
 if (sessionMode) {
+  // Two session URLs differ only in the fragment, so setting `src` again
+  // does not reload the document; the hash change is the only signal.
+  window.addEventListener("hashchange", () => {
+    window.location.reload();
+  });
   if (!embed.token) {
     root.textContent = "This practice link is missing its session token.";
   } else {
     window.addEventListener("resize", sendResize);
     sessionMode.load();
-    // Two session URLs differ only in the fragment, so setting `src` again
-    // does not reload the document; the hash change is the only signal.
-    window.addEventListener("hashchange", () => {
-      window.location.reload();
-    });
   }
 } else if (!parentOrigin) {
   root.textContent = "This practice item cannot be loaded.";

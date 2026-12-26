@@ -508,6 +508,25 @@ test("a missing token shows a clear load error and never falls back", async ({ p
   const view = page.frameLocator("#frame");
   await expect(view.locator("#app")).toContainText("missing its session token");
   expect(api.seen).toHaveLength(0);
+  // Setting a valid session URL changes only the fragment, so hashchange must
+  // already be registered for recovery to work.
+  await page.evaluate(
+    (url) => {
+      const frame = document.getElementById("frame") as HTMLIFrameElement;
+      frame.src = url;
+    },
+    sessionUrl()
+  );
+  await expect(view.locator("#app")).toContainText("Choose the right answer.", {
+    timeout: 15_000,
+  });
+  await expect
+    .poll(
+      () =>
+        api.seen.filter((item) => item.url.startsWith("/session/exercise")).length,
+      { timeout: 15_000 }
+    )
+    .toBe(1);
 });
 
 test("an expired session keeps the answers and asks the learner to reopen", async ({ page }) => {

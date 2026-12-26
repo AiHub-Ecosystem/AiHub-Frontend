@@ -191,10 +191,12 @@ export class Session {
     }
   }
 
-  /** Ends the session: answers stay on screen, further submits are refused. */
+  /**
+   * Ends the session: answers stay on screen, further submits are refused, and
+   * an open submit may still finish and show its result.
+   */
   close(): void {
     this.sessionClosed = true;
-    this.pending.clear();
     this.retryKeys.clear();
   }
 
@@ -251,7 +253,7 @@ export class Session {
         total: score["total"],
       };
     }
-    if (!this.attempts || !stored) {
+    if (!this.attempts) {
       return;
     }
     this.attempts = [

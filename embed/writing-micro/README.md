@@ -34,8 +34,11 @@ one iframe tag.
   counts as retryable.
 - `401` means the session is unknown, expired or stopped: the typed answers
   stay visible, submits stop, and the learner is asked to reopen the exercise
-  from the page it came from. About five minutes before `expires_at` the
-  learner is warned once; an unparseable `expires_at` only means no warning.
+  from the page it came from. Using the server clock from the load response's
+  `Date` header (or the local clock if it is missing or invalid), the iframe
+  warns the learner once about five minutes before `expires_at` (immediately if
+  less remains), and at `expires_at` submits stop while the typed answers stay
+  visible. An unparseable `expires_at` only means no warning or timed stop.
 - `429` says how long to wait, in minutes or hours when it is long.
 - The host page still receives `resize`, and after a stored attempt receives
   `attempt.completed` with exactly `{ exercise_id, attempt_id }`. It does not

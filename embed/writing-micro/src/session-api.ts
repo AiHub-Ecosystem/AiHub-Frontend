@@ -29,7 +29,7 @@ export interface SessionApiDeps {
 
 export interface SessionApi {
   load(): Promise<
-    | ({ ok: true; view: SessionExercise } & { serverTime: number | null })
+    | { ok: true; view: SessionExercise; serverTime: number | null }
     | { ok: false; unsupportedType: true }
     | { ok: false; failure: SessionError }
   >;

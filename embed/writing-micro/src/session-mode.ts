@@ -111,12 +111,12 @@ export function createSessionMode(deps: SessionModeDeps): SessionMode {
       "error",
       0,
       {
-        message: described.text,
+        message: stopped ? EXPIRED_TEXT : described.text,
         code:
           failure.kind === "http"
             ? String(failure.payload["code"] ?? "ERROR")
             : "NETWORK_ERROR",
-        retryable: described.retryable,
+        retryable: !stopped && described.retryable,
         ...(failure.kind === "http" &&
         typeof failure.payload["retry_after_ms"] === "number"
           ? { retry_after_ms: failure.payload["retry_after_ms"] }
@@ -126,11 +126,25 @@ export function createSessionMode(deps: SessionModeDeps): SessionMode {
     );
   }
 
+  function warnExpiry(): void {
+    if (!expiryWarned && !stopped) {
+      expiryWarned = true;
+      deps.view.notice(EXPIRY_WARNING_TEXT);
+    }
+  }
+
+  function expire(): void {
+    if (stopped) {
+      return;
+    }
+    stopped = true;
+    session.close();
+    deps.view.notice(EXPIRED_TEXT);
+  }
+
   /**
-   * Warns once before `expiresAt` and stops the session when it passes. The
-   * offset between the client clock and the server comes from the load
-   * response's `Date` header, so a wrong client clock moves the warning with
-   * it rather than with the learner.
+   * Uses the server clock (from the load response's `Date` header, falling back
+   * to the local clock) to decide when to warn and when to stop the session.
    */
   function watchExpiry(expiresAt: Date | null, serverTime: number | null): void {
     if (!expiresAt || Number.isNaN(expiresAt.getTime())) {
@@ -138,23 +152,18 @@ export function createSessionMode(deps: SessionModeDeps): SessionMode {
     }
     const offset =
       serverTime !== null && Number.isFinite(serverTime) ? serverTime - now() : 0;
-    const remaining = expiresAt.getTime() - now() - offset - EXPIRY_WARNING_LEAD_MS;
-    if (remaining > 0) {
-      schedule(remaining, () => {
-        if (!expiryWarned && !stopped) {
-          expiryWarned = true;
-          deps.view.notice(EXPIRY_WARNING_TEXT);
-        }
-      });
+    const msLeft = expiresAt.getTime() - now() - offset;
+    if (msLeft <= 0) {
+      expire();
+      return;
     }
-    schedule(expiresAt.getTime() - now() - offset, () => {
-      if (stopped) {
-        return;
-      }
-      stopped = true;
-      session.close();
-      deps.view.notice(EXPIRED_TEXT);
-    });
+    const warnIn = msLeft - EXPIRY_WARNING_LEAD_MS;
+    if (warnIn > 0) {
+      schedule(warnIn, warnExpiry);
+    } else {
+      warnExpiry();
+    }
+    schedule(msLeft, expire);
   }
 
   return {

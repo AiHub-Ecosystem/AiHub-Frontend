@@ -685,3 +685,18 @@ test("grader feedback sits under its question, stays text and survives a submit"
   await expect(status).toHaveText("Status: unverified");
   await expectFeedback();
 });
+
+test("resize after an init carries the init revision", async ({ page }) => {
+  const view = await openBundle(page);
+  const resizes = async () =>
+    (await received(page)).filter((item) => item.data.type === "resize");
+  const before = (await resizes()).length;
+  await postToBundle(page, {
+    ...initMessage,
+    message_id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    revision: 3,
+  });
+  await expect(view.locator("#app")).toContainText("Choose.");
+  await expect.poll(async () => (await resizes()).length).toBeGreaterThan(before);
+  expect((await resizes())[before]!.data["revision"]).toBe(3);
+});

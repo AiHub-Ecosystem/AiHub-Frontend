@@ -397,6 +397,159 @@ describe("expiry", () => {
     await flush();
     expect(setupResult.keys).toHaveLength(0);
   });
+
+  it("warns at once when opened with less than five minutes left", async () => {
+    const clock = fakeClock(start);
+    const soon = new Date(start + 3 * 60 * 1000);
+    const setupResult = setup(
+      [{ ok: true, view: view(soon), serverTime: null }],
+      [],
+      { clock }
+    );
+    await open(setupResult);
+    expect(
+      setupResult.notices.filter((text) => text === EXPIRY_WARNING_TEXT)
+    ).toHaveLength(1);
+    expect(setupResult.notices).not.toContain(EXPIRED_TEXT);
+    // Still at most once, and stops at expiry.
+    setupResult.clock.advance(start + 2 * 60 * 1000);
+    expect(
+      setupResult.notices.filter((text) => text === EXPIRY_WARNING_TEXT)
+    ).toHaveLength(1);
+    setupResult.clock.advance(start + 4 * 60 * 1000);
+    expect(
+      setupResult.notices.filter((text) => text === EXPIRY_WARNING_TEXT)
+    ).toHaveLength(1);
+    expect(setupResult.notices).toContain(EXPIRED_TEXT);
+  });
+
+  it("does not warn when opened after expiry", async () => {
+    const clock = fakeClock(start);
+    const past = new Date(start - 1000);
+    const setupResult = setup(
+      [{ ok: true, view: view(past), serverTime: null }],
+      [verified],
+      { clock }
+    );
+    await open(setupResult);
+    expect(
+      setupResult.notices.filter((text) => text === EXPIRY_WARNING_TEXT)
+    ).toHaveLength(0);
+    expect(setupResult.notices).toContain(EXPIRED_TEXT);
+    setupResult.clock.advance(start + 60 * 1000);
+    expect(
+      setupResult.notices.filter((text) => text === EXPIRY_WARNING_TEXT)
+    ).toHaveLength(0);
+    answered(setupResult.mode);
+    setupResult.mode.session.submit();
+    await flush();
+    expect(setupResult.keys).toHaveLength(0);
+  });
+
+  it("shows the total and records history when an in-flight submit succeeds after expiry", async () => {
+    let release: ((value: SubmitResult) => void) | undefined;
+    const notices: string[] = [];
+    const histories: Array<readonly AttemptSummary[] | null> = [];
+    const sent: Envelope[] = [];
+    const keys: string[] = [];
+    const clock = fakeClock(start);
+    const mode = createSessionMode({
+      api: {
+        load: async () => ({ ok: true, view: view(expiresAt), serverTime: null }),
+        submit: (_answers, key) => {
+          keys.push(key);
+          return new Promise<SubmitResult>((resolve) => {
+            release = resolve;
+          });
+        },
+      },
+      view: {
+        render: () => {},
+        notice: (text) => notices.push(text),
+        feedback: () => {},
+        history: (value) => histories.push(value),
+      },
+      send: (type, payload) => {
+        sent.push({
+          protocol: "wispace-micro",
+          version: 1,
+          type,
+          message_id: "id",
+          revision: 0,
+          payload,
+        });
+        return "message-id";
+      },
+      now: clock.now,
+      schedule: clock.schedule,
+      onLoadFailed: () => {},
+    });
+    mode.load();
+    await flush();
+    answered(mode);
+    mode.session.submit();
+    clock.advance(start + 61 * 60 * 1000);
+    expect(notices).toContain(EXPIRED_TEXT);
+
+    release!(verified);
+    await flush();
+    expect(notices.at(-1)).toBe("2/3 correct");
+    expect(histories.at(-1)).toEqual([
+      {
+        attempt_id: "a1",
+        status: "verified",
+        aggregate: null,
+        server_receipt_time: "2026-12-26T00:00:01Z",
+        score: { correct_count: 2, total: 3 },
+      },
+    ]);
+    expect(sent.filter((item) => item.type === "attempt.completed")).toHaveLength(1);
+    mode.session.submit();
+    await flush();
+    expect(keys).toHaveLength(1);
+  });
+
+  it("shows EXPIRED_TEXT when an in-flight submit fails after expiry", async () => {
+    let release: ((value: SubmitResult) => void) | undefined;
+    const notices: string[] = [];
+    const keys: string[] = [];
+    const clock = fakeClock(start);
+    const mode = createSessionMode({
+      api: {
+        load: async () => ({ ok: true, view: view(expiresAt), serverTime: null }),
+        submit: (_answers, key) => {
+          keys.push(key);
+          return new Promise<SubmitResult>((resolve) => {
+            release = resolve;
+          });
+        },
+      },
+      view: {
+        render: () => {},
+        notice: (text) => notices.push(text),
+        feedback: () => {},
+        history: () => {},
+      },
+      send: () => "message-id",
+      now: clock.now,
+      schedule: clock.schedule,
+      onLoadFailed: () => {},
+    });
+    mode.load();
+    await flush();
+    answered(mode);
+    mode.session.submit();
+    clock.advance(start + 61 * 60 * 1000);
+    expect(notices).toContain(EXPIRED_TEXT);
+
+    release!(network);
+    await flush();
+    expect(notices.at(-1)).toBe(EXPIRED_TEXT);
+    expect(notices.join(" ")).not.toMatch(/try again/i);
+    mode.session.submit();
+    await flush();
+    expect(keys).toHaveLength(1);
+  });
 });
 
 describe("submitting", () => {
