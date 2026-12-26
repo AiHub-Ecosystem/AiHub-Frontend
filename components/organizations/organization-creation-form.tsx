@@ -23,6 +23,7 @@ type CreationAttempt = {
   idempotencyKey: string;
   name: string;
   createdAt: number;
+  termsOfServiceVersion?: string;
 };
 
 function attemptExpired(attempt: CreationAttempt, now = Date.now()) {
@@ -48,6 +49,7 @@ export function OrganizationCreationForm({
   const [name, setName] = useState("");
   const [attempt, setAttempt] = useState<CreationAttempt | null>(null);
   const [storageReady, setStorageReady] = useState(false);
+  const [legalAccepted, setLegalAccepted] = useState(false);
   const expired = attempt ? attemptExpired(attempt) : false;
 
   useEffect(() => {
@@ -74,10 +76,15 @@ export function OrganizationCreationForm({
             idempotencyKey: value.idempotencyKey,
             name: value.name,
             createdAt,
+            ...("termsOfServiceVersion" in value &&
+            typeof value.termsOfServiceVersion === "string"
+              ? { termsOfServiceVersion: value.termsOfServiceVersion }
+              : {}),
           };
           // eslint-disable-next-line react-hooks/set-state-in-effect -- sessionStorage is client-only and must restore after hydration.
           setAttempt(restoredAttempt);
           setName(restoredAttempt.name);
+          setLegalAccepted(Boolean(restoredAttempt.termsOfServiceVersion));
         } else {
           sessionStorage.removeItem(CREATION_ATTEMPT_STORAGE_KEY);
         }
@@ -106,16 +113,37 @@ export function OrganizationCreationForm({
     const submittedName = new FormData(event.currentTarget).get("name");
     if (typeof submittedName !== "string") return;
     if (attempt && attempt.name !== submittedName) return;
+    if (!legalAccepted) {
+      setError("Hãy đọc và đồng ý với Điều khoản dịch vụ để tạo Organization.");
+      return;
+    }
     inFlight.current = true;
     setBusy(true);
     setError("");
     try {
       let currentAttempt = attempt;
       if (!currentAttempt) {
+        const legalResponse = await fetch("/app/api/legal-acceptance/current", {
+          cache: "no-store",
+          signal: AbortSignal.timeout(8_000),
+        });
+        const legalBody = await legalResponse.json().catch(() => ({}));
+        const termsVersion = legalBody.data?.terms_of_service_version;
+        if (
+          !legalResponse.ok ||
+          typeof termsVersion !== "string" ||
+          !/^[A-Za-z0-9._-]{1,64}$/.test(termsVersion)
+        ) {
+          setError(
+            "Chưa thể tải phiên bản Điều khoản dịch vụ. Vui lòng thử lại."
+          );
+          return;
+        }
         currentAttempt = {
           idempotencyKey: crypto.randomUUID(),
           name: submittedName,
           createdAt: Date.now(),
+          termsOfServiceVersion: termsVersion,
         };
         try {
           sessionStorage.setItem(
@@ -134,7 +162,12 @@ export function OrganizationCreationForm({
           "Content-Type": "application/json",
           "Idempotency-Key": currentAttempt.idempotencyKey,
         },
-        body: JSON.stringify({ name: currentAttempt.name }),
+        body: JSON.stringify({
+          name: currentAttempt.name,
+          ...(currentAttempt.termsOfServiceVersion
+            ? { terms_of_service_version: currentAttempt.termsOfServiceVersion }
+            : {}),
+        }),
       });
       const result = await response.json().catch(() => ({}));
       if (!response.ok) {
@@ -155,6 +188,12 @@ export function OrganizationCreationForm({
           clearAttempt();
           setError(
             "Tên Organization phải có từ 1 đến 100 ký tự sau khi bỏ khoảng trắng đầu cuối."
+          );
+        } else if (result.error?.code === "LEGAL_ACCEPTANCE_REQUIRED") {
+          clearAttempt();
+          setLegalAccepted(false);
+          setError(
+            "Phiên bản Điều khoản dịch vụ đã thay đổi. Hãy đọc và đồng ý lại."
           );
         } else if (response.status >= 500) {
           setError("Chưa xác nhận được kết quả. Bạn có thể thử lại an toàn.");
@@ -206,6 +245,22 @@ export function OrganizationCreationForm({
             required
             value={attempt?.name ?? name}
           />
+          <label className="auth-legal-acceptance">
+            <input
+              checked={legalAccepted}
+              disabled={Boolean(attempt?.termsOfServiceVersion)}
+              onChange={(event) => setLegalAccepted(event.target.checked)}
+              required
+              type="checkbox"
+            />
+            <span>
+              Tôi đồng ý với{" "}
+              <a href="/terms-of-service" rel="noreferrer" target="_blank">
+                Điều khoản dịch vụ
+              </a>
+              .
+            </span>
+          </label>
           {(expired || error) && (
             <p className="auth-error" role="alert">
               {expired ? EXPIRED_ATTEMPT_MESSAGE : error}

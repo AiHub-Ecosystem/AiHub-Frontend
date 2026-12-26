@@ -80,7 +80,10 @@ describe("Organization BFF", () => {
     const response = await createOrganization(
       request(
         "POST",
-        { name: "  My Org  " },
+        {
+          name: "  My Org  ",
+          terms_of_service_version: "2026-01-01-dev",
+        },
         { "Idempotency-Key": "a1b2c3d4-e5f6-4a1b-8c2d-1234567890ab" }
       )
     );
@@ -94,7 +97,10 @@ describe("Organization BFF", () => {
         headers: expect.objectContaining({
           "Idempotency-Key": "a1b2c3d4-e5f6-4a1b-8c2d-1234567890ab",
         }),
-        body: JSON.stringify({ name: "My Org" }),
+        body: JSON.stringify({
+          name: "My Org",
+          terms_of_service_version: "2026-01-01-dev",
+        }),
       })
     );
   });
@@ -113,6 +119,21 @@ describe("Organization BFF", () => {
         error: { code: "IDEMPOTENCY_KEY_REQUIRED" },
       });
     }
+    expect(auth.authenticatedAihubFetch).not.toHaveBeenCalled();
+  });
+
+  it("rejects malformed legal document versions before calling EduAI", async () => {
+    const response = await createOrganization(
+      request(
+        "POST",
+        { name: "Org", terms_of_service_version: "bad version" },
+        { "Idempotency-Key": "a1b2c3d4-e5f6-4a1b-8c2d-1234567890ab" }
+      )
+    );
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({
+      error: { code: "LEGAL_ACCEPTANCE_REQUIRED" },
+    });
     expect(auth.authenticatedAihubFetch).not.toHaveBeenCalled();
   });
 

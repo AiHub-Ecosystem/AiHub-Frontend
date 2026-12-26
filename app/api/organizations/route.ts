@@ -11,6 +11,7 @@ import {
   validatedOrganizationName,
   UUID_V4_PATTERN,
 } from "@/lib/organizations";
+import { isLegalDocumentVersion } from "@/lib/legal-acceptance";
 
 const noStore = { "Cache-Control": "no-store" };
 
@@ -32,10 +33,18 @@ export async function POST(request: Request) {
   const name = validatedOrganizationName(
     (body as { name?: unknown } | null)?.name
   );
+  const termsVersion = (body as { terms_of_service_version?: unknown } | null)
+    ?.terms_of_service_version;
   if (!name) {
     return Response.json(
       { error: { code: "INVALID_NAME" } },
       { status: 400, headers: noStore }
+    );
+  }
+  if (termsVersion !== undefined && !isLegalDocumentVersion(termsVersion)) {
+    return Response.json(
+      { error: { code: "LEGAL_ACCEPTANCE_REQUIRED" } },
+      { status: 409, headers: noStore }
     );
   }
   const idempotencyKey = request.headers.get("idempotency-key");
@@ -56,7 +65,12 @@ export async function POST(request: Request) {
           "Content-Type": "application/json",
           "Idempotency-Key": idempotencyKey,
         },
-        body: JSON.stringify({ name }),
+        body: JSON.stringify({
+          name,
+          ...(termsVersion === undefined
+            ? {}
+            : { terms_of_service_version: termsVersion }),
+        }),
       }
     );
     const dpopHandshake = await dpopHandshakeResponse(upstream);

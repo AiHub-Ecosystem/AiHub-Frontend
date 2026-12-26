@@ -12,6 +12,10 @@ const mockUrl = "http://127.0.0.1:3101";
 const secondAppUrl = "http://127.0.0.1:3105";
 const validPassword = "correct horse battery staple";
 
+async function acceptRegistrationDocuments(page: Page) {
+  await page.getByRole("checkbox").check();
+}
+
 async function resetAuthMock(request: APIRequestContext) {
   const response = await request.post(`${mockUrl}/__test__/auth/reset`);
   expect(response.status()).toBe(204);
@@ -250,9 +254,7 @@ test("sign-in keeps EduAI credentials server-side and logout clears the session"
   await expect(
     page.getByRole("heading", { name: "Organizations", exact: true })
   ).toBeVisible();
-  await expect(
-    page.getByRole("link", { name: /Console/ })
-  ).toBeVisible();
+  await expect(page.getByRole("link", { name: /Console/ })).toBeVisible();
   await expect(
     page.getByRole("link", { name: "Đăng nhập", exact: true })
   ).toHaveCount(0);
@@ -317,6 +319,7 @@ test("a visitor can register and safely request another verification email", asy
   await page.getByLabel("Email").fill("new@example.test");
   await page.getByLabel("Username").fill("new-user");
   await page.getByLabel("Mật khẩu").fill(validPassword);
+  await acceptRegistrationDocuments(page);
   await page
     .getByRole("button", { name: "Tạo tài khoản", exact: true })
     .click();
@@ -379,6 +382,10 @@ test("a visitor can register and safely request another verification email", asy
   );
   expect(registerRequest).toHaveLength(1);
   expect(registerRequest[0].browserBindingValid).toBe(true);
+  expect(registerRequest[0].legalAcceptance).toEqual({
+    terms_of_service_version: "2026-01-01-dev",
+    privacy_policy_version: "2026-01-01-dev",
+  });
   const resendRequests = authRequests.filter(
     (entry: { path: string }) => entry.path === "resend"
   );
@@ -388,6 +395,34 @@ test("a visitor can register and safely request another verification email", asy
       (entry: { browserBindingValid: boolean }) => entry.browserBindingValid
     )
   ).toBe(true);
+});
+
+test("a signed-in user can record current legal documents", async ({
+  page,
+  request,
+}) => {
+  await resetAuthMock(request);
+  await signIn(page, request);
+  await request.post(`${mockUrl}/__test__/legal-acceptance/config`, {
+    data: { required: true },
+  });
+  await page.reload();
+
+  await expect(
+    page.getByRole("heading", { name: "Cập nhật văn bản pháp lý" })
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Đồng ý và tiếp tục" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+
+  const log = await request
+    .get(`${mockUrl}/__test__/legal-acceptance/requests`)
+    .then((response) => response.json());
+  expect(log.requests).toEqual([
+    {
+      terms_of_service_version: "2026-01-01-dev",
+      privacy_policy_version: "2026-01-01-dev",
+    },
+  ]);
 });
 
 test("email verification removes its token from the URL and offers generic recovery", async ({
@@ -400,6 +435,7 @@ test("email verification removes its token from the URL and offers generic recov
   await page.getByLabel("Email").fill("verify-only@example.test");
   await page.getByLabel("Username").fill("verify-only");
   await page.getByLabel("Mật khẩu").fill(validPassword);
+  await acceptRegistrationDocuments(page);
   await page
     .getByRole("button", { name: "Tạo tài khoản", exact: true })
     .click();
@@ -595,6 +631,7 @@ test("a mail scanner can verify first without consuming the registration browser
   await page.getByLabel("Email").fill("scanner@example.test");
   await page.getByLabel("Username").fill("scanner-user");
   await page.getByLabel("Mật khẩu").fill(validPassword);
+  await acceptRegistrationDocuments(page);
   await page
     .getByRole("button", { name: "Tạo tài khoản", exact: true })
     .click();
@@ -687,6 +724,7 @@ test("a matching verification binding signs in and replaces the existing session
   await page.getByLabel("Email").fill("new@example.test");
   await page.getByLabel("Username").fill("new-user");
   await page.getByLabel("Mật khẩu").fill(validPassword);
+  await acceptRegistrationDocuments(page);
   await page
     .getByRole("button", { name: "Tạo tài khoản", exact: true })
     .click();
@@ -922,6 +960,7 @@ test("registration reports a duplicate identity and clears only the password", a
   await page.getByLabel("Email").fill("taken@example.test");
   await page.getByLabel("Username").fill("kept-username");
   await page.getByLabel("Mật khẩu").fill(validPassword);
+  await acceptRegistrationDocuments(page);
   await page
     .getByRole("button", { name: "Tạo tài khoản", exact: true })
     .click();
