@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 
 import {
   describeSessionFailure,
-  expiryWarningDelay,
   parseAttemptResult,
   parseAttemptSummary,
   parseErrorPayload,
@@ -64,13 +63,6 @@ describe("session URL and token parsing", () => {
     expect(readEmbedOptions("", "").parentOrigin).toBeNull();
   });
 
-  it("accepts an exercise id only in UUID form", () => {
-    expect(
-      readEmbedOptions("?e=123E4567-E89B-52D3-A456-426614174000", "").exerciseId
-    ).toBe("123e4567-e89b-52d3-a456-426614174000");
-    expect(readEmbedOptions("?e=../../etc/passwd", "").exerciseId).toBeNull();
-    expect(readEmbedOptions("", "").exerciseId).toBeNull();
-  });
 });
 
 describe("response validation", () => {
@@ -206,8 +198,10 @@ describe("failure mapping", () => {
     expect(hours.text).toContain("24 hours");
   });
 
-  it("falls back to the Retry-After header in seconds", () => {
-    const described = describeSessionFailure(http(429, { code: "R", retryable: true }, 300));
+  it("reads the wait from the Retry-After header in seconds", () => {
+    const described = describeSessionFailure(
+      http(429, { code: "R", retryable: true }, 300)
+    );
     expect(described.text).toContain("5 minutes");
     const without = describeSessionFailure(http(429, { code: "R", retryable: true }));
     expect(without.retryable).toBe(true);
@@ -224,16 +218,16 @@ describe("failure mapping", () => {
     expect(describeSessionFailure(http(500, { code: "X", retryable: true })).retryable).toBe(true);
     expect(describeSessionFailure(http(400, { code: "INVALID_REQUEST", retryable: false })).retryable).toBe(false);
   });
-});
 
-describe("expiry warning", () => {
-  it("waits five minutes before the expiry, or never without one", () => {
-    const now = Date.parse("2026-12-26T11:00:00.000Z");
-    const expiresAt = new Date("2026-12-26T12:00:00.000Z");
-    expect(expiryWarningDelay(expiresAt, now, 5 * 60 * 1000)).toBe(55 * 60 * 1000);
-    expect(expiryWarningDelay(null, now, 5 * 60 * 1000)).toBeNull();
-    expect(
-      expiryWarningDelay(new Date("2026-12-26T11:01:00.000Z"), now, 5 * 60 * 1000)
-    ).toBeNull();
+  it("never names the attempt limit as the cause of a 429", () => {
+    // The backend answers RATE_LIMITED for the attempt limit and for the
+    // per-minute limits, so neither may be named.
+    for (const code of ["RATE_LIMITED", "ATTEMPT_LIMIT"]) {
+      const described = describeSessionFailure(
+        http(429, { code, retryable: true, retry_after_ms: 3_600_000 })
+      );
+      expect(described.text).not.toMatch(/attempt limit/i);
+      expect(described.text).toContain("60 minutes");
+    }
   });
 });

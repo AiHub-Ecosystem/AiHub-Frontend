@@ -1,15 +1,16 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  EXPIRED_TEXT,
+  EXPIRY_WARNING_TEXT,
   RETRYABLE_LOAD_TEXT,
   UNSUPPORTED_TYPE_TEXT,
   createSessionMode,
 } from "../../embed/writing-micro/src/session-mode.js";
-import type {
-  SessionApi,
-} from "../../embed/writing-micro/src/session-api.js";
+import type { SessionApi } from "../../embed/writing-micro/src/session-api.js";
 import type { SessionError } from "../../embed/writing-micro/src/embed-session.js";
 import type { AttemptSummary } from "../../embed/writing-micro/src/types.js";
+import type { Envelope } from "../../embed/writing-micro/src/protocol.js";
 
 const exerciseId = "123e4567-e89b-52d3-a456-426614174000";
 
@@ -34,7 +35,7 @@ function view(expiresAt: Date | null = new Date("2026-12-27T12:00:00.000Z")) {
   };
 }
 
-const okLoad: LoadResult = { ok: true, view: view() };
+const okLoad: LoadResult = { ok: true, view: view(), serverTime: null };
 const network: SubmitResult = { ok: false, failure: { kind: "network" } };
 const verified: SubmitResult = {
   ok: true,
@@ -48,26 +49,63 @@ const verified: SubmitResult = {
   },
 };
 
+/** A fake clock the tests move by hand. */
+function fakeClock(start: number) {
+  const timers: Array<{ at: number; callback: () => void; done?: boolean }> = [];
+  let current = start;
+  return {
+    now: () => current,
+    schedule: (delay: number, callback: () => void) => {
+      timers.push({ at: current + delay, callback });
+      return timers.length;
+    },
+    /**
+     * Moves the clock to `to`, running every timer due by then. Timers are
+     * re-scanned after each run, so one scheduled from another still fires.
+     */
+    advance(to: number): void {
+      current = to;
+      let running = true;
+      while (running) {
+        running = false;
+        const due = timers
+          .filter((item) => item.at <= to && !item.done)
+          .sort((left, right) => left.at - right.at);
+        for (const timer of due) {
+          timer.done = true;
+          running = true;
+          timer.callback();
+        }
+      }
+    },
+  };
+}
+
 interface Setup {
   readonly mode: ReturnType<typeof createSessionMode>;
   readonly notices: string[];
-  readonly posted: Array<Record<string, unknown>>;
+  readonly sent: Envelope[];
   readonly keys: string[];
-  readonly loads: Array<LoadResult>;
-  readonly submits: Array<SubmitResult>;
+  readonly clock: ReturnType<typeof fakeClock>;
 }
 
 function setup(
   loads: LoadResult[],
   submits: SubmitResult[],
-  options: { onLoadFailed?: (text: string, canRetry: boolean) => void } = {}
+  options: {
+    onLoadFailed?: (text: string, canRetry: boolean) => void;
+    clock?: ReturnType<typeof fakeClock>;
+  } = {}
 ): Setup {
   const notices: string[] = [];
-  const posted: Array<Record<string, unknown>> = [];
+  const sent: Envelope[] = [];
   const keys: string[] = [];
+  const clock = options.clock ?? fakeClock(Date.parse("2026-12-26T00:00:00.000Z"));
   let loadIndex = 0;
   const api: SessionApi = {
-    load: async () => loads[Math.min(loadIndex++, loads.length - 1)]!,
+    load: async () => {
+      return loads[Math.min(loadIndex++, loads.length - 1)]!;
+    },
     submit: async (_answers, key) => {
       keys.push(key);
       return submits[Math.min(keys.length - 1, submits.length - 1)]!;
@@ -81,11 +119,28 @@ function setup(
       feedback: () => {},
       history: () => {},
     },
-    post: (message) => posted.push(message),
-    revision: () => 0,
-    ...options,
+    send: (type, payload) => {
+      sent.push({
+        protocol: "wispace-micro",
+        version: 1,
+        type,
+        message_id: "id",
+        revision: 0,
+        payload,
+      });
+      return "message-id";
+    },
+    now: clock.now,
+    schedule: clock.schedule,
+    onLoadFailed: options.onLoadFailed ?? (() => {}),
   });
-  return { mode, notices, posted, keys, loads, submits };
+  return { mode, notices, sent, keys, clock };
+}
+
+/** Opens the exercise, then lets the load promise settle. */
+async function open(setupResult: Setup): Promise<void> {
+  setupResult.mode.load();
+  await flush();
 }
 
 /** Lets the pending load or submit promise settle. */
@@ -114,7 +169,7 @@ describe("loading", () => {
     const notices: string[] = [];
     createSessionMode({
       api: {
-        load: async () => ({ ok: true, view: { ...view(), attempts } }),
+        load: async () => ({ ok: true, view: { ...view(), attempts }, serverTime: null }),
         submit: async () => verified,
       },
       view: {
@@ -123,8 +178,10 @@ describe("loading", () => {
         feedback: () => {},
         history: (value) => histories.push(value),
       },
-      post: () => {},
-      revision: () => 0,
+      send: () => "message-id",
+      now: () => 0,
+      schedule: () => 0,
+      onLoadFailed: () => {},
     }).load();
     expect(notices).toContain("Loading your exercise…");
     await flush();
@@ -135,10 +192,16 @@ describe("loading", () => {
   it("offers a retry after a retryable load failure", async () => {
     const failures: Array<[string, boolean]> = [];
     const rendered: unknown[] = [];
+    let first = true;
     const mode = createSessionMode({
       api: {
-        load: async () =>
-          failures.length === 0 ? network : okLoad,
+        load: async () => {
+          if (first) {
+            first = false;
+            return { ok: false, failure: { kind: "network" } } satisfies LoadResult;
+          }
+          return okLoad;
+        },
         submit: async () => verified,
       },
       view: {
@@ -147,8 +210,9 @@ describe("loading", () => {
         feedback: () => {},
         history: () => {},
       },
-      post: () => {},
-      revision: () => 0,
+      send: () => "message-id",
+      now: () => 0,
+      schedule: () => 0,
       onLoadFailed: (text, canRetry) => failures.push([text, canRetry]),
     });
     mode.load();
@@ -159,6 +223,38 @@ describe("loading", () => {
     expect(rendered).toEqual(["gap_filling"]);
   });
 
+  it("keeps the backend wait time when a load answers 429", async () => {
+    const failures: Array<[string, boolean]> = [];
+    createSessionMode({
+      api: {
+        load: async () => ({
+          ok: false,
+          failure: {
+            kind: "http",
+            status: 429,
+            payload: {
+              code: "RATE_LIMITED",
+              message: "slow",
+              request_id: "r",
+              retryable: true,
+              retry_after_ms: 3_600_000,
+            },
+          },
+        }),
+        submit: async () => verified,
+      },
+      view: { render: () => {}, notice: () => {}, feedback: () => {}, history: () => {} },
+      send: () => "message-id",
+      now: () => 0,
+      schedule: () => 0,
+      onLoadFailed: (text, canRetry) => failures.push([text, canRetry]),
+    }).load();
+    await flush();
+    expect(failures).toHaveLength(1);
+    expect(failures[0]![0]).toContain("60 minutes");
+    expect(failures[0]![1]).toBe(true);
+  });
+
   it("says an unsupported type cannot be opened here and offers no retry", async () => {
     const failures: Array<[string, boolean]> = [];
     createSessionMode({
@@ -167,64 +263,145 @@ describe("loading", () => {
         submit: async () => verified,
       },
       view: { render: () => {}, notice: () => {}, feedback: () => {}, history: () => {} },
-      post: () => {},
-      revision: () => 0,
+      send: () => "message-id",
+      now: () => 0,
+      schedule: () => 0,
       onLoadFailed: (text, canRetry) => failures.push([text, canRetry]),
     }).load();
     await flush();
     expect(failures).toEqual([[UNSUPPORTED_TYPE_TEXT, false]]);
   });
 
-  it("warns about to-be-warned expiry only once", async () => {
-    const scheduled: number[] = [];
-    const notices: string[] = [];
-    createSessionMode({
+  it("ignores a second load while one is in flight", async () => {
+    let release: (() => void) | undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let loads = 0;
+    const rendered: unknown[] = [];
+    const mode = createSessionMode({
       api: {
-        load: async () => ({
-          ok: true,
-          view: { ...view(), expiresAt: new Date(Date.now() + 6 * 60 * 1000) },
-        }),
+        load: async () => {
+          loads += 1;
+          await gate;
+          return okLoad;
+        },
         submit: async () => verified,
       },
-      view: { render: () => {}, notice: (text) => notices.push(text), feedback: () => {}, history: () => {} },
-      post: () => {},
-      revision: () => 0,
-      schedule: (delay, callback) => {
-        scheduled.push(delay);
-        callback();
-        return 0;
+      view: {
+        render: (snapshot) => rendered.push(snapshot.meta.type),
+        notice: () => {},
+        feedback: () => {},
+        history: () => {},
       },
-    }).load();
+      send: () => "message-id",
+      now: () => 0,
+      schedule: () => 0,
+      onLoadFailed: () => {},
+    });
+    mode.load();
+    mode.load();
     await flush();
-    expect(scheduled).toHaveLength(1);
-    expect(scheduled[0]).toBeGreaterThan(0);
-    expect(scheduled[0]).toBeLessThanOrEqual(60 * 1000);
-    expect(notices).toContain(
-      "This exercise closes soon. Submit your attempt before the session ends."
+    release!();
+    await flush();
+    expect(loads).toBe(1);
+    expect(rendered).toEqual(["gap_filling"]);
+  });
+});
+
+describe("expiry", () => {
+  const expiresAt = new Date("2026-12-26T01:00:00.000Z");
+  const start = Date.parse("2026-12-26T00:00:00.000Z");
+
+  it("warns once, five minutes before the expiry, on a correct clock", async () => {
+    const clock = fakeClock(start);
+    const setupResult = setup(
+      [{ ok: true, view: view(expiresAt), serverTime: null }],
+      [],
+      { clock }
     );
+    await open(setupResult);
+    // Loading twice must not warn twice.
+    setupResult.mode.load();
+    await flush();
+    // The warning is due 55 minutes after the load, on a correct clock.
+    setupResult.clock.advance(start + 54 * 60 * 1000);
+    expect(
+      setupResult.notices.filter((text) => text === EXPIRY_WARNING_TEXT)
+    ).toHaveLength(0);
+    setupResult.clock.advance(start + 56 * 60 * 1000);
+    expect(
+      setupResult.notices.filter((text) => text === EXPIRY_WARNING_TEXT)
+    ).toHaveLength(1);
   });
 
-  it("does not warn when the expiry cannot be parsed", async () => {
-    const notices: string[] = [];
-    createSessionMode({
-      api: { load: async () => ({ ok: true, view: view(null) }), submit: async () => verified },
-      view: { render: () => {}, notice: (text) => notices.push(text), feedback: () => {}, history: () => {} },
-      post: () => {},
-      revision: () => 0,
-      schedule: () => {
-        throw new Error("no timer expected without an expiry");
-      },
-    }).load();
+  it("warns on the server clock when the client is ten minutes slow", async () => {
+    const clock = fakeClock(start);
+    // The client believes it is 00:00; the server says it is 00:10.
+    const setupResult = setup([{ ok: true, view: view(expiresAt), serverTime: start + 10 * 60 * 1000 }], [], {
+      clock,
+    });
+    await open(setupResult);
+    // Corrected for the offset, the warning comes 45 minutes from now rather
+    // than 55, so the uncorrected clock would still be waiting.
+    setupResult.clock.advance(start + 46 * 60 * 1000);
+    expect(
+      setupResult.notices.filter((text) => text === EXPIRY_WARNING_TEXT)
+    ).toHaveLength(1);
+  });
+
+  it("does not warn early when the client is ten minutes fast", async () => {
+    const clock = fakeClock(start);
+    // The client believes it is 00:00; the server says it was 00:10 ten
+    // minutes ago, so the correction pushes the warning out.
+    const setupResult = setup([{ ok: true, view: view(expiresAt), serverTime: start - 10 * 60 * 1000 }], [], {
+      clock,
+    });
+    await open(setupResult);
+    setupResult.clock.advance(start + 54 * 60 * 1000);
+    expect(
+      setupResult.notices.filter((text) => text === EXPIRY_WARNING_TEXT)
+    ).toHaveLength(0);
+    setupResult.clock.advance(start + 66 * 60 * 1000);
+    expect(
+      setupResult.notices.filter((text) => text === EXPIRY_WARNING_TEXT)
+    ).toHaveLength(1);
+  });
+
+  it("falls back to the client clock when the Date header is missing or wrong", async () => {
+    for (const load of [
+      { ok: true as const, view: view(expiresAt), serverTime: null },
+      // A Date header that cannot be parsed is the same as no header.
+      { ok: true as const, view: view(expiresAt), serverTime: Number.NaN },
+    ]) {
+      const clock = fakeClock(start);
+      const setupResult = setup([load], [], { clock });
+      await open(setupResult);
+      setupResult.clock.advance(start + 55 * 60 * 1000 + 1000);
+      expect(
+        setupResult.notices.filter((text) => text === EXPIRY_WARNING_TEXT)
+      ).toHaveLength(1);
+    }
+  });
+
+  it("stops submits and asks the learner to reopen at expiry", async () => {
+    const clock = fakeClock(start);
+    const setupResult = setup([{ ok: true, view: view(expiresAt), serverTime: null }], [verified], {
+      clock,
+    });
+    await open(setupResult);
+    setupResult.clock.advance(start + 61 * 60 * 1000);
+    expect(setupResult.notices).toContain(EXPIRED_TEXT);
+    answered(setupResult.mode);
+    setupResult.mode.session.submit();
     await flush();
-    expect(notices).not.toContain(
-      "This exercise closes soon. Submit your attempt before the session ends."
-    );
+    expect(setupResult.keys).toHaveLength(0);
   });
 });
 
 describe("submitting", () => {
-  it("shows the total only and posts attempt.completed with two ids", async () => {
-    const { mode, notices, posted } = setup([okLoad], [verified]);
+  it("shows the total only and sends attempt.completed with two ids", async () => {
+    const { mode, notices, sent } = setup([okLoad], [verified]);
     mode.load();
     await flush();
     answered(mode);
@@ -232,16 +409,13 @@ describe("submitting", () => {
     await flush();
     expect(notices).toContain("2/3 correct");
     expect(notices.join(" ")).not.toMatch(/question [12]/i);
-    expect(posted).toHaveLength(1);
-    expect(posted[0]).toMatchObject({
-      type: "attempt.completed",
-      version: 1,
-      payload: { exercise_id: exerciseId, attempt_id: "a1" },
+    const completed = sent.filter((item) => item.type === "attempt.completed");
+    expect(completed).toHaveLength(1);
+    expect(Object.keys(completed[0]!.payload)).toEqual(["exercise_id", "attempt_id"]);
+    expect(completed[0]!.payload).toMatchObject({
+      exercise_id: exerciseId,
+      attempt_id: "a1",
     });
-    expect(Object.keys(posted[0]!.payload as Record<string, unknown>)).toEqual([
-      "exercise_id",
-      "attempt_id",
-    ]);
   });
 
   it("ignores a second submit while one is open", async () => {
@@ -260,8 +434,10 @@ describe("submitting", () => {
         },
       },
       view: { render: () => {}, notice: () => {}, feedback: () => {}, history: () => {} },
-      post: () => {},
-      revision: () => 0,
+      send: () => "message-id",
+      now: () => 0,
+      schedule: () => 0,
+      onLoadFailed: () => {},
     });
     mode.load();
     await flush();
@@ -286,8 +462,10 @@ describe("submitting", () => {
         },
       },
       view: { render: () => {}, notice: () => {}, feedback: () => {}, history: () => {} },
-      post: () => {},
-      revision: () => 0,
+      send: () => "message-id",
+      now: () => 0,
+      schedule: () => 0,
+      onLoadFailed: () => {},
     });
     mode.load();
     await flush();
@@ -312,8 +490,10 @@ describe("submitting", () => {
         },
       },
       view: { render: () => {}, notice: () => {}, feedback: () => {}, history: () => {} },
-      post: () => {},
-      revision: () => 0,
+      send: () => "message-id",
+      now: () => 0,
+      schedule: () => 0,
+      onLoadFailed: () => {},
     });
     mode.load();
     await flush();
@@ -346,15 +526,16 @@ describe("submitting", () => {
         },
       },
       view: { render: () => {}, notice: (text) => notices.push(text), feedback: () => {}, history: () => {} },
-      post: () => {},
-      revision: () => 0,
+      send: () => "message-id",
+      now: () => 0,
+      schedule: () => 0,
+      onLoadFailed: () => {},
     });
     mode.load();
     await flush();
     answered(mode);
     mode.session.submit();
     await flush();
-    expect(mode.session.closed).toBe(true);
     expect(notices.join(" ")).toMatch(/reopen the exercise/i);
     expect(notices.join(" ")).not.toMatch(/SESSION_ENDED/);
     mode.session.submit();
@@ -372,14 +553,22 @@ describe("submitting", () => {
           failure: {
             kind: "http",
             status: 429,
-            payload: { code: "ATTEMPT_LIMIT", message: "slow", request_id: "r", retryable: true, retry_after_ms: 86_400_000 },
+            payload: {
+              code: "RATE_LIMITED",
+              message: "slow",
+              request_id: "r",
+              retryable: true,
+              retry_after_ms: 86_400_000,
+            },
             retryAfterSeconds: 86_400,
           } satisfies SessionError,
         }),
       },
       view: { render: () => {}, notice: (text) => notices.push(text), feedback: () => {}, history: () => {} },
-      post: () => {},
-      revision: () => 0,
+      send: () => "message-id",
+      now: () => 0,
+      schedule: () => 0,
+      onLoadFailed: () => {},
     });
     mode.load();
     await flush();
@@ -388,6 +577,6 @@ describe("submitting", () => {
     await flush();
     const text = notices.join(" ");
     expect(text).toContain("24 hours");
-    expect(text).not.toMatch(/ATTEMPT_LIMIT|429/);
+    expect(text).not.toMatch(/RATE_LIMITED|429|attempt limit/i);
   });
 });

@@ -172,4 +172,43 @@ describe("session transport", () => {
       vi.useRealTimers();
     }
   });
+
+  it("aborts a response whose body never ends", async () => {
+    vi.useFakeTimers();
+    try {
+      // The headers arrive at once, then the body stalls. The timeout must
+      // cover the body too, or the frame hangs and every later submit queues
+      // behind it.
+      let rejectBody: ((reason: Error) => void) | undefined;
+      const stalled = {
+        ok: true,
+        status: 200,
+        headers: new Headers(),
+        // Reads the body and never finishes until the signal is aborted.
+        json: () =>
+          new Promise((_resolve, reject) => {
+            rejectBody = reject;
+          }),
+      } as unknown as Response;
+      const fetchImpl: FetchLike = (_url, init) =>
+        new Promise<Response>((resolve) => {
+          init.signal?.addEventListener("abort", () =>
+            rejectBody?.(new DOMException("Aborted", "AbortError"))
+          );
+          resolve(stalled);
+        });
+      const api = createSessionApi({ fetchImpl, token: "t", timeoutMs: 1000 });
+      const pending = api.load();
+      await vi.advanceTimersByTimeAsync(1000);
+      const result = await pending;
+      expect(result.ok).toBe(false);
+      if (!result.ok && "failure" in result) {
+        expect(result.failure).toMatchObject({ kind: "network" });
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+
 });

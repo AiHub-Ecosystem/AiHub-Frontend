@@ -5,7 +5,13 @@ export const PROTOCOL_VERSION = 1;
 export const MAX_MESSAGE_BYTES = 256 * 1024;
 
 export type OutboundType =
-  "ready" | "grade.request" | "attempt.submit.request" | "resize" | "error";
+  | "ready"
+  | "grade.request"
+  | "attempt.submit.request"
+  | "resize"
+  // Sent in session mode only (ADR-0283 decision 17).
+  | "attempt.completed"
+  | "error";
 
 export type InboundType =
   "init" | "grade.result" | "attempt.submit.result" | "error";

@@ -1,10 +1,10 @@
 import { readEmbedOptions } from "./embed-session.js";
 import { createSessionApi } from "./session-api.js";
 import { createSessionMode } from "./session-mode.js";
-import { createSender } from "./envelope.js";
-import { isInboundType, parseEnvelope } from "./protocol.js";
+import { createSender, type Send } from "./envelope.js";
+import { isInboundType, parseEnvelope, type Envelope } from "./protocol.js";
 import { render, renderFeedback, renderHistory } from "./render.js";
-import { Session } from "./session.js";
+import { Session, type SessionView } from "./session.js";
 
 const rootElement = document.getElementById("app");
 if (!rootElement) {
@@ -26,15 +26,21 @@ function showNotice(text: string): void {
   sendResize();
 }
 
-const view = {
-  render: (snapshot: Parameters<typeof render>[1]) =>
-    render(root, snapshot, handlers),
+const handlers = {
+  answer: (questionNo: number, value: unknown) => active.answer(questionNo, value),
+  grade: (questionNo: number) => active.grade(questionNo),
+  submit: () => active.submit(),
+  resize: () => sendResize(),
+};
+
+const view: SessionView = {
+  render: (snapshot) => render(root, snapshot, handlers),
   notice: showNotice,
-  feedback: (questionNo: number, summary: string, text: string) => {
+  feedback: (questionNo, summary, text) => {
     renderFeedback(root, questionNo, summary, text);
     sendResize();
   },
-  history: (attempts: Parameters<typeof renderHistory>[1]) => {
+  history: (attempts) => {
     if (history) {
       renderHistory(history, attempts);
       sendResize();
@@ -42,18 +48,40 @@ const view = {
   },
 };
 
-const send = createSender(
-  (envelope, targetOrigin) => window.parent.postMessage(envelope, targetOrigin),
-  parentOrigin,
+function sendResize(): void {
+  const width = Math.max(
+    document.body?.scrollWidth ?? 0,
+    document.documentElement.scrollWidth
+  );
+  const height = Math.max(
+    document.body?.scrollHeight ?? 0,
+    document.documentElement.scrollHeight
+  );
+  send("resize", { width, height });
+}
+
+const post = (envelope: Envelope, targetOrigin: string) =>
+  window.parent.postMessage(envelope, targetOrigin);
+
+/** One sender per mode: only its own messages carry its own revision. */
+function senderFor(revision: () => number, onTooLarge: () => void): Send {
+  return createSender(post, parentOrigin, revision, onTooLarge);
+}
+
+const relaySend = senderFor(
   () => relaySession.currentRevision,
   () => relaySession.tooLarge()
 );
+const relaySession = new Session(relaySend, view);
+/** Session mode sends the same envelope shape, with revision 0. */
+const sessionSend = senderFor(() => 0, () => undefined);
 
 /**
  * A failed load offers one button that tries again. It lives beside the
  * exercise so the learner never has to reload the frame.
  */
 function showLoadFailure(text: string, canRetry: boolean): void {
+  showNotice("");
   const message = document.createElement("p");
   message.textContent = text;
   root.replaceChildren(message);
@@ -75,45 +103,20 @@ const sessionMode = embed.sessionMode
         token: embed.token ?? "",
       }),
       view,
-      post: (message) => {
-        if (parentOrigin) {
-          window.parent.postMessage(message, parentOrigin);
-        }
-      },
       // Session mode has no revision: the exercise came over HTTP, not an
-      // `init`, so every message it sends carries 0 (ADR-0283 decision 17).
-      revision: () => 0,
+      // `init`, so every message it sends carries 0.
+      send: sessionSend,
       onLoadFailed: showLoadFailure,
     })
   : null;
 
-const relaySession = new Session(send, view);
 /** Whichever mode this URL chose owns the answers and the submit. */
 const active = sessionMode?.session ?? relaySession;
-
-const handlers = {
-  answer: (questionNo: number, value: unknown) =>
-    active.answer(questionNo, value),
-  grade: (questionNo: number) => active.grade(questionNo),
-  submit: () => active.submit(),
-  resize: () => sendResize(),
-};
-
-function sendResize(): void {
-  const width = Math.max(
-    document.body?.scrollWidth ?? 0,
-    document.documentElement.scrollWidth
-  );
-  const height = Math.max(
-    document.body?.scrollHeight ?? 0,
-    document.documentElement.scrollHeight
-  );
-  send("resize", { width, height });
-}
+const send: Send = sessionSend ?? relaySend;
 
 window.addEventListener("message", (event: MessageEvent) => {
-  // Session mode ignores every parent message, `init` and results included
-  // (ADR-0283 decision 17); the exercise came from AIHUB, not from the host.
+  // Session mode ignores every parent message, `init` and results included;
+  // the exercise came from AIHUB, not from the host.
   if (sessionMode || !parentOrigin || event.origin !== parentOrigin) {
     return;
   }
@@ -149,6 +152,11 @@ if (sessionMode) {
   } else {
     window.addEventListener("resize", sendResize);
     sessionMode.load();
+    // Two session URLs differ only in the fragment, so setting `src` again
+    // does not reload the document; the hash change is the only signal.
+    window.addEventListener("hashchange", () => {
+      window.location.reload();
+    });
   }
 } else if (!parentOrigin) {
   root.textContent = "This practice item cannot be loaded.";

@@ -4,25 +4,30 @@
  * never trust a raw body; answers and rendering stay in the modules that
  * already own them.
  */
+import { questionsCanRender } from "./snapshot.js";
 import { isPlainObject } from "./protocol.js";
-import type { AttemptSummary, ExerciseType, Snapshot } from "./types.js";
+import type {
+  AttemptSummary,
+  ExerciseType,
+  Snapshot,
+  SnapshotQuestion,
+} from "./types.js";
 
 export interface EmbedSessionOptions {
   /** `true` when the URL carries `mode=session`. */
   readonly sessionMode: boolean;
-  readonly exerciseId: string | null;
   readonly parentOrigin: string | null;
   /** The fragment token, for the Authorization header only. */
   readonly token: string | null;
 }
 
-const UUID_PATTERN =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-/** Reads the contract URL; a missing token is null so Session can refuse. */
+/**
+ * Reads the contract URL; a missing token is null so Session can refuse.
+ * `e` names the embed configuration on the AIHUB side, so the bundle does not
+ * read it.
+ */
 export function readEmbedOptions(search: string, hash: string): EmbedSessionOptions {
   const query = new URLSearchParams(search);
-  const exerciseId = query.get("e");
   const parent = query.get("parent");
   let parentOrigin: string | null = null;
   if (parent) {
@@ -35,10 +40,6 @@ export function readEmbedOptions(search: string, hash: string): EmbedSessionOpti
   const token = new URLSearchParams(hash.replace(/^#/, "")).get("token");
   return {
     sessionMode: query.get("mode") === "session",
-    exerciseId:
-      typeof exerciseId === "string" && UUID_PATTERN.test(exerciseId)
-        ? exerciseId.toLowerCase()
-        : null,
     parentOrigin,
     token: token && token !== "" ? token : null,
   };
@@ -110,6 +111,7 @@ const OBJECTIVE_TYPES: readonly ExerciseType[] = [
   "reorder",
 ];
 
+/** The learner view carries only listed fields, so nothing extra is read. */
 function validQuestions(value: unknown): boolean {
   if (!Array.isArray(value) || value.length === 0) {
     return false;
@@ -131,38 +133,6 @@ function validQuestions(value: unknown): boolean {
       return false;
     }
     seen.add(no);
-    if (item["question_image"] !== undefined && item["question_image"] !== null) {
-      if (typeof item["question_image"] !== "string") {
-        return false;
-      }
-    }
-    if (item["options"] !== undefined) {
-      const options = item["options"];
-      const record =
-        isPlainObject(options) &&
-        Object.entries(options).every(
-          ([, text]) => typeof text === "string"
-        );
-      const list =
-        Array.isArray(options) && options.every((t) => typeof t === "string");
-      if (!record && !list) {
-        return false;
-      }
-    }
-    if (item["hint"] !== undefined) {
-      if (
-        !Array.isArray(item["hint"]) ||
-        !item["hint"].every((hint) => typeof hint === "string")
-      ) {
-        return false;
-      }
-    }
-    if (
-      item["text_for_annotation"] !== undefined &&
-      typeof item["text_for_annotation"] !== "string"
-    ) {
-      return false;
-    }
   }
   return true;
 }
@@ -205,6 +175,13 @@ export function parseSessionExercise(value: unknown): SessionExerciseParse {
   if (!validQuestions(exercise["exercise"])) {
     return { status: "malformed" };
   }
+  // One check decides what the renderer can show, so a question without the
+  // options or annotation text its control needs is refused here too.
+  if (
+    !questionsCanRender(type as ExerciseType, exercise["exercise"] as SnapshotQuestion[])
+  ) {
+    return { status: "malformed" };
+  }
   const attempts = data["attempts"];
   if (!Array.isArray(attempts) || attempts.length > 20) {
     return { status: "malformed" };
@@ -226,19 +203,6 @@ export function parseSessionExercise(value: unknown): SessionExerciseParse {
     status: "ok",
     view: { snapshot, attempts: summaries, expiresAt: expires },
   };
-}
-
-/** How long to wait before the once-only warning, or null when never. */
-export function expiryWarningDelay(
-  expiresAt: Date | null,
-  now: number,
-  leadMs: number
-): number | null {
-  if (!expiresAt) {
-    return null;
-  }
-  const remaining = expiresAt.getTime() - now - leadMs;
-  return remaining > 0 ? remaining : null;
 }
 
 export type SessionError =
@@ -269,8 +233,7 @@ export function parseErrorPayload(value: unknown): Record<string, unknown> | nul
  * with an unknown outcome.
  */
 export function describeSessionFailure(
-  failure: SessionError,
-  headerSeconds: number | null = failureRetryAfter(failure)
+  failure: SessionError
 ): { text: string; retryable: boolean } {
   if (failure.kind === "network") {
     return {
@@ -284,8 +247,7 @@ export function describeSessionFailure(
       ? (payload["retry_after_ms"] as number)
       : null;
   if (status === 429) {
-    const seconds = headerSeconds ?? header ?? null;
-    const ms = retryAfterMs ?? (seconds !== null ? seconds * 1000 : null);
+    const ms = retryAfterMs ?? (header !== undefined ? header * 1000 : null);
     if (ms !== null && ms > 0) {
       const minutes = Math.ceil(ms / 60000);
       const wait =
@@ -293,12 +255,14 @@ export function describeSessionFailure(
           ? `${Math.round(minutes / 60)} hours`
           : `${Math.max(minutes, 1)} minute${minutes >= 2 ? "s" : ""}`;
       return {
-        text: `You have reached the attempt limit for this exercise. Try again in ${wait}.`,
+        // The backend answers RATE_LIMITED for the attempt limit and for the
+        // per-minute limits, so the cause is never named; the wait is.
+        text: `Too many attempts right now. Try again in ${wait}.`,
         retryable: true,
       };
     }
     return {
-      text: "You have reached the attempt limit for this exercise. Try again shortly.",
+      text: "Too many attempts right now. Try again shortly.",
       retryable: true,
     };
   }
@@ -318,8 +282,4 @@ export function describeSessionFailure(
     text: "The practice server refused the request. You cannot continue this attempt.",
     retryable: false,
   };
-}
-
-function failureRetryAfter(failure: SessionError): number | null {
-  return failure.kind === "http" ? (failure.retryAfterSeconds ?? null) : null;
 }

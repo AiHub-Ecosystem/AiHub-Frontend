@@ -83,11 +83,6 @@ export class Session {
     this.view.history(this.attempts);
   }
 
-  /** True once a session has stopped accepting submits (ADR-0283 decision 15). */
-  get closed(): boolean {
-    return this.sessionClosed;
-  }
-
   answer(questionNo: number, value: unknown): void {
     // Only open writing treats a blank string as unanswered: the grade
     // schema needs minLength 1 for it, while a gap_filling "" is answered.
@@ -235,11 +230,27 @@ export class Session {
     return request;
   }
 
-  /** Adds a stored attempt to a standalone exercise's visible history. */
+  /** Adds a stored attempt to the visible history. */
   private recordAttempt(payload: Record<string, unknown>): void {
-    const stored = attemptSummary(
-      isPlainObject(payload["result"]) ? payload["result"] : payload
-    );
+    const fields = isPlainObject(payload["result"]) ? payload["result"] : payload;
+    const stored = attemptSummary(fields);
+    if (!stored) {
+      return;
+    }
+    // A session result nests the objective total under `score`, which the
+    // relay summary drops; the history must show it without a reload.
+    const score = isPlainObject(fields["score"]) ? fields["score"] : null;
+    if (
+      this.sessionMode &&
+      score &&
+      typeof score["correct_count"] === "number" &&
+      typeof score["total"] === "number"
+    ) {
+      stored.score = {
+        correct_count: score["correct_count"],
+        total: score["total"],
+      };
+    }
     if (!this.attempts || !stored) {
       return;
     }
@@ -303,15 +314,16 @@ export class Session {
   }
 
   private showError(payload: Record<string, unknown>): void {
-    // Session mode maps a failure to plain English before it reaches here, so
-    // a learner message replaces the raw code; relay mode keeps `Error: code`.
-    if (typeof payload["message"] === "string") {
-      this.view.notice(payload["message"]);
-      return;
-    }
     const code =
       typeof payload["code"] === "string" ? payload["code"] : "ERROR";
     let text = `Error: ${code}`;
+    // Session mode maps a failure to plain English before it reaches here.
+    // Relay hosts also send `message`, so only the session path may replace
+    // the code, or a relay learner loses the retry advice.
+    if (this.sessionMode && typeof payload["message"] === "string") {
+      this.view.notice(payload["message"]);
+      return;
+    }
     if (payload["retryable"] === true) {
       text += " You can try again.";
     }

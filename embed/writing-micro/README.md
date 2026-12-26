@@ -9,10 +9,11 @@ aihub-be ADR-0254 decisions 11, 12 and 26–31, and aihub-be ADR-0283 decisions
 
 The bundle works in two modes, chosen by its own URL.
 
-**Relay mode** (the default). `?parent=<origin>` and nothing else. The iframe
-holds no credential and makes no network call; the customer's page carries
-every message, as ADR-0254 decision 30 describes. Its CSP keeps
-`connect-src 'none'`, so the browser enforces that isolation.
+**Relay mode** (the default). `?e=<embed_id>&parent=<origin>`. AIHUB answers
+`404` without `e`, so it belongs here too. The iframe holds no credential and
+makes no network call; the customer's page carries every message, as ADR-0254
+decision 30 describes. Its CSP keeps `connect-src 'none'`, so the browser
+enforces that isolation.
 
 **Session mode**. `?e=<embed_id>&parent=<origin>&mode=session#token=<token>`.
 The iframe loads its exercise from AIHUB, submits the attempt and shows the
@@ -72,7 +73,8 @@ Envelope: `{ protocol: "wispace-micro", version: 1, type, message_id,
 correlation_id?, revision, payload }`.
 
 - Sent: `ready`, `grade.request`, `attempt.submit.request`, `resize`, and
-  `error` only to answer an unsupported `version`.
+  `error` only to answer an unsupported `version`. Session mode sends `resize`
+  and `attempt.completed` (`exercise_id` and `attempt_id` only), never `ready`.
 - Handled: `init`, `grade.result`, `attempt.submit.result`, `error`
   (`code`, `retryable`, `retry_after_ms`).
 

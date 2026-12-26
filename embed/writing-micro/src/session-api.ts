@@ -4,7 +4,6 @@
  * token appears in nothing but the Authorization header.
  */
 import {
-  describeSessionFailure,
   parseAttemptResult,
   parseErrorPayload,
   parseSessionExercise,
@@ -18,7 +17,7 @@ export type FetchLike = (
   init: RequestInit
 ) => Promise<Response>;
 
-/** ADR-0283 decision 12: one learner may not stall the Organization. */
+/** Bounds one call, so a stalled response cannot hold the frame open. */
 export const REQUEST_TIMEOUT_MS = 15_000;
 
 export interface SessionApiDeps {
@@ -26,12 +25,11 @@ export interface SessionApiDeps {
   readonly token: string;
   /** Bounds how long a stalled request may hold the learner's attempt. */
   readonly timeoutMs?: number;
-  readonly now?: () => number;
 }
 
 export interface SessionApi {
   load(): Promise<
-    | { ok: true; view: SessionExercise }
+    | ({ ok: true; view: SessionExercise } & { serverTime: number | null })
     | { ok: false; unsupportedType: true }
     | { ok: false; failure: SessionError }
   >;
@@ -62,7 +60,7 @@ async function request(
   path: string,
   init: RequestInit
 ): Promise<
-  | { ok: true; body: unknown }
+  | { ok: true; body: unknown; serverTime: number | null }
   | { ok: false; failure: SessionError }
 > {
   const controller = new AbortController();
@@ -70,41 +68,45 @@ async function request(
     () => controller.abort(),
     deps.timeoutMs ?? REQUEST_TIMEOUT_MS
   );
-  let response: Response;
   try {
-    response = await deps.fetchImpl(path, {
+    const response = await deps.fetchImpl(path, {
       ...init,
       credentials: "omit",
       cache: "no-store",
       redirect: "error",
       signal: controller.signal,
     });
+    let body: unknown;
+    try {
+      body = await response.json();
+    } catch {
+      body = undefined;
+    }
+    if (!response.ok) {
+      const payload = parseErrorPayload(body);
+      return {
+        ok: false,
+        failure: payload
+          ? {
+              kind: "http",
+              status: response.status,
+              payload,
+              retryAfterSeconds: retryAfterSeconds(response) ?? undefined,
+            }
+          : { kind: "network" },
+      };
+    }
+    const date = response.headers.get("Date");
+    return {
+      ok: true,
+      body,
+      serverTime: date !== null && !Number.isNaN(Date.parse(date)) ? Date.parse(date) : null,
+    };
   } catch {
     return { ok: false, failure: { kind: "network" } };
   } finally {
     clearTimeout(timer);
   }
-  let body: unknown;
-  try {
-    body = await response.json();
-  } catch {
-    body = undefined;
-  }
-  if (!response.ok) {
-    const payload = parseErrorPayload(body);
-    return {
-      ok: false,
-      failure: payload
-        ? {
-            kind: "http",
-            status: response.status,
-            payload,
-            retryAfterSeconds: retryAfterSeconds(response) ?? undefined,
-          }
-        : { kind: "network" },
-    };
-  }
-  return { ok: true, body };
 }
 
 export function createSessionApi(deps: SessionApiDeps): SessionApi {
@@ -127,7 +129,7 @@ export function createSessionApi(deps: SessionApiDeps): SessionApi {
         return { ok: false, unsupportedType: true };
       }
       return parsed.status === "ok"
-        ? { ok: true, view: parsed.view }
+        ? { ok: true, view: parsed.view, serverTime: result.serverTime }
         : { ok: false, failure: { kind: "network" } };
     },
     async submit(answers, idempotencyKey) {
@@ -151,5 +153,3 @@ export function createSessionApi(deps: SessionApiDeps): SessionApi {
     },
   };
 }
-
-export { describeSessionFailure };

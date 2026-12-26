@@ -131,8 +131,8 @@ function serve(port: number, api: FakeApi): Promise<Server> {
         }
         if (mode.kind === "network") {
           // A destroyed socket makes the browser replay the POST, which would
-          // read as two attempts. A 502 with no retry hint is one failure the
-          // bundle cannot tell from a network one: unknown outcome, retryable.
+          // read as two attempts. A 502 marked retryable is one failure whose
+          // outcome the bundle cannot read: unknown, so it may retry.
           send(502, { error: { code: "BAD_GATEWAY", message: "gone", request_id: "req-x", retryable: true } });
           return;
         }
@@ -267,20 +267,19 @@ function received(page: Page): Promise<Received[]> {
   );
 }
 
-async function openSession(
-  page: Page,
-  options: { mode?: string; token?: string; hash?: string } = {}
-): Promise<FrameLocator> {
-  const mode = options.mode ?? "session";
-  const fragment = options.hash ?? (options.token === "" ? "#token=" : `#token=${token}`);
-  const src =
+function sessionUrl(fragment = `#token=${token}`): string {
+  return (
     `${bundleOrigin}/?e=${exerciseId}&parent=${encodeURIComponent(parentOrigin)}` +
-    (mode ? `&mode=${mode}` : "") +
-    fragment;
+    `&mode=session${fragment}`
+  );
+}
+
+/** Loads the frame and waits for the bundle's own exercise request. */
+async function openSession(page: Page, url = sessionUrl()): Promise<FrameLocator> {
   await page.goto(parentOrigin);
   await page.evaluate(
-    (url) => (window as unknown as { loadFrame(url: string): Promise<void> }).loadFrame(url),
-    src
+    (target) => (window as unknown as { loadFrame(url: string): Promise<void> }).loadFrame(target),
+    url
   );
   // The exercise request is the proof the bundle ran; waiting for it keeps a
   // slow first load from being read as a failure.
@@ -390,6 +389,60 @@ async function answerFromVector(
   }
 }
 
+/** Word starts of the annotation text, in UTF-16 offsets. */
+function annotationWords(text: string): Array<{ start: number; end: number }> {
+  return [...text.matchAll(/[\p{L}\p{N}][\p{L}\p{N}'’-]*/gu)].map((word) => ({
+    start: word.index ?? 0,
+    end: (word.index ?? 0) + word[0].length,
+  }));
+}
+
+/**
+ * The body the controls produce for a vector's answers. Two cases differ from
+ * the vector: a shuffled letter order is sent in display order, a cleared
+ * `gap_filling` box is not answered at all, and an annotation span snaps to
+ * the words the learner clicked, so the grader's trim cannot be relied on.
+ */
+function expectedBody(
+  type: ExerciseType,
+  questions: SnapshotQuestion[],
+  answers: Record<string, unknown>
+): Record<string, unknown> {
+  const body: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(answers)) {
+    const question = questions.find((item) => String(item.questions_no) === key);
+    if (!question) {
+      throw new Error(`missing vector question ${key}`);
+    }
+    if (type === "gap_filling" && value === "") {
+      continue;
+    }
+    if (type === "multiple_choice_multiple" && Array.isArray(value)) {
+      const options = Object.keys(question.options as Record<string, string>);
+      body[key] = [...value]
+        .map(String)
+        .sort((left, right) => options.indexOf(left) - options.indexOf(right));
+      continue;
+    }
+    if (type === "annotation" && Array.isArray(value)) {
+      const words = annotationWords(question.text_for_annotation ?? "");
+      body[key] = (value as Array<{ start: number; end: number }>).map((span) => {
+        const covered = words.filter(
+          (word) => word.start >= span.start && word.end <= span.end
+        );
+        const first = covered[0];
+        const last = covered.at(-1);
+        return first && last
+          ? { start: first.start, end: last.end }
+          : span;
+      });
+      continue;
+    }
+    body[key] = value;
+  }
+  return body;
+}
+
 for (const vector of vectorFile.objective) {
   for (const attempt of vector.attempts.filter((item) => item.expect.error === undefined)) {
     test(`opens and completes ${vector.type}: ${attempt.name}`, async ({ page }) => {
@@ -407,15 +460,19 @@ for (const vector of vectorFile.objective) {
         total: attempt.expect.total!,
       };
       await submitAndWait(view);
-      await expect(view.getByRole("status")).toContainText(
+      // The total only, and nothing about which questions were correct.
+      await expect(view.getByRole("status")).toHaveText(
         `${attempt.expect.correct_count}/${attempt.expect.total} correct`
       );
-      // The total only: never which questions were correct.
-      await expect(view.locator("#app")).not.toContainText(/question \d+ is correct/i);
       const [call] = api.seen.filter((item) => item.url.startsWith("/session/attempts"));
       expect(call!.authorization).toBe(`Bearer ${token}`);
       expect(call!.idempotencyKey).toBeTruthy();
       expect(call!.url).not.toContain(token);
+      // The body carries the answers and nothing else.
+      expect(Object.keys(call!.body as Record<string, unknown>)).toEqual(["answers"]);
+      expect(call!.body).toEqual({
+        answers: expectedBody(vector.type, questions, attempt.answers),
+      });
     });
   }
 }
@@ -426,20 +483,17 @@ test("keeps the fragment in place, so a reload reopens the exercise", async ({ p
   const view = await openSession(page);
   await expect(view.locator("#app")).toContainText("Choose the right answer.");
   // The bundle leaves the fragment alone, so the frame's own URL still names
-  // the token and a reload of the frame reopens the exercise.
-  const frameUrl = async () =>
-    page
-      .frameLocator("#frame")
+  // the token: reloading the frame itself reopens the exercise.
+  const frameUrl = () =>
+    view
       .locator("body")
       .evaluate(() => window.location.href)
       .catch(() => "");
   await expect.poll(frameUrl).toContain(`#token=${token}`);
-  await page.reload();
-  await page.evaluate(
-    (url) => (window as unknown as { loadFrame(url: string): Promise<void> }).loadFrame(url),
-    `${bundleOrigin}/?e=${exerciseId}&parent=${encodeURIComponent(parentOrigin)}&mode=session#token=${token}`
-  );
-  await expect(view.locator("#app")).toContainText("Choose the right answer.");
+  await view.locator("body").evaluate(() => window.location.reload());
+  await expect(view.locator("#app")).toContainText("Choose the right answer.", {
+    timeout: 15_000,
+  });
   await expect.poll(frameUrl).toContain(`#token=${token}`);
 });
 
@@ -447,11 +501,9 @@ test("a missing token shows a clear load error and never falls back", async ({ p
   api.reset();
   serveExercise("multiple_choice_single");
   await page.goto(parentOrigin);
-  const src =
-    `${bundleOrigin}/?e=${exerciseId}&parent=${encodeURIComponent(parentOrigin)}&mode=session#token=`;
   await page.evaluate(
     (url) => (window as unknown as { loadFrame(url: string): Promise<void> }).loadFrame(url),
-    src
+    sessionUrl("#token=")
   );
   const view = page.frameLocator("#frame");
   await expect(view.locator("#app")).toContainText("missing its session token");
@@ -504,12 +556,10 @@ test("a failed load offers a button that tries again", async ({ page }) => {
   // The load itself fails once, so the learner gets a message and a button
   // that tries again rather than an empty frame.
   api.next = { kind: "load_failed" };
-  const src =
-    `${bundleOrigin}/?e=${exerciseId}&parent=${encodeURIComponent(parentOrigin)}&mode=session#token=${token}`;
   await page.goto(parentOrigin);
   await page.evaluate(
     (url) => (window as unknown as { loadFrame(url: string): Promise<void> }).loadFrame(url),
-    src
+    sessionUrl()
   );
   const failed = page.frameLocator("#frame");
   await expect(failed.getByRole("button", { name: "Try again" })).toBeVisible();
@@ -522,12 +572,10 @@ test("a failed load offers a button that tries again", async ({ page }) => {
 test("an unsupported exercise type says it cannot be opened here", async ({ page }) => {
   api.reset();
   api.next = { kind: "unsupported" };
-  const src =
-    `${bundleOrigin}/?e=${exerciseId}&parent=${encodeURIComponent(parentOrigin)}&mode=session#token=${token}`;
   await page.goto(parentOrigin);
   await page.evaluate(
     (url) => (window as unknown as { loadFrame(url: string): Promise<void> }).loadFrame(url),
-    src
+    sessionUrl()
   );
   const view = page.frameLocator("#frame");
   await expect(view.locator("#app")).toContainText(
@@ -545,7 +593,9 @@ test("a rate limit says how long to wait, in plain English", async ({ page }) =>
   api.next = { kind: "status", status: 429, retryAfterSeconds: 3600 };
   await submitAndWait(view);
   const status = view.getByRole("status");
-  await expect(status).toContainText("attempt limit");
+  // The cause is never named, because the same code answers the per-minute
+  // limits; the wait is.
+  await expect(status).toContainText("Too many attempts right now.");
   await expect(status).toContainText("60 minutes");
   await expect(status).not.toContainText("429");
   await expect(status).not.toContainText("ATTEMPT_LIMIT");
@@ -581,21 +631,51 @@ test("ignores a parent init and sends only resize and attempt.completed", async 
     bundleOrigin
   );
   await expect(view.locator("#app")).not.toContainText("HIJACK");
-  const messages = (await received(page)).map((item) => item.data.type);
-  expect(messages).not.toContain("ready");
   await checkFirstOption(view);
   api.next = { kind: "attempt", correct: 1, total: 1 };
   await submitAndWait(view);
-  await expect.poll(async () => (await received(page)).length).toBeGreaterThan(0);
+  await expect(view.getByRole("status")).toContainText("1/1 correct");
   const after = (await received(page)).map((item) => item.data);
+  // The whole set the host receives: no `ready`, and nothing else.
+  const types = [...new Set(after.map((item) => String(item["type"])))].sort();
+  expect(types).toEqual(["attempt.completed", "resize"]);
   const completed = after.filter((item) => item["type"] === "attempt.completed");
   expect(completed).toHaveLength(1);
   expect(Object.keys(completed[0]!.payload as Record<string, unknown>)).toEqual([
     "exercise_id",
     "attempt_id",
   ]);
-  expect(after.some((item) => item["type"] === "ready")).toBe(false);
-  expect(after.some((item) => item["type"] === "resize")).toBe(true);
+});
+
+test("a new session URL in the same frame reopens the exercise", async ({ page }) => {
+  api.reset();
+  serveExercise("multiple_choice_single");
+  const first = await openSession(page);
+  await expect(first.locator("#app")).toContainText("Choose the right answer.");
+  const loadsBefore = api.seen.filter((item) =>
+    item.url.startsWith("/session/exercise")
+  ).length;
+  expect(loadsBefore).toBe(1);
+  // Two session URLs differ only in the fragment, so only the hash change
+  // tells the frame that a new exercise arrived.
+  await page.evaluate(
+    (url) => {
+      const frame = document.getElementById("frame") as HTMLIFrameElement;
+      frame.src = url;
+    },
+    sessionUrl("#token=second-token-value")
+  );
+  await expect(first.locator("#app")).toContainText("Choose the right answer.", {
+    timeout: 15_000,
+  });
+  // The document reloaded, so the exercise was fetched again.
+  await expect
+    .poll(
+      () =>
+        api.seen.filter((item) => item.url.startsWith("/session/exercise")).length,
+      { timeout: 15_000 }
+    )
+    .toBe(2);
 });
 
 test("never puts the token in a message, a request URL or the page text", async ({ page }) => {

@@ -4,13 +4,11 @@
  * messages the host may receive. Session, render and validation are reused,
  * never copied.
  */
-import {
-  describeSessionFailure,
-  type SessionError,
-} from "./embed-session.js";
+import { describeSessionFailure, type SessionError } from "./embed-session.js";
 import type { SessionApi } from "./session-api.js";
 import { Session, type SessionView } from "./session.js";
-import { PROTOCOL, PROTOCOL_VERSION, createMessageId } from "./protocol.js";
+import { createMessageId } from "./protocol.js";
+import type { Send } from "./envelope.js";
 
 export const RETRYABLE_LOAD_TEXT =
   "We could not load this exercise. Check your connection and try again.";
@@ -18,17 +16,15 @@ export const UNSUPPORTED_TYPE_TEXT = "This exercise cannot be opened here.";
 export const EXPIRY_WARNING_LEAD_MS = 5 * 60 * 1000;
 export const EXPIRY_WARNING_TEXT =
   "This exercise closes soon. Submit your attempt before the session ends.";
-
-/** Post to the parent; only `resize` and `attempt.completed` leave the frame. */
-export type PostToParent = (message: Record<string, unknown>) => void;
+export const EXPIRED_TEXT =
+  "This practice session has ended. Reopen the exercise from the page it came from.";
 
 export interface SessionModeDeps {
   readonly api: SessionApi;
   readonly view: SessionView;
-  readonly post: PostToParent;
-  readonly revision: () => number;
+  readonly send: Send;
   /** Called instead of a notice when a load fails, so a retry can be offered. */
-  readonly onLoadFailed?: (text: string, canRetry: boolean) => void;
+  readonly onLoadFailed: (text: string, canRetry: boolean) => void;
   readonly now?: () => number;
   readonly schedule?: (delayMs: number, callback: () => void) => unknown;
 }
@@ -37,21 +33,6 @@ export interface SessionMode {
   readonly session: Session;
   /** Loads the exercise; the retry button calls it again. */
   load(): void;
-}
-
-function makeMessage(
-  type: string,
-  revision: number,
-  payload: Record<string, unknown>
-): Record<string, unknown> {
-  return {
-    protocol: PROTOCOL,
-    version: PROTOCOL_VERSION,
-    type,
-    message_id: createMessageId(),
-    revision,
-    payload,
-  };
 }
 
 function isUnauthorized(failure: SessionError): boolean {
@@ -69,7 +50,9 @@ export function createSessionMode(deps: SessionModeDeps): SessionMode {
     deps.schedule ??
     ((delay, callback) => setTimeout(callback, delay) as unknown);
   /** Correlation id of the open submit, so a reply finds its request. */
-  let openSubmit: { correlationId: string; key: string } | null = null;
+  let openSubmit: string | null = null;
+  /** A load in flight, so a slower second one cannot erase typed answers. */
+  let loading = false;
   let expiryWarned = false;
   let stopped = false;
 
@@ -80,16 +63,12 @@ export function createSessionMode(deps: SessionModeDeps): SessionMode {
         return undefined;
       }
       const key = payload["idempotency_key"];
-      if (typeof key !== "string" || key === "" || openSubmit) {
+      if (typeof key !== "string" || key === "" || openSubmit !== null) {
         return undefined;
       }
       const correlationId = createMessageId();
-      openSubmit = { correlationId, key };
-      void submit(
-        payload["answers"] as Record<string, unknown>,
-        key,
-        correlationId
-      );
+      openSubmit = correlationId;
+      void submit(payload["answers"] as Record<string, unknown>, key, correlationId);
       return correlationId;
     },
     deps.view
@@ -101,19 +80,13 @@ export function createSessionMode(deps: SessionModeDeps): SessionMode {
     correlationId: string
   ): Promise<void> {
     const result = await deps.api.submit(answers, key);
-    if (openSubmit?.correlationId !== correlationId) {
-      // A newer submit replaced this one; its outcome is already handled.
-      return;
-    }
     openSubmit = null;
     if (result.ok) {
       const attempt = result.attempt;
-      deps.post(
-        makeMessage("attempt.completed", deps.revision(), {
-          exercise_id: attempt.exercise_id,
-          attempt_id: attempt.attempt_id,
-        })
-      );
+      deps.send("attempt.completed", {
+        exercise_id: attempt.exercise_id,
+        attempt_id: attempt.attempt_id,
+      });
       session.accept(
         "attempt.submit.result",
         0,
@@ -153,63 +126,81 @@ export function createSessionMode(deps: SessionModeDeps): SessionMode {
     );
   }
 
-  function warnExpirySoon(expiresAt: Date | null): void {
-    if (expiryWarned || !expiresAt || Number.isNaN(expiresAt.getTime())) {
+  /**
+   * Warns once before `expiresAt` and stops the session when it passes. The
+   * offset between the client clock and the server comes from the load
+   * response's `Date` header, so a wrong client clock moves the warning with
+   * it rather than with the learner.
+   */
+  function watchExpiry(expiresAt: Date | null, serverTime: number | null): void {
+    if (!expiresAt || Number.isNaN(expiresAt.getTime())) {
       return;
     }
-    expiryWarned = true;
-    const remaining = expiresAt.getTime() - now() - EXPIRY_WARNING_LEAD_MS;
-    if (remaining <= 0) {
-      // Inside the window already: warn once now rather than never.
-      deps.view.notice(EXPIRY_WARNING_TEXT);
-      return;
+    const offset =
+      serverTime !== null && Number.isFinite(serverTime) ? serverTime - now() : 0;
+    const remaining = expiresAt.getTime() - now() - offset - EXPIRY_WARNING_LEAD_MS;
+    if (remaining > 0) {
+      schedule(remaining, () => {
+        if (!expiryWarned && !stopped) {
+          expiryWarned = true;
+          deps.view.notice(EXPIRY_WARNING_TEXT);
+        }
+      });
     }
-    schedule(remaining, () => {
-      if (!stopped) {
-        deps.view.notice(EXPIRY_WARNING_TEXT);
+    schedule(expiresAt.getTime() - now() - offset, () => {
+      if (stopped) {
+        return;
       }
+      stopped = true;
+      session.close();
+      deps.view.notice(EXPIRED_TEXT);
     });
   }
 
   return {
     session,
     load() {
-      if (stopped) {
+      if (stopped || loading) {
         return;
       }
+      loading = true;
       deps.view.notice("Loading your exercise…");
       void (async () => {
-        const result = await deps.api.load();
-        if (stopped) {
-          return;
-        }
-        if (!result.ok) {
-          if ("unsupportedType" in result) {
-            stopped = true;
-            (deps.onLoadFailed ?? deps.view.notice)(UNSUPPORTED_TYPE_TEXT, false);
+        try {
+          const result = await deps.api.load();
+          if (stopped) {
             return;
           }
-          const failure = result.failure;
-          const described = describeSessionFailure(failure);
-          if (isUnauthorized(failure)) {
-            stopped = true;
-            session.close();
+          if (!result.ok) {
+            if ("unsupportedType" in result) {
+              stopped = true;
+              deps.onLoadFailed(UNSUPPORTED_TYPE_TEXT, false);
+              return;
+            }
+            const failure = result.failure;
+            const described = describeSessionFailure(failure);
+            if (isUnauthorized(failure)) {
+              stopped = true;
+              session.close();
+            }
+            // Only a network failure has no learner text of its own; an HTTP
+            // failure keeps what the backend said, wait time included.
+            deps.onLoadFailed(
+              failure.kind === "network" ? RETRYABLE_LOAD_TEXT : described.text,
+              described.retryable
+            );
+            return;
           }
-          const text = described.retryable ? RETRYABLE_LOAD_TEXT : described.text;
-          if (deps.onLoadFailed) {
-            deps.onLoadFailed(text, described.retryable);
-          } else {
-            deps.view.notice(text);
-          }
-          return;
+          const view = result.view;
+          session.open(
+            view.snapshot,
+            String(view.snapshot.meta["exercise_id"]),
+            view.attempts
+          );
+          watchExpiry(view.expiresAt, result.serverTime);
+        } finally {
+          loading = false;
         }
-        const view = result.view;
-        session.open(
-          view.snapshot,
-          String(view.snapshot.meta["exercise_id"]),
-          view.attempts
-        );
-        warnExpirySoon(view.expiresAt);
       })();
     },
   };
