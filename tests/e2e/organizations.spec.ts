@@ -483,8 +483,11 @@ test("Demo sends the request from an LMS screen and shows the result as one", as
   await openDemo("kho-de/reading");
   await page.getByRole("button", { name: "Xem đề" }).click();
   await expect(response.getByText("200 OK")).toBeVisible();
-  await response.getByRole("button", { name: "Làm bài" }).last().click();
-  await expect(page.getByLabel("Mã đề")).toHaveValue("2");
+  await expect(response.getByRole("button", { name: "Làm bài" })).toHaveCount(
+    1
+  );
+  await response.getByRole("button", { name: "Làm bài" }).click();
+  await expect(page.getByLabel("Mã đề")).toHaveValue(/^[12]$/u);
   await page.getByRole("button", { name: "Bắt đầu làm bài" }).click();
   await response.getByRole("radio", { name: "TRUE" }).check();
   await expect(response.getByText("Đã làm 1/1")).toBeVisible();

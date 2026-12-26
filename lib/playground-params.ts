@@ -18,13 +18,3 @@ export function paramProblem(
   }
   return null;
 }
-
-/** `data.next_cursor` of a list response, when there is another page. */
-export function nextCursor(body: string): string | null {
-  try {
-    const cursor = JSON.parse(body)?.data?.next_cursor;
-    return typeof cursor === "string" && cursor ? cursor : null;
-  } catch {
-    return null;
-  }
-}

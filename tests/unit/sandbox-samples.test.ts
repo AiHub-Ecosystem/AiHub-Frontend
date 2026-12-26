@@ -73,11 +73,18 @@ describe("Sandbox samples", () => {
     );
   });
 
-  it("honours limit", () => {
+  it("lists one item per call, not always the same one", () => {
     const endpoint = endpoints.find(
       (item) => item.id === "kho-de.reading.tests"
     )!;
-    const answer = sandboxAnswer(endpoint, { limit: "1" }, REQUEST_ID, now)!;
-    expect(JSON.parse(answer.body).data.tests).toHaveLength(1);
+    const ids = [0, 1].map((ms) => {
+      const at = new Date(now.getTime() + ms);
+      const answer = sandboxAnswer(endpoint, { limit: "2" }, REQUEST_ID, at)!;
+      const { tests, next_cursor } = JSON.parse(answer.body).data;
+      expect(tests).toHaveLength(1);
+      expect(next_cursor).toBeNull();
+      return tests[0].id;
+    });
+    expect(ids).toEqual([1, 2]);
   });
 });

@@ -56,7 +56,7 @@ function ParamField({
             inputMode={param.type === "integer" ? "numeric" : undefined}
             onChange={(event) => onChange(event.target.value)}
             placeholder={
-              param.generate === "uuid" ? "Tự tạo khi gửi" : param.placeholder
+              param.generate === "uuid" ? "Tự tạo khi gửi" : undefined
             }
             required={param.required && !param.generate}
             spellCheck={false}

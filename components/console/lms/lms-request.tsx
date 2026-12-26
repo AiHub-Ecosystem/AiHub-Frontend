@@ -27,13 +27,13 @@ const SCREENS: Record<string, { who: string; title: string; action: string }> =
   {
     "kho-de.writing.task1-templates": {
       who: "Giáo viên",
-      title: "Cấu hình đề Writing Task 1",
-      action: "Tạo đề",
+      title: "Đề Writing Task 1 ngẫu nhiên",
+      action: "Lấy đề",
     },
     "kho-de.writing.task2-templates": {
       who: "Giáo viên",
-      title: "Cấu hình đề Writing Task 2",
-      action: "Tạo đề",
+      title: "Đề Writing Task 2 ngẫu nhiên",
+      action: "Lấy đề",
     },
     "kho-de.speaking.questions": {
       who: "Giáo viên",
@@ -42,12 +42,12 @@ const SCREENS: Record<string, { who: string; title: string; action: string }> =
     },
     "kho-de.speaking.library": {
       who: "Giáo viên",
-      title: "Chọn chủ đề Speaking",
-      action: "Mở thư viện",
+      title: "Chủ đề Speaking ngẫu nhiên",
+      action: "Lấy chủ đề",
     },
     "kho-de.reading.tests": {
       who: "Học viên",
-      title: "Thư viện đề Reading",
+      title: "Đề Reading ngẫu nhiên",
       action: "Xem đề",
     },
     "kho-de.reading.test": {
@@ -57,7 +57,7 @@ const SCREENS: Record<string, { who: string; title: string; action: string }> =
     },
     "kho-de.listening.tests": {
       who: "Học viên",
-      title: "Thư viện đề Listening",
+      title: "Đề Listening ngẫu nhiên",
       action: "Xem đề",
     },
     "kho-de.listening.test": {
@@ -102,7 +102,6 @@ export function hasLmsScreen(endpointId: string) {
 }
 
 const PARAM_LABELS: Record<string, string> = {
-  limit: "Số đề mỗi trang",
   part: "Part",
   id: "Mã đề",
 };
@@ -327,7 +326,9 @@ export function LmsRequest({
         </div>
       </div>
       <div className="cx-lms-b">
-        {!endpoint.body ? (
+        {!endpoint.body && endpoint.params.length === 0 ? (
+          <p className="cx-lms-help">Mỗi lần gọi trả một đề ngẫu nhiên.</p>
+        ) : !endpoint.body ? (
           <ParamFields
             onValue={onValue}
             params={endpoint.params}

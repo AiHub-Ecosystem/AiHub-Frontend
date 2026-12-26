@@ -16,7 +16,7 @@ import type { Exercise, ExerciseQuestion, LmsView } from "@/lib/lms-view";
 const HEADINGS: Record<LmsView["kind"], string> = {
   prompts: "Phòng thi Writing",
   topics: "Đề Speaking",
-  tests: "Thư viện đề",
+  tests: "Đề ngẫu nhiên",
   test: "Phòng thi",
   grade: "Kết quả bài làm",
   exercise: "Bài tập",

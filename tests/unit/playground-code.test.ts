@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { catalogEndpoint } from "@/data/console-catalog";
 import { requestCode } from "@/lib/playground-code";
-import { nextCursor, paramProblem } from "@/lib/playground-params";
+import { paramProblem } from "@/lib/playground-params";
 import { buildRelayRequest, relayCurl } from "@/lib/playground-relay";
 
 const UUID = "11111111-2222-4333-8444-555555555555";
@@ -53,7 +53,7 @@ describe("requestCode", () => {
   it("writes Node code that parses", () => {
     for (const request of [
       grade,
-      build("kho-de.reading.tests", { limit: "5" }),
+      build("kho-de.reading.tests"),
       build("kho-de.speaking.questions"),
       build(
         "cham-chua.speaking.question-grade",
@@ -112,12 +112,12 @@ describe("paramProblem", () => {
   const param = (endpointId: string, name: string) =>
     catalogEndpoint(endpointId)!.params.find((item) => item.name === name)!;
 
-  it("accepts limit from 1 to 200, or nothing", () => {
-    const limit = param("kho-de.reading.tests", "limit");
-    for (const value of ["", " ", "1", "200"])
-      expect(paramProblem(limit, value), value).toBeNull();
-    for (const value of ["0", "201", "1.5", "-1", "abc", "1e2"])
-      expect(paramProblem(limit, value), value).toContain("từ 1 đến 200");
+  it("accepts a test id from 1 to the largest integer", () => {
+    const id = param("kho-de.reading.test", "id");
+    for (const value of ["1", " 2 ", "2147483647"])
+      expect(paramProblem(id, value), value).toBeNull();
+    for (const value of ["0", "2147483648", "1.5", "-1", "abc", "1e2"])
+      expect(paramProblem(id, value), value).toContain("từ 1 đến 2147483647");
   });
 
   it("asks for a required id, but not for a UUID it can make", () => {
@@ -136,13 +136,5 @@ describe("paramProblem", () => {
     const part = param("kho-de.speaking.questions", "part");
     expect(paramProblem(part, "3")).toBeNull();
     expect(paramProblem(part, "4")).toContain("1, 2, 3");
-  });
-});
-
-describe("nextCursor", () => {
-  it("reads the next page only when there is one", () => {
-    expect(nextCursor('{"data":{"next_cursor":"abc"}}')).toBe("abc");
-    for (const body of ['{"data":{"next_cursor":null}}', "{}", "null", "{oops"])
-      expect(nextCursor(body), body).toBeNull();
   });
 });
