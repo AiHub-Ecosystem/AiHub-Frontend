@@ -55,6 +55,8 @@ function proofKeyThumbprint(key) {
 const seenDpopJti = new Set();
 const documentationRequests = [];
 const avatarRequests = [];
+const legalAcceptanceRequests = [];
+let legalAcceptanceRequired = false;
 const organizationRequests = [];
 const speakingRequests = [];
 const speakingAssertions = [];
@@ -530,6 +532,8 @@ const server = createServer(async (request, response) => {
     authRequests.length = 0;
     documentationRequests.length = 0;
     avatarRequests.length = 0;
+    legalAcceptanceRequests.length = 0;
+    legalAcceptanceRequired = false;
     avatarConfig = {
       username: "test-user",
       avatar: null,
@@ -712,11 +716,67 @@ const server = createServer(async (request, response) => {
       response,
       200,
       {
-        data: { username: avatarConfig.username },
+        data: {
+          username: avatarConfig.username,
+          legal_acceptance: {
+            current: {
+              terms_of_service: "2026-01-01-dev",
+              privacy_policy: "2026-01-01-dev",
+            },
+            accepted: legalAcceptanceRequired
+              ? { terms_of_service: null, privacy_policy: null }
+              : {
+                  terms_of_service: "2026-01-01-dev",
+                  privacy_policy: "2026-01-01-dev",
+                },
+            requires_acceptance: legalAcceptanceRequired,
+          },
+        },
         meta: { request_id: "req_01M3B7FRTFBA7ZEN6YJP8KCBEY" },
       },
       { "Cache-Control": "no-store" }
     );
+    return;
+  }
+
+  if (request.method === "POST" && pathname === "/v1/me/legal-acceptances") {
+    const body = await readJson(request);
+    legalAcceptanceRequests.push(body);
+    legalAcceptanceRequired = false;
+    sendJson(response, 200, {
+      data: {
+        legal_acceptance: {
+          current: {
+            terms_of_service: "2026-01-01-dev",
+            privacy_policy: "2026-01-01-dev",
+          },
+          accepted: {
+            terms_of_service: "2026-01-01-dev",
+            privacy_policy: "2026-01-01-dev",
+          },
+          requires_acceptance: false,
+        },
+      },
+      meta: { request_id: "req_01M3B7FRTFBA7ZEN6YJP8KCBEY" },
+    });
+    return;
+  }
+
+  if (
+    request.method === "POST" &&
+    pathname === "/__test__/legal-acceptance/config"
+  ) {
+    const body = await readJson(request);
+    legalAcceptanceRequired = body.required === true;
+    response.writeHead(204).end();
+    return;
+  }
+
+  if (
+    request.method === "GET" &&
+    pathname === "/__test__/legal-acceptance/requests"
+  ) {
+    sendJson(response, 200, { requests: legalAcceptanceRequests });
     return;
   }
 
@@ -1222,6 +1282,7 @@ const server = createServer(async (request, response) => {
       method: "POST",
       path: "create",
       name: body.name,
+      termsOfServiceVersion: body.terms_of_service_version,
       idempotencyKey: request.headers["idempotency-key"],
     });
     if (organizationConfig.creationLimit) {
@@ -1437,6 +1498,7 @@ const server = createServer(async (request, response) => {
       hasEmail: typeof body.email === "string",
       hasUsername: typeof body.username === "string",
       hasPassword: typeof body.password === "string",
+      legalAcceptance: body.legal_acceptance,
       browserBindingValid: browserBindingHash(body.browser_binding) !== null,
     });
     if (authMode.registerDown) {

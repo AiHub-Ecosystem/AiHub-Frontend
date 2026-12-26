@@ -8,6 +8,7 @@ import {
   originIsAllowed,
   signupBindingCookie,
 } from "@/lib/auth-session";
+import { isLegalDocumentVersion } from "@/lib/legal-acceptance";
 
 export async function POST(request: Request) {
   if (!originIsAllowed(request))
@@ -24,7 +25,11 @@ export async function POST(request: Request) {
   }
 
   const body = input as Record<string, unknown> | null;
-  const { email, username, password } = body ?? {};
+  const { email, username, password, legal_acceptance } = body ?? {};
+  const legalAcceptance =
+    legal_acceptance && typeof legal_acceptance === "object"
+      ? (legal_acceptance as Record<string, unknown>)
+      : null;
   const fields = [
     typeof email !== "string" || email.length < 1 || email.length > 320
       ? "email"
@@ -44,11 +49,31 @@ export async function POST(request: Request) {
       { status: 400, headers: AUTH_NO_STORE }
     );
   }
+  if (
+    !legalAcceptance ||
+    !isLegalDocumentVersion(legalAcceptance.terms_of_service_version) ||
+    !isLegalDocumentVersion(legalAcceptance.privacy_policy_version)
+  ) {
+    return Response.json(
+      { error: { code: "LEGAL_ACCEPTANCE_REQUIRED" } },
+      { status: 409, headers: AUTH_NO_STORE }
+    );
+  }
+  const legalAcceptanceToForward = {
+    terms_of_service_version: legalAcceptance.terms_of_service_version,
+    privacy_policy_version: legalAcceptance.privacy_policy_version,
+  };
 
   const browserBinding = newSignupBinding();
   const upstream = await postAihubAuth(
     "/v1/auth/register",
-    { email, username, password, browser_binding: browserBinding },
+    {
+      email,
+      username,
+      password,
+      browser_binding: browserBinding,
+      legal_acceptance: legalAcceptanceToForward,
+    },
     request.headers
   );
   if (!upstream)
@@ -77,7 +102,8 @@ export async function POST(request: Request) {
   const upstreamError = await readAihubAuthError(upstream);
   if (
     upstream.status === 409 &&
-    upstreamError.code === "AUTH_IDENTITY_UNAVAILABLE"
+    (upstreamError.code === "AUTH_IDENTITY_UNAVAILABLE" ||
+      upstreamError.code === "LEGAL_ACCEPTANCE_REQUIRED")
   )
     return Response.json(
       { error: { code: upstreamError.code } },

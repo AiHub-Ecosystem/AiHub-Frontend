@@ -9,6 +9,8 @@ const demoEnv = {
   AIHUB_PRODUCTION_BASE_URL: mockUrl,
   AIHUB_PRODUCTION_E2E_MOCK_BASE_URL: mockUrl,
   AIHUB_SANDBOX_WRITING_EMBED_ID: "embed-e2e",
+  AIHUB_TERMS_VERSION: "2026-01-01-dev",
+  AIHUB_PRIVACY_POLICY_VERSION: "2026-01-01-dev",
 };
 
 export default defineConfig({

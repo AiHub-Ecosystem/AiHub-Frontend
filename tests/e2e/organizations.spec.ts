@@ -73,6 +73,8 @@ async function openCreationForm(page: Page) {
   await expect(page).toHaveURL(/\/console\/orgs$/);
   await waitForHydration(page);
   await page.getByRole("button", { name: "Tạo Organization" }).click();
+  const acceptance = page.getByRole("checkbox");
+  if (!(await acceptance.isChecked())) await acceptance.check();
 }
 
 const org = (
@@ -662,9 +664,11 @@ test("create uses server BFF and ignores a double click", async ({
   const log = await request
     .get(`${mockUrl}/__test__/organizations/requests`)
     .then((r) => r.json());
-  expect(
-    log.requests.filter((entry: { path: string }) => entry.path === "create")
-  ).toHaveLength(1);
+  const createRequests = log.requests.filter(
+    (entry: { path: string }) => entry.path === "create"
+  );
+  expect(createRequests).toHaveLength(1);
+  expect(createRequests[0].termsOfServiceVersion).toBe("2026-01-01-dev");
 });
 
 test("successful creations clear the attempt and use a fresh key next time", async ({

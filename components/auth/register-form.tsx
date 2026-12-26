@@ -5,6 +5,7 @@ import {
   boundedRetry,
   type AuthError,
 } from "@/components/auth/auth-form-utils";
+import type { LegalDocumentVersions } from "@/lib/legal-acceptance";
 
 const RESEND_ACCEPTED =
   "Nếu địa chỉ email này có User Account, chúng tôi sẽ gửi hướng dẫn phù hợp.";
@@ -20,6 +21,33 @@ export function RegisterForm() {
   const [busy, setBusy] = useState(false);
   const [retryUntil, setRetryUntil] = useState(0);
   const [secondsLeft, setSecondsLeft] = useState(0);
+  const [legalVersions, setLegalVersions] =
+    useState<LegalDocumentVersions | null>(null);
+  const [legalAccepted, setLegalAccepted] = useState(false);
+  const [legalUnavailable, setLegalUnavailable] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/app/api/legal-acceptance/current", { cache: "no-store" })
+      .then(async (response) => {
+        if (!response.ok) throw new Error("LEGAL_ACCEPTANCE_UNAVAILABLE");
+        const body = (await response.json()) as {
+          data?: LegalDocumentVersions;
+        };
+        if (
+          typeof body.data?.terms_of_service_version !== "string" ||
+          typeof body.data.privacy_policy_version !== "string"
+        )
+          throw new Error("LEGAL_ACCEPTANCE_UNAVAILABLE");
+        if (!cancelled) setLegalVersions(body.data);
+      })
+      .catch(() => {
+        if (!cancelled) setLegalUnavailable(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     if (!retryUntil) return;
@@ -40,6 +68,12 @@ export function RegisterForm() {
     setMessage("");
     setFieldErrors({});
     setCanResend(false);
+    if (!legalVersions || !legalAccepted) {
+      setMessage(
+        "Hãy đọc và đồng ý với Điều khoản dịch vụ và Chính sách quyền riêng tư để đăng ký."
+      );
+      return;
+    }
     const length = [...password].length;
     if (length < 12 || length > 128) {
       setFieldErrors({ password: "Mật khẩu phải có từ 12 đến 128 ký tự." });
@@ -51,7 +85,12 @@ export function RegisterForm() {
       const response = await fetch("/app/api/auth/register", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, username, password }),
+        body: JSON.stringify({
+          email,
+          username,
+          password,
+          legal_acceptance: legalVersions,
+        }),
       });
       if (response.status === 201) {
         setPhase("confirmation");
@@ -69,6 +108,10 @@ export function RegisterForm() {
         setMessage("Chưa gửi được email xác minh. Bạn có thể thử gửi lại.");
       } else if (error?.code === "AUTH_IDENTITY_UNAVAILABLE") {
         setMessage("Email hoặc username đã được dùng.");
+      } else if (error?.code === "LEGAL_ACCEPTANCE_REQUIRED") {
+        setMessage(
+          "Phiên bản điều khoản đã thay đổi. Tải lại trang rồi đồng ý lại trước khi đăng ký."
+        );
       } else if (error?.code === "INVALID_REQUEST") {
         const fields = Array.isArray(error.fields) ? error.fields : [];
         const errors: Record<string, string> = {};
@@ -225,6 +268,31 @@ export function RegisterForm() {
             {fieldErrors.password && (
               <p className="auth-error" id="register-password-error">
                 {fieldErrors.password}
+              </p>
+            )}
+            <label className="auth-legal-acceptance">
+              <input
+                checked={legalAccepted}
+                disabled={!legalVersions || legalUnavailable}
+                onChange={(event) => setLegalAccepted(event.target.checked)}
+                required
+                type="checkbox"
+              />
+              <span>
+                Tôi đồng ý với{" "}
+                <a href="/terms-of-service" target="_blank" rel="noreferrer">
+                  Điều khoản dịch vụ
+                </a>{" "}
+                và{" "}
+                <a href="/privacy-policy" target="_blank" rel="noreferrer">
+                  Chính sách quyền riêng tư
+                </a>
+                .
+              </span>
+            </label>
+            {legalUnavailable && (
+              <p className="auth-error" role="alert">
+                Chưa thể tải phiên bản văn bản pháp lý. Vui lòng thử lại sau.
               </p>
             )}
             {message && (

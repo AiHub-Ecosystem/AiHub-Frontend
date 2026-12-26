@@ -6,8 +6,14 @@ const values = {
   username: "new-user",
   password: "correct horse battery staple",
 };
+const legalAcceptance = {
+  terms_of_service_version: "2026-01-01-dev",
+  privacy_policy_version: "2026-01-01-dev",
+};
 
-function registrationRequest(body: unknown = values) {
+function registrationRequest(
+  body: unknown = { ...values, legal_acceptance: legalAcceptance }
+) {
   return new Request("http://localhost:3100/api/auth/register", {
     method: "POST",
     headers: {
@@ -54,7 +60,10 @@ describe("Customer Web registration BFF", () => {
       "http://127.0.0.1:3101/v1/auth/register"
     );
     const forwarded = JSON.parse(String(upstreamFetch.mock.calls[0][1]?.body));
-    expect(forwarded).toMatchObject(values);
+    expect(forwarded).toMatchObject({
+      ...values,
+      legal_acceptance: legalAcceptance,
+    });
     expect(forwarded.browser_binding).toMatch(/^[A-Za-z0-9_-]{43}$/);
     expect(cookie).toContain(
       `__Host-aihub_signup=${forwarded.browser_binding};`
@@ -95,6 +104,19 @@ describe("Customer Web registration BFF", () => {
     expect(upstreamFetch).not.toHaveBeenCalled();
   });
 
+  it("rejects registration without current legal document versions", async () => {
+    process.env.CUSTOMER_WEB_ORIGIN = "http://localhost:3100";
+    const upstreamFetch = vi.spyOn(globalThis, "fetch");
+
+    const response = await POST(registrationRequest(values));
+
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({
+      error: { code: "LEGAL_ACCEPTANCE_REQUIRED" },
+    });
+    expect(upstreamFetch).not.toHaveBeenCalled();
+  });
+
   it("maps duplicate email or Username without exposing upstream details", async () => {
     process.env.CUSTOMER_WEB_ORIGIN = "http://localhost:3100";
     process.env.AIHUB_BASE_URL = "http://127.0.0.1:3101";
@@ -115,6 +137,24 @@ describe("Customer Web registration BFF", () => {
     expect(response.status).toBe(409);
     expect(await response.json()).toEqual({
       error: { code: "AUTH_IDENTITY_UNAVAILABLE" },
+    });
+  });
+
+  it("maps stale legal document versions to a refreshable conflict", async () => {
+    process.env.CUSTOMER_WEB_ORIGIN = "http://localhost:3100";
+    process.env.AIHUB_BASE_URL = "http://127.0.0.1:3101";
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      Response.json(
+        { error: { code: "LEGAL_ACCEPTANCE_REQUIRED" } },
+        { status: 409 }
+      )
+    );
+
+    const response = await POST(registrationRequest());
+
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({
+      error: { code: "LEGAL_ACCEPTANCE_REQUIRED" },
     });
   });
 });
