@@ -2,7 +2,48 @@
 
 Framework-free TypeScript bundle served by AIHUB at
 `/embed/writing-micro/v1/` and embedded by a customer host page. Contract:
-aihub-be ADR-0254 decisions 11, 12 and 26–31.
+aihub-be ADR-0254 decisions 11, 12 and 26–31, and aihub-be ADR-0283 decisions
+5–18 for session mode.
+
+## Two modes
+
+The bundle works in two modes, chosen by its own URL.
+
+**Relay mode** (the default). `?e=<embed_id>&parent=<origin>`. AIHUB answers
+`404` without `e`, so it belongs here too. The iframe holds no credential and
+makes no network call; the customer's page carries every message, as ADR-0254
+decision 30 describes. Its CSP keeps `connect-src 'none'`, so the browser
+enforces that isolation.
+
+**Session mode**. `?e=<embed_id>&parent=<origin>&mode=session#token=<token>`.
+The iframe loads its exercise from AIHUB, submits the attempt and shows the
+AIHUB-verified total, with no message relay in the host page. The host page is
+one iframe tag.
+
+- The token is read from the URL fragment and stays there: no
+  `history.replaceState`, no storage, no logging, and never in a message, an
+  error text or a request URL. It goes only in `Authorization: Bearer <token>`.
+  Because the fragment stays in place, reloading the iframe reopens the
+  exercise.
+- Session mode is on exactly when the query carries `mode=session`. A missing
+  or empty token shows a load error; it never falls back to the relay.
+- Only the objective exercise types can be opened. Any other type says that
+  this exercise cannot be opened here.
+- Every response is validated before use; a malformed one is a failed request.
+  A network failure, a timeout or an unreadable body has an unknown outcome and
+  counts as retryable.
+- `401` means the session is unknown, expired or stopped: the typed answers
+  stay visible, submits stop, and the learner is asked to reopen the exercise
+  from the page it came from. Using the server clock from the load response's
+  `Date` header (or the local clock if it is missing or invalid), the iframe
+  warns the learner once about five minutes before `expires_at` (immediately if
+  less remains), and at `expires_at` submits stop while the typed answers stay
+  visible. An unparseable `expires_at` only means no warning or timed stop.
+- `429` says how long to wait, in minutes or hours when it is long.
+- The host page still receives `resize`, and after a stored attempt receives
+  `attempt.completed` with exactly `{ exercise_id, attempt_id }`. It does not
+  receive `ready`, and it need not handle either. Every parent message,
+  `init` and results included, is ignored.
 
 ## Build
 
@@ -22,10 +63,12 @@ emitted modules import anything but relative paths, then writes
 that names only the protocol version, so without the bundle version in the path a
 browser or CDN could keep running the previous bundle after a repin.
 
-The entry document runs under AIHUB's CSP for this route:
+The entry document runs under AIHUB's CSP for this route. Relay mode serves
 `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:;
 connect-src 'none'; frame-ancestors <parent>; base-uri 'none'; form-action
-'none'`. Every asset path is relative so a partner reverse proxy can serve it.
+'none'`. Session mode is the same policy with `connect-src 'self'`, so the
+iframe may reach its own origin (ADR-0283 decision 16). Every asset path is
+relative so a partner reverse proxy can serve it.
 
 ## Protocol
 
@@ -33,7 +76,8 @@ Envelope: `{ protocol: "wispace-micro", version: 1, type, message_id,
 correlation_id?, revision, payload }`.
 
 - Sent: `ready`, `grade.request`, `attempt.submit.request`, `resize`, and
-  `error` only to answer an unsupported `version`.
+  `error` only to answer an unsupported `version`. Session mode sends `resize`
+  and `attempt.completed` (`exercise_id` and `attempt_id` only), never `ready`.
 - Handled: `init`, `grade.result`, `attempt.submit.result`, `error`
   (`code`, `retryable`, `retry_after_ms`).
 
@@ -119,4 +163,6 @@ on aihub-be so the ADR names the direction.
 
 The parent page, the BFF, session/key persistence, the embed origin allowlist,
 and serving `/embed/writing-micro/v1/` belong to aihub-be and Customer Web.
-The iframe holds no credential and makes no network calls.
+In relay mode the iframe holds no credential and makes no network calls. In
+session mode it holds a short-lived embed token and calls only its own origin,
+under the limits of ADR-0283 decisions 11, 12 and 15.
