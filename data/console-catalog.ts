@@ -33,7 +33,6 @@ export type PlaygroundParam = {
   /** Shown beside the name, as the contract types it. */
   type: "integer" | "string";
   help: string;
-  placeholder?: string;
   /** Filled in already and rarely changed: shown under "Nâng cao". */
   advanced?: boolean;
   required?: boolean;
@@ -113,22 +112,6 @@ const USER_IDENTITY: PlaygroundParam = {
   defaultValue: "test-user-1",
 };
 
-const LIMIT: PlaygroundParam = {
-  name: "limit",
-  location: "query",
-  type: "integer",
-  help: "Số mục mỗi trang, từ 1 đến 200. Bỏ trống là 20.",
-  range: { min: 1, max: 200 },
-  defaultValue: "10",
-};
-const CURSOR: PlaygroundParam = {
-  name: "cursor",
-  location: "query",
-  type: "string",
-  placeholder: "Trang đầu",
-  help: "Để sang trang sau, dùng next_cursor của response trước.",
-};
-
 const CONTENT_SCOPES = [
   "practice.read",
   "writing.grade",
@@ -136,6 +119,7 @@ const CONTENT_SCOPES = [
   "writing.exercise",
 ];
 
+/** AIHUB ignores `limit` and `cursor` here: each call returns one random item. */
 function contentList(
   id: string,
   path: string,
@@ -148,7 +132,7 @@ function contentList(
     summary,
     availability: "public",
     auth: "key",
-    params: [LIMIT, CURSOR],
+    params: [],
     body: null,
     scopes: CONTENT_SCOPES,
   };
@@ -171,7 +155,7 @@ function contentTest(
         name: "id",
         location: "path",
         type: "integer",
-        help: "Mã đề, lấy từ endpoint danh sách.",
+        help: "Mã đề, lấy từ endpoint đề ngẫu nhiên.",
         range: { min: 1, max: 2_147_483_647 },
         required: true,
       },
@@ -193,18 +177,18 @@ export const CATALOG_GROUPS: CatalogGroup[] = [
         title: "IELTS Writing",
         status: "stable",
         description:
-          "Mẫu đề Writing Task 1 và Task 2 theo trang, để hiển thị đề cho học viên.",
+          "Mỗi lần gọi trả một đề Writing Task 1 hoặc Task 2 ngẫu nhiên.",
         entitlement: "writing",
         endpoints: [
           contentList(
             "kho-de.writing.task1-templates",
             "/v2/ielts/writing/task1/templates",
-            "Danh sách đề Task 1"
+            "Đề Task 1 ngẫu nhiên"
           ),
           contentList(
             "kho-de.writing.task2-templates",
             "/v2/ielts/writing/task2/templates",
-            "Danh sách đề Task 2"
+            "Đề Task 2 ngẫu nhiên"
           ),
         ],
         docsHref: "/docs/reference",
@@ -215,7 +199,7 @@ export const CATALOG_GROUPS: CatalogGroup[] = [
         title: "IELTS Speaking",
         status: "stable",
         description:
-          "Bộ câu hỏi Speaking theo Part kèm audio mẫu, và thư viện đề Speaking.",
+          "Bộ câu hỏi Speaking theo Part kèm audio mẫu, và chủ đề Speaking ngẫu nhiên.",
         entitlement: "speaking",
         endpoints: [
           {
@@ -241,7 +225,7 @@ export const CATALOG_GROUPS: CatalogGroup[] = [
           contentList(
             "kho-de.speaking.library",
             "/v2/ielts/speaking/library",
-            "Thư viện đề Speaking"
+            "Chủ đề Speaking ngẫu nhiên"
           ),
         ],
         docsHref: "/docs/reference",
@@ -251,13 +235,14 @@ export const CATALOG_GROUPS: CatalogGroup[] = [
         skill: "reading",
         title: "IELTS Reading",
         status: "stable",
-        description: "Danh sách đề Reading và nội dung từng đề.",
+        description:
+          "Một đề Reading ngẫu nhiên mỗi lần gọi, và nội dung đầy đủ của đề.",
         entitlement: null,
         endpoints: [
           contentList(
             "kho-de.reading.tests",
             "/v2/ielts/reading/tests",
-            "Danh sách đề Reading"
+            "Đề Reading ngẫu nhiên"
           ),
           contentTest(
             "kho-de.reading.test",
@@ -272,13 +257,14 @@ export const CATALOG_GROUPS: CatalogGroup[] = [
         skill: "listening",
         title: "IELTS Listening",
         status: "stable",
-        description: "Danh sách đề Listening và nội dung từng đề.",
+        description:
+          "Một đề Listening ngẫu nhiên mỗi lần gọi, và nội dung đầy đủ của đề.",
         entitlement: null,
         endpoints: [
           contentList(
             "kho-de.listening.tests",
             "/v2/ielts/listening/tests",
-            "Danh sách đề Listening"
+            "Đề Listening ngẫu nhiên"
           ),
           contentTest(
             "kho-de.listening.test",

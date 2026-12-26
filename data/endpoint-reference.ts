@@ -21,15 +21,11 @@ const REQUEST_ID = field(
   "string",
   "Mã để tra log và báo hỗ trợ"
 );
-const NEXT_CURSOR = field(
-  "data.next_cursor",
-  "string | null",
-  "Dùng để lấy trang tiếp; null là hết"
-);
+const NEXT_CURSOR = field("data.next_cursor", "string | null", "Luôn là null");
 
 function templateFields(task: 1 | 2) {
   return [
-    field("data.templates[]", "array", "Danh sách đề"),
+    field("data.templates[]", "array", "Một đề ngẫu nhiên"),
     field("data.templates[].id", "integer", "Mã đề"),
     field("data.templates[].question", "string", "Nội dung đề"),
     field(
@@ -47,7 +43,7 @@ function templateFields(task: 1 | 2) {
 }
 
 const TEST_LIST = [
-  field("data.tests[]", "array", "Danh sách đề"),
+  field("data.tests[]", "array", "Một đề ngẫu nhiên"),
   field("data.tests[].id", "integer", "Mã đề, dùng để lấy chi tiết"),
   field("data.tests[].title", "string", "Tên đề"),
   field("data.tests[].total_questions", "integer", "Số câu hỏi"),
@@ -87,7 +83,7 @@ const FIELDS: Record<string, ResponseField[]> = {
     REQUEST_ID,
   ],
   "kho-de.speaking.library": [
-    field("data.topics[]", "array", "Danh sách chủ đề"),
+    field("data.topics[]", "array", "Một chủ đề ngẫu nhiên"),
     field("data.topics[].id", "integer", "Mã chủ đề"),
     field("data.topics[].topic", "string", "Tên chủ đề"),
     field("data.topics[].part", "integer", "Part 1, 2 hoặc 3"),

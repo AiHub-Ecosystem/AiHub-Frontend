@@ -193,13 +193,10 @@ export function EndpointPlayground({
   const problemOf = (param: PlaygroundParam) =>
     paramProblem(param, valueOf(param));
 
-  function effectiveValues(
-    uuid: () => string,
-    overrides: Record<string, string> = {}
-  ) {
+  function effectiveValues(uuid: () => string) {
     return Object.fromEntries(
       endpoint!.params.map((param) => {
-        const value = (overrides[param.name] ?? valueOf(param)).trim();
+        const value = valueOf(param).trim();
         return [
           param.name,
           !value && param.generate === "uuid" ? uuid() : value,
@@ -259,7 +256,7 @@ export function EndpointPlayground({
     setCodeUuid(crypto.randomUUID());
   }
 
-  async function send(overrides: Record<string, string> = {}) {
+  async function send() {
     if (!endpoint || busy || blocked) return;
     const current = ++run.current;
     const settle = (next: Outcome) => {
@@ -276,7 +273,7 @@ export function EndpointPlayground({
       endpointId: endpoint.id,
       environment,
       ...(sandbox ? { organizationId } : {}),
-      values: effectiveValues(() => crypto.randomUUID(), overrides),
+      values: effectiveValues(() => crypto.randomUUID()),
       body: bodyText,
     });
     let body: string | FormData = payload;
@@ -529,13 +526,6 @@ export function EndpointPlayground({
                   `${base}/logs?request_id=${encodeURIComponent(requestId)}`
               : null
           }
-          onNextPage={(cursor) => {
-            const param = endpoint.params.find(
-              (item) => item.name === "cursor"
-            );
-            if (param) setValue(param, cursor);
-            void send({ cursor });
-          }}
           onGradeAnswer={(exercise, question, answer) => {
             const id = "bai-tap.writing.grade";
             setBodies((current) => ({

@@ -18,7 +18,6 @@ import {
   requestCode,
   type CodeLanguage,
 } from "@/lib/playground-code";
-import { nextCursor } from "@/lib/playground-params";
 import type { RelayRequest, RelayResult } from "@/lib/playground-relay";
 import { SANDBOX_DATA_LABEL } from "@/lib/sandbox-organization";
 import { playableQuestions } from "@/lib/speaking-questions";
@@ -139,7 +138,6 @@ export function ResponsePanel({
   busy,
   sandbox,
   logHref,
-  onNextPage,
   onReset,
   panelRef,
   demo,
@@ -156,7 +154,6 @@ export function ResponsePanel({
   sandbox: boolean;
   /** Where the request's log is, when the Console can show one. */
   logHref: ((requestId: string) => string) | null;
-  onNextPage: (cursor: string) => void;
   onReset: () => void;
   panelRef: Ref<HTMLElement>;
   demo: boolean;
@@ -187,10 +184,6 @@ export function ResponsePanel({
   const questions = result || demo ? playableQuestions(text) : [];
   const view = questions.length > 0 ? null : lmsView(text);
   const showsJson = json ?? (!demo && questions.length === 0);
-  const cursor =
-    result && endpoint.params.some((param) => param.name === "cursor")
-      ? nextCursor(result.body)
-      : null;
 
   return (
     <section
@@ -318,11 +311,6 @@ export function ResponsePanel({
           )}
           {logHref && result?.requestId && (
             <Link href={logHref(result.requestId)}>Xem log</Link>
-          )}
-          {cursor && (
-            <button onClick={() => onNextPage(cursor)} type="button">
-              Trang tiếp
-            </button>
           )}
           <button onClick={onReset} type="button">
             Xem mẫu

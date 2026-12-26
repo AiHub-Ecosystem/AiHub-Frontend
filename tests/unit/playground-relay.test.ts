@@ -164,12 +164,12 @@ describe("catalog", () => {
 
 describe("buildRelayRequest", () => {
   it("builds a GET with its query on the pinned Sandbox host", () => {
-    const result = build("kho-de.reading.tests", { limit: "5", cursor: "" });
+    const result = build("kho-de.speaking.questions", { part: "2" });
     expect(result).toMatchObject({
       ok: true,
       request: {
         method: "GET",
-        url: "https://sandbox.aihubproduction.com/v2/ielts/reading/tests?limit=5",
+        url: "https://sandbox.aihubproduction.com/v2/ielts/speaking/questions?part=2",
         body: undefined,
       },
     });
@@ -215,15 +215,18 @@ describe("buildRelayRequest", () => {
   });
 
   it("refuses a query value that could add parameters", () => {
-    expect(build("kho-de.reading.tests", { limit: "5&admin=1" })).toEqual({
+    expect(build("kho-de.speaking.questions", { part: "2&admin=1" })).toEqual({
       ok: false,
       reason: "INVALID_PARAMETER",
     });
   });
 
   it("ignores values for parameters the endpoint does not declare", () => {
+    // AIHUB ignores `limit` on a random list, so the Console does not send it.
     const result = build("kho-de.reading.tests", { limit: "5", evil: "1" });
-    expect(result.ok && result.request.url).not.toContain("evil");
+    expect(result.ok && result.request.url).toBe(
+      "https://sandbox.aihubproduction.com/v2/ielts/reading/tests"
+    );
   });
 
   it("sends a JSON body re-serialised, with the declared headers", () => {

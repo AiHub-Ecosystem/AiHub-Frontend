@@ -594,9 +594,10 @@ const SPEAKING_TOPICS = [
 
 type Values = Record<string, string>;
 
-function page<T>(items: T[], values: Values) {
-  const limit = Number.parseInt(values.limit ?? "", 10);
-  return limit > 0 ? items.slice(0, limit) : items;
+/** One item per call, as AIHUB does; the clock stands in for its random pick. */
+function pickOne<T>(items: T[], now: Date) {
+  const index = now.getTime() % items.length;
+  return items.slice(index, index + 1);
 }
 
 /** The `data` of each endpoint's answer; null means that id does not exist. */
@@ -604,12 +605,12 @@ const SAMPLES: Record<
   string,
   (values: Values, now: Date, body: string) => unknown
 > = {
-  "kho-de.writing.task1-templates": (values) => ({
-    templates: page(TASK1_TEMPLATES, values),
+  "kho-de.writing.task1-templates": (_values, now) => ({
+    templates: pickOne(TASK1_TEMPLATES, now),
     next_cursor: null,
   }),
-  "kho-de.writing.task2-templates": (values) => ({
-    templates: page(TASK2_TEMPLATES, values),
+  "kho-de.writing.task2-templates": (_values, now) => ({
+    templates: pickOne(TASK2_TEMPLATES, now),
     next_cursor: null,
   }),
   "kho-de.speaking.questions": (values) => {
@@ -628,20 +629,20 @@ const SAMPLES: Record<
       })),
     };
   },
-  "kho-de.speaking.library": (values) => ({
-    topics: page(SPEAKING_TOPICS, values),
+  "kho-de.speaking.library": (_values, now) => ({
+    topics: pickOne(SPEAKING_TOPICS, now),
     next_cursor: null,
   }),
-  "kho-de.reading.tests": (values) => ({
-    tests: page(READING_TESTS, values),
+  "kho-de.reading.tests": (_values, now) => ({
+    tests: pickOne(READING_TESTS, now),
     next_cursor: null,
   }),
   "kho-de.reading.test": (values) => {
     const test = READING_TESTS.find((item) => String(item.id) === values.id);
     return test ? { test: readingTest(test) } : null;
   },
-  "kho-de.listening.tests": (values) => ({
-    tests: page(LISTENING_TESTS, values),
+  "kho-de.listening.tests": (_values, now) => ({
+    tests: pickOne(LISTENING_TESTS, now),
     next_cursor: null,
   }),
   "kho-de.listening.test": (values) => {

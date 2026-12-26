@@ -35,9 +35,9 @@ function call(
 }
 
 const reading = (extra: Record<string, unknown> = {}) => ({
-  endpointId: "kho-de.reading.tests",
+  endpointId: "kho-de.reading.test",
   environment: "sandbox",
-  values: { limit: "3" },
+  values: { id: "3" },
   ...extra,
 });
 
@@ -116,7 +116,7 @@ describe("POST /api/playground/request", () => {
       RequestInit,
     ];
     expect(url).toBe(
-      "https://sandbox.aihubproduction.com/v2/ielts/reading/tests?limit=3"
+      "https://sandbox.aihubproduction.com/v2/ielts/reading/tests/3"
     );
     expect(init.method).toBe("GET");
     expect((init.headers as Record<string, string>)["X-API-Key"]).toBe(KEY);
@@ -164,7 +164,7 @@ describe("POST /api/playground/request", () => {
     });
     expect(allowed.status).toBe(200);
     expect(aihubFetch.mock.calls[0][1]).toBe(
-      "https://api.aihubproduction.com/v2/ielts/reading/tests?limit=3"
+      "https://api.aihubproduction.com/v2/ielts/reading/tests/3"
     );
   });
 
