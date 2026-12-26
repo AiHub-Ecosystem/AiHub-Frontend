@@ -270,8 +270,7 @@ export function EndpointPlayground({
     setBusy(true);
     setOutcome(null);
     setSentBody(bodyText);
-    // An LMS moves on to the result page once the learner submits.
-    if (demo || window.matchMedia(STACKED).matches)
+    if (window.matchMedia(STACKED).matches)
       responseRef.current?.scrollIntoView({ block: "start" });
     const payload = JSON.stringify({
       endpointId: endpoint.id,
@@ -358,11 +357,7 @@ export function EndpointPlayground({
   );
 
   return (
-    <section
-      aria-label="Playground"
-      className="cx-pg"
-      data-demo={demo || undefined}
-    >
+    <section aria-label="Playground" className="cx-pg">
       <nav aria-label="Endpoint" className="cx-pg-list">
         {endpoints.map((item) => (
           <button

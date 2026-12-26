@@ -76,17 +76,30 @@ export function CodePanel({
   return (
     <section aria-label="Code mẫu" className="cx-code">
       <div className="cx-code-h">
-        <h2>Request</h2>
-        {screen !== null && (
-          <button
-            aria-pressed={showsScreen}
-            className="cx-code-demo"
-            onClick={() => onDemo(!showsScreen)}
-            title="Thao tác như trên trang học để gửi request này"
-            type="button"
+        {screen === null ? (
+          <h2>Request</h2>
+        ) : (
+          <div
+            aria-label="Cách gửi request"
+            className="cx-code-switch"
+            role="group"
           >
-            Demo
-          </button>
+            <button
+              aria-pressed={!showsScreen}
+              onClick={() => onDemo(false)}
+              type="button"
+            >
+              Request
+            </button>
+            <button
+              aria-pressed={showsScreen}
+              onClick={() => onDemo(true)}
+              title="Thao tác như trên trang học để gửi request này"
+              type="button"
+            >
+              Demo
+            </button>
+          </div>
         )}
         <div aria-label="Ngôn ngữ" className="cx-code-tabs" role="group">
           {CODE_LANGUAGES.map((item) => (

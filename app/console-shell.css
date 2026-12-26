@@ -1538,6 +1538,23 @@ body:has([data-cx]) > footer {
   position: sticky;
   top: calc(var(--top-h) + 16px);
 }
+/*
+ * Request and response each take half the window and scroll inside, so code,
+ * Demo, waiting and result all keep the same place and size.
+ */
+[data-cx] .cx-pg-side .cx-code {
+  display: flex;
+  flex-direction: column;
+  height: max(320px, calc((100dvh - var(--top-h) - 48px) / 2));
+}
+[data-cx] .cx-pg-side .cx-code > * {
+  flex: none;
+}
+[data-cx] .cx-pg-side .cx-code > :is(.cx-code-pre, .cx-qs, .cx-lms) {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
 /* The request builder: what to call and Send on top, then its parts as rows. */
 [data-cx] .cx-req {
   min-width: 0;
@@ -2053,7 +2070,6 @@ body:has([data-cx]) > footer {
   color: var(--code-ink);
 }
 [data-cx] .cx-code-pre {
-  max-height: max(220px, 42vh);
   margin: 0;
   padding: 14px 16px 14px 0;
   overflow: auto;
@@ -2065,10 +2081,6 @@ body:has([data-cx]) > footer {
   counter-reset: line;
   scrollbar-color: #4a4d7a transparent;
   scrollbar-width: thin;
-}
-/* Leaves room for the response under it in the sticky column. */
-[data-cx] .cx-code[aria-label="Code mẫu"] .cx-code-pre {
-  max-height: max(180px, 28vh);
 }
 [data-cx] .cx-code-line {
   display: block;
@@ -2106,7 +2118,6 @@ body:has([data-cx]) > footer {
   border-bottom: 1px solid var(--code-line);
 }
 [data-cx] .cx-qs {
-  max-height: max(300px, 52vh);
   padding: 12px;
   overflow: auto;
   scrollbar-color: #4a4d7a transparent;

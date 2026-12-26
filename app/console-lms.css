@@ -4,36 +4,30 @@
  * learner sees, so the Console's own variables are set back to light here for
  * the audio field it borrows.
  */
-[data-cx] .cx-pg[data-demo] {
-  grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
-}
-[data-cx] .cx-pg[data-demo] .cx-pg-list {
+[data-cx] .cx-code-switch {
   display: flex;
-  flex-wrap: wrap;
-  grid-column: 1 / -1;
-}
-/* The screens are taller than the window, so this column scrolls with it. */
-[data-cx] .cx-pg[data-demo] .cx-pg-side {
-  position: static;
-}
-[data-cx] .cx-code-demo {
-  height: 28px;
+  gap: 2px;
   margin-right: auto;
+  margin-left: -8px;
+  padding: 2px;
+  border: 1px solid var(--code-line);
+  border-radius: 8px;
+  background: var(--code-bg);
+}
+[data-cx] .cx-code-switch button {
+  height: 26px;
   padding: 0 12px;
-  border: 1px solid #6b6ef0;
-  border-radius: 7px;
+  border: 0;
+  border-radius: 6px;
   background: none;
-  color: var(--code-ink);
+  color: var(--code-muted);
   font: 600 13px/20px var(--fb);
   cursor: pointer;
 }
-[data-cx] .cx-code-h h2:has(+ .cx-code-demo) {
-  margin-right: 0;
+[data-cx] .cx-code-switch button:hover {
+  color: var(--code-ink);
 }
-[data-cx] .cx-code-demo:hover {
-  background: var(--code-line);
-}
-[data-cx] .cx-code-demo[aria-pressed="true"] {
+[data-cx] .cx-code-switch button[aria-pressed="true"] {
   background: #5558e3;
   color: #fff;
 }
@@ -236,8 +230,13 @@
   justify-content: flex-end;
   gap: 14px;
 }
+/* Stays in view while the screen above it scrolls. */
 [data-cx] .cx-lms > .cx-lms-foot {
-  padding: 0 18px 16px;
+  position: sticky;
+  bottom: 0;
+  padding: 10px 18px;
+  border-top: 1px solid var(--lms-line);
+  background: #fff;
 }
 [data-cx] .cx-lms-foot p {
   margin-right: auto;
@@ -319,10 +318,6 @@
   grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
   gap: 12px;
   list-style: none;
-}
-[data-cx] .cx-lms-passage {
-  max-height: 60vh;
-  overflow: auto;
 }
 [data-cx] .cx-lms-group,
 [data-cx] .cx-lms .cx-lms-q {
@@ -590,10 +585,5 @@
   [data-cx] .cx-lms .cx-lms-score {
     grid-template-columns: 170px minmax(0, 1fr);
     gap: 22px;
-  }
-}
-@media (max-width: 960px) {
-  [data-cx] .cx-pg[data-demo] {
-    grid-template-columns: minmax(0, 1fr);
   }
 }
