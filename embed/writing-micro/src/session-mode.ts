@@ -51,36 +51,90 @@ export function createSessionMode(deps: SessionModeDeps): SessionMode {
     ((delay, callback) => setTimeout(callback, delay) as unknown);
   /** Correlation id of the open submit, so a reply finds its request. */
   let openSubmit: string | null = null;
+  /** Questions with a grade call in flight, so a double click cannot spend twice. */
+  const openGrades = new Set<number>();
+  let sessionExerciseId: string | null = null;
   /** A load in flight, so a slower second one cannot erase typed answers. */
   let loading = false;
   let expiryWarned = false;
   let stopped = false;
 
-  const session = new Session(
-    (type, payload) => {
-      if (type !== "attempt.submit.request") {
-        // Only a submit reaches the transport: session mode grades nothing.
-        return undefined;
-      }
+  const session = new Session((type, payload) => {
+    if (type === "attempt.submit.request") {
       const key = payload["idempotency_key"];
       if (typeof key !== "string" || key === "" || openSubmit !== null) {
         return undefined;
       }
       const correlationId = createMessageId();
       openSubmit = correlationId;
-      void submit(payload["answers"] as Record<string, unknown>, key, correlationId);
+      void submit(
+        payload["answers"] as Record<string, unknown>,
+        key,
+        correlationId
+      );
       return correlationId;
-    },
-    deps.view
-  );
+    }
+    if (type === "grade.request") {
+      const key = payload["idempotency_key"];
+      const questionNo = payload["question_no"];
+      const userAnswer = payload["user_answer"];
+      if (
+        typeof key !== "string" ||
+        key === "" ||
+        typeof questionNo !== "number" ||
+        typeof userAnswer !== "string" ||
+        openGrades.has(questionNo)
+      ) {
+        return undefined;
+      }
+      const correlationId = createMessageId();
+      openGrades.add(questionNo);
+      void grade(questionNo, userAnswer, key, correlationId);
+      return correlationId;
+    }
+    return undefined;
+  }, deps.view);
+
+  function acceptFailure(
+    failure: SessionError,
+    action: "submit" | "grade",
+    correlationId: string
+  ): void {
+    if (isUnauthorized(failure)) {
+      stopped = true;
+      session.close();
+    }
+    const described = describeSessionFailure(failure, action);
+    session.accept(
+      "error",
+      0,
+      {
+        message: stopped ? EXPIRED_TEXT : described.text,
+        code:
+          failure.kind === "http"
+            ? String(failure.payload["code"] ?? "ERROR")
+            : "NETWORK_ERROR",
+        retryable: !stopped && described.retryable,
+        ...(failure.kind === "http" &&
+        typeof failure.payload["retry_after_ms"] === "number"
+          ? { retry_after_ms: failure.payload["retry_after_ms"] }
+          : {}),
+      },
+      correlationId
+    );
+  }
 
   async function submit(
     answers: Record<string, unknown>,
     key: string,
     correlationId: string
   ): Promise<void> {
-    const result = await deps.api.submit(answers, key);
-    openSubmit = null;
+    let result: Awaited<ReturnType<SessionApi["submit"]>>;
+    try {
+      result = await deps.api.submit(answers, key);
+    } finally {
+      openSubmit = null;
+    }
     if (result.ok) {
       const attempt = result.attempt;
       deps.send("attempt.completed", {
@@ -101,29 +155,61 @@ export function createSessionMode(deps: SessionModeDeps): SessionMode {
       );
       return;
     }
-    const failure = result.failure;
-    if (isUnauthorized(failure)) {
+    acceptFailure(result.failure, "submit", correlationId);
+  }
+
+  async function grade(
+    questionNo: number,
+    userAnswer: string,
+    key: string,
+    correlationId: string
+  ): Promise<void> {
+    let result: Awaited<ReturnType<SessionApi["grade"]>>;
+    try {
+      result = await deps.api.grade(questionNo, userAnswer, key);
+    } finally {
+      openGrades.delete(questionNo);
+    }
+    if (result.ok) {
+      const graded = result.grade;
+      if (
+        sessionExerciseId !== null &&
+        graded.exercise_id !== sessionExerciseId
+      ) {
+        acceptFailure({ kind: "network" }, "grade", correlationId);
+        return;
+      }
+      session.accept(
+        "grade.result",
+        0,
+        {
+          question_no: graded.question_no,
+          score: graded.score,
+          comment: graded.feedback,
+        },
+        correlationId
+      );
+      return;
+    }
+    acceptFailure(result.failure, "grade", correlationId);
+  }
+
+  async function loadImage(questionNo: number, alt: string): Promise<void> {
+    if (stopped) {
+      deps.view.image?.(questionNo, null, alt);
+      return;
+    }
+    const result = await deps.api.image(questionNo);
+    if (result.ok) {
+      deps.view.image?.(questionNo, result.dataUrl, alt);
+      return;
+    }
+    deps.view.image?.(questionNo, null, alt);
+    if (isUnauthorized(result.failure) && !stopped) {
       stopped = true;
       session.close();
+      deps.view.notice(EXPIRED_TEXT);
     }
-    const described = describeSessionFailure(failure);
-    session.accept(
-      "error",
-      0,
-      {
-        message: stopped ? EXPIRED_TEXT : described.text,
-        code:
-          failure.kind === "http"
-            ? String(failure.payload["code"] ?? "ERROR")
-            : "NETWORK_ERROR",
-        retryable: !stopped && described.retryable,
-        ...(failure.kind === "http" &&
-        typeof failure.payload["retry_after_ms"] === "number"
-          ? { retry_after_ms: failure.payload["retry_after_ms"] }
-          : {}),
-      },
-      correlationId
-    );
   }
 
   function warnExpiry(): void {
@@ -146,12 +232,17 @@ export function createSessionMode(deps: SessionModeDeps): SessionMode {
    * Uses the server clock (from the load response's `Date` header, falling back
    * to the local clock) to decide when to warn and when to stop the session.
    */
-  function watchExpiry(expiresAt: Date | null, serverTime: number | null): void {
+  function watchExpiry(
+    expiresAt: Date | null,
+    serverTime: number | null
+  ): void {
     if (!expiresAt || Number.isNaN(expiresAt.getTime())) {
       return;
     }
     const offset =
-      serverTime !== null && Number.isFinite(serverTime) ? serverTime - now() : 0;
+      serverTime !== null && Number.isFinite(serverTime)
+        ? serverTime - now()
+        : 0;
     const msLeft = expiresAt.getTime() - now() - offset;
     if (msLeft <= 0) {
       expire();
@@ -201,12 +292,14 @@ export function createSessionMode(deps: SessionModeDeps): SessionMode {
             return;
           }
           const view = result.view;
-          session.open(
-            view.snapshot,
-            String(view.snapshot.meta["exercise_id"]),
-            view.attempts
-          );
+          sessionExerciseId = String(view.snapshot.meta["exercise_id"]);
+          session.open(view.snapshot, sessionExerciseId, view.attempts);
           watchExpiry(view.expiresAt, result.serverTime);
+          for (const question of view.snapshot.exercise) {
+            if (question.has_image === true) {
+              void loadImage(question.questions_no, question.question_text);
+            }
+          }
         } finally {
           loading = false;
         }

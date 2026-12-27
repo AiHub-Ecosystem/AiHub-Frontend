@@ -5,7 +5,10 @@ import { expect, test, type FrameLocator, type Page } from "@playwright/test";
 
 import type { ExerciseType, Snapshot, SnapshotQuestion } from "../src/types.js";
 
-const version = readFileSync(resolve(__dirname, "..", "VERSION"), "utf8").trim();
+const version = readFileSync(
+  resolve(__dirname, "..", "VERSION"),
+  "utf8"
+).trim();
 const bundleDir = resolve(__dirname, "..", version);
 const bundleOrigin = "http://127.0.0.1:3160";
 const parentOrigin = "http://127.0.0.1:3161";
@@ -13,6 +16,11 @@ const parentOrigin = "http://127.0.0.1:3161";
 const sessionCsp = `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors ${parentOrigin}; base-uri 'none'; form-action 'none'`;
 const token = "test-token-value";
 const exerciseId = "123e4567-e89b-52d3-a456-426614174000";
+/** Minimal valid 1x1 transparent PNG so Chromium decodes it natively. */
+const tinyPng = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+  "base64"
+);
 
 const vectorFile = JSON.parse(
   readFileSync(
@@ -54,12 +62,26 @@ interface FakeApi {
     | { kind: "unsupported" }
     | { kind: "attempt"; correct: number; total: number }
     | {
+        kind: "writing_attempt";
+        status: "verified" | "unverified";
+        aggregate: number | null;
+      }
+    | { kind: "grade"; score: number; feedback: string; status?: 200 | 201 }
+    | {
         kind: "status";
         status: number;
+        code?: string;
+        retryable?: boolean;
         retryAfterSeconds?: number;
         retryAfterMs?: number;
       }
     | { kind: "network" };
+  /** Controls GET /session/questions/:n/image independently of JSON calls. */
+  imageReply:
+    | { kind: "ok"; contentType?: string; body?: Buffer }
+    | { kind: "delayed"; release?: () => void }
+    | { kind: "status"; status: number };
+  attempts: Array<Record<string, unknown>>;
   reset(): void;
 }
 
@@ -67,9 +89,13 @@ function createFakeApi(): FakeApi {
   const api: FakeApi = {
     seen: [],
     next: { kind: "view" },
+    imageReply: { kind: "ok" },
+    attempts: [],
     reset() {
       api.seen.length = 0;
       api.next = { kind: "view" };
+      api.imageReply = { kind: "ok" };
+      api.attempts = [];
     },
   };
   return api;
@@ -83,7 +109,11 @@ function serve(port: number, api: FakeApi): Promise<Server> {
     request.on("data", (chunk: Buffer) => chunks.push(chunk));
     request.on("end", () => {
       const raw = Buffer.concat(chunks).toString("utf8");
-      const send = (status: number, body: unknown, headers: Record<string, string> = {}) => {
+      const send = (
+        status: number,
+        body: unknown,
+        headers: Record<string, string> = {}
+      ) => {
         response.writeHead(status, {
           "Content-Type": "application/json; charset=utf-8",
           "Content-Security-Policy": sessionCsp,
@@ -92,7 +122,52 @@ function serve(port: number, api: FakeApi): Promise<Server> {
         });
         response.end(JSON.stringify(body));
       };
-      if (path === "/session/exercise" || path === "/session/attempts") {
+      if (path && /^\/session\/questions\/\d+\/image$/.test(path)) {
+        api.seen.push({
+          url,
+          ...(typeof request.headers["authorization"] === "string"
+            ? { authorization: request.headers["authorization"] }
+            : {}),
+          body: undefined,
+        });
+        const mode = api.imageReply;
+        const sendImage = () => {
+          if (mode.kind === "status") {
+            send(mode.status, {
+              error: {
+                code: mode.status === 401 ? "UNAUTHORIZED" : "NOT_FOUND",
+                message: "unavailable",
+                request_id: "req-img",
+                retryable: mode.status >= 500,
+              },
+            });
+            return;
+          }
+          const body = mode.kind === "ok" && mode.body ? mode.body : tinyPng;
+          const contentType =
+            mode.kind === "ok" && mode.contentType
+              ? mode.contentType
+              : "image/png";
+          response.writeHead(200, {
+            "Content-Type": contentType,
+            "Content-Security-Policy": sessionCsp,
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+          });
+          response.end(body);
+        };
+        if (mode.kind === "delayed") {
+          mode.release = sendImage;
+          return;
+        }
+        sendImage();
+        return;
+      }
+      if (
+        path === "/session/exercise" ||
+        path === "/session/attempts" ||
+        path === "/session/grades"
+      ) {
         api.seen.push({
           url,
           ...(typeof request.headers["authorization"] === "string"
@@ -119,7 +194,7 @@ function serve(port: number, api: FakeApi): Promise<Server> {
           send(200, {
             data: {
               exercise: {
-                meta: { type: "short_writing", exercise_id: exerciseId },
+                meta: { type: "essay_unknown", exercise_id: exerciseId },
                 exercise: [{ questions_no: 1, question_text: "Write." }],
               },
               attempts: [],
@@ -133,7 +208,14 @@ function serve(port: number, api: FakeApi): Promise<Server> {
           // A destroyed socket makes the browser replay the POST, which would
           // read as two attempts. A 502 marked retryable is one failure whose
           // outcome the bundle cannot read: unknown, so it may retry.
-          send(502, { error: { code: "BAD_GATEWAY", message: "gone", request_id: "req-x", retryable: true } });
+          send(502, {
+            error: {
+              code: "BAD_GATEWAY",
+              message: "gone",
+              request_id: "req-x",
+              retryable: true,
+            },
+          });
           return;
         }
         if (mode.kind === "status") {
@@ -142,22 +224,58 @@ function serve(port: number, api: FakeApi): Promise<Server> {
           const retryAfterMs =
             mode.retryAfterSeconds === undefined
               ? 86_400_000
-              : mode.retryAfterMs ?? mode.retryAfterSeconds * 1000;
+              : (mode.retryAfterMs ?? mode.retryAfterSeconds * 1000);
+          const code =
+            mode.code ??
+            (mode.status === 429 ? "ATTEMPT_LIMIT" : "SESSION_ENDED");
           send(
             mode.status,
             {
               error: {
-                code: mode.status === 429 ? "ATTEMPT_LIMIT" : "SESSION_ENDED",
+                code,
                 message: "no",
                 request_id: "req-1",
-                retryable: mode.status !== 401,
-                ...(mode.status === 429 ? { retry_after_ms: retryAfterMs } : {}),
+                retryable: mode.retryable ?? mode.status !== 401,
+                ...(mode.status === 429
+                  ? { retry_after_ms: retryAfterMs }
+                  : {}),
               },
             },
             mode.retryAfterSeconds
               ? { "Retry-After": String(mode.retryAfterSeconds) }
               : {}
           );
+          return;
+        }
+        if (mode.kind === "grade" && path === "/session/grades") {
+          const parsed =
+            raw === "" ? {} : (JSON.parse(raw) as { question_no?: number });
+          send(mode.status ?? 201, {
+            data: {
+              grade_id: "g1",
+              exercise_id: exerciseId,
+              question_no: parsed.question_no ?? 1,
+              score: mode.score,
+              feedback: mode.feedback,
+              created_at: "2026-12-27T00:00:00.000Z",
+            },
+            meta: { request_id: "req-grade" },
+          });
+          return;
+        }
+        if (mode.kind === "writing_attempt" && path === "/session/attempts") {
+          send(200, {
+            data: {
+              attempt_id: mode.aggregate === null ? "wa-null" : "wa-agg",
+              exercise_id: exerciseId,
+              completed_at: null,
+              server_receipt_time: "2026-12-27T00:00:01Z",
+              status: mode.status,
+              score:
+                mode.aggregate === null ? null : { aggregate: mode.aggregate },
+            },
+            meta: { request_id: "req-wa" },
+          });
           return;
         }
         if (mode.kind === "attempt") {
@@ -180,11 +298,11 @@ function serve(port: number, api: FakeApi): Promise<Server> {
               meta: {
                 type: currentType,
                 exercise_id: exerciseId,
-                instruction: "Choose the right answer.",
+                instruction: currentInstruction,
               },
               exercise: currentExercise,
             },
-            attempts: [],
+            attempts: api.attempts,
             expires_at: new Date(Date.now() + 4 * 60 * 60 * 1000).toISOString(),
           },
           meta: { request_id: "req-0" },
@@ -196,7 +314,8 @@ function serve(port: number, api: FakeApi): Promise<Server> {
       try {
         const body = readFileSync(join(bundleDir, file));
         response.writeHead(200, {
-          "Content-Type": contentTypes[extname(file)] ?? "application/octet-stream",
+          "Content-Type":
+            contentTypes[extname(file)] ?? "application/octet-stream",
           "Content-Security-Policy": sessionCsp,
           "Cache-Control": "no-store, no-transform",
         });
@@ -213,7 +332,16 @@ function serve(port: number, api: FakeApi): Promise<Server> {
 
 /** The exercise the fake API serves, replaced per test. */
 let currentType: ExerciseType = "multiple_choice_single";
+let currentInstruction = "Choose the right answer.";
 let currentExercise: SnapshotQuestion[] = [];
+
+function escapeHtmlAttr(value: string): string {
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;");
+}
 
 const parentHtml = `<!doctype html>
 <body style="margin:0">
@@ -240,11 +368,23 @@ const api = createFakeApi();
 test.beforeAll(async () => {
   bundleServer = await serve(Number(new URL(bundleOrigin).port), api);
   parentServer = createServer((request, response) => {
+    const reqUrl = new URL(request.url ?? "/", parentOrigin);
+    if (reqUrl.pathname === "/bare") {
+      const src = reqUrl.searchParams.get("src") ?? "";
+      response.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+      // Literally only the iframe tag, with no script in the host page.
+      response.end(
+        `<!doctype html><body style="margin:0"><iframe src="${escapeHtmlAttr(src)}" style="width:600px;height:600px"></iframe></body>`
+      );
+      return;
+    }
     response.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
     response.end(parentHtml);
   });
   await new Promise<void>((done) =>
-    parentServer.listen(Number(new URL(parentOrigin).port), "127.0.0.1", () => done())
+    parentServer.listen(Number(new URL(parentOrigin).port), "127.0.0.1", () =>
+      done()
+    )
   );
 });
 
@@ -275,23 +415,35 @@ function sessionUrl(fragment = `#token=${token}`): string {
 }
 
 /** Loads the frame and waits for the bundle's own exercise request. */
-async function openSession(page: Page, url = sessionUrl()): Promise<FrameLocator> {
+async function openSession(
+  page: Page,
+  url = sessionUrl()
+): Promise<FrameLocator> {
   await page.goto(parentOrigin);
   await page.evaluate(
-    (target) => (window as unknown as { loadFrame(url: string): Promise<void> }).loadFrame(target),
+    (target) =>
+      (
+        window as unknown as { loadFrame(url: string): Promise<void> }
+      ).loadFrame(target),
     url
   );
   // The exercise request is the proof the bundle ran; waiting for it keeps a
   // slow first load from being read as a failure.
   await expect
-    .poll(() => api.seen.some((item) => item.url.startsWith("/session/exercise")), {
-      timeout: 15_000,
-    })
+    .poll(
+      () => api.seen.some((item) => item.url.startsWith("/session/exercise")),
+      {
+        timeout: 15_000,
+      }
+    )
     .toBe(true);
   return page.frameLocator("#frame");
 }
 
-function exerciseFor(type: ExerciseType): { type: ExerciseType; exercise: SnapshotQuestion[] } {
+function exerciseFor(type: ExerciseType): {
+  type: ExerciseType;
+  exercise: SnapshotQuestion[];
+} {
   const vector = vectorFile.objective.find((item) => item.type === type)!;
   return {
     type,
@@ -307,7 +459,48 @@ function exerciseFor(type: ExerciseType): { type: ExerciseType; exercise: Snapsh
 function serveExercise(type: ExerciseType): void {
   const chosen = exerciseFor(type);
   currentType = chosen.type;
+  currentInstruction = "Choose the right answer.";
   currentExercise = chosen.exercise;
+}
+
+/** Opens the session inside a host page that contains only the iframe tag. */
+async function openBareSession(
+  page: Page,
+  url = sessionUrl()
+): Promise<FrameLocator> {
+  await page.goto(`${parentOrigin}/bare?src=${encodeURIComponent(url)}`);
+  await expect
+    .poll(
+      () => api.seen.some((item) => item.url.startsWith("/session/exercise")),
+      {
+        timeout: 15_000,
+      }
+    )
+    .toBe(true);
+  return page.frameLocator("iframe");
+}
+
+function serveWriting(
+  type: "short_writing" | "long_writing",
+  options: {
+    hasImage?: boolean;
+    leakExternalUrl?: boolean;
+    attempts?: Array<Record<string, unknown>>;
+  } = {}
+): void {
+  currentType = type;
+  currentInstruction = "Write your answer.";
+  currentExercise = [
+    {
+      questions_no: 1,
+      question_text: "Describe the chart showing water usage.",
+      has_image: options.hasImage ?? false,
+      ...(options.leakExternalUrl
+        ? { question_image: "http://127.0.0.1:3199/should-never-load.png" }
+        : {}),
+    },
+  ];
+  api.attempts = options.attempts ?? [];
 }
 
 /** Checks option A of the first question; the fixture reuses the label later. */
@@ -321,7 +514,13 @@ async function checkFirstOption(view: FrameLocator): Promise<void> {
 /** Clicks Submit and waits for the fake API to have the attempt. */
 async function submitAndWait(view: FrameLocator): Promise<void> {
   await view.getByRole("button", { name: "Submit attempt" }).click();
-  await expect.poll(() => api.seen.filter((item) => item.url.startsWith("/session/attempts")).length).toBe(1);
+  await expect
+    .poll(
+      () =>
+        api.seen.filter((item) => item.url.startsWith("/session/attempts"))
+          .length
+    )
+    .toBe(1);
 }
 
 async function answerFromVector(
@@ -338,11 +537,20 @@ async function answerFromVector(
     }
     const section = view
       .locator("section.question")
-      .filter({ has: view.getByRole("heading", { name: `Question ${questionNo}` }) });
-    if (type === "multiple_choice_single" || type === "multiple_choice_multiple") {
+      .filter({
+        has: view.getByRole("heading", { name: `Question ${questionNo}` }),
+      });
+    if (
+      type === "multiple_choice_single" ||
+      type === "multiple_choice_multiple"
+    ) {
       const options = question.options as Record<string, string>;
       for (const selection of Array.isArray(value) ? value : [value]) {
-        await section.getByLabel(`${String(selection)}. ${options[String(selection)]}`, { exact: true }).check();
+        await section
+          .getByLabel(`${String(selection)}. ${options[String(selection)]}`, {
+            exact: true,
+          })
+          .check();
       }
       continue;
     }
@@ -370,7 +578,9 @@ async function answerFromVector(
       for (const span of spans) {
         const selected = words.flatMap((word, index) => {
           const start = word.index ?? -1;
-          return start >= span.start && start + word[0].length <= span.end ? [index] : [];
+          return start >= span.start && start + word[0].length <= span.end
+            ? [index]
+            : [];
         });
         await buttons.nth(selected[0]!).click();
         await buttons.nth(selected.at(-1)!).click();
@@ -410,7 +620,9 @@ function expectedBody(
 ): Record<string, unknown> {
   const body: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(answers)) {
-    const question = questions.find((item) => String(item.questions_no) === key);
+    const question = questions.find(
+      (item) => String(item.questions_no) === key
+    );
     if (!question) {
       throw new Error(`missing vector question ${key}`);
     }
@@ -426,16 +638,16 @@ function expectedBody(
     }
     if (type === "annotation" && Array.isArray(value)) {
       const words = annotationWords(question.text_for_annotation ?? "");
-      body[key] = (value as Array<{ start: number; end: number }>).map((span) => {
-        const covered = words.filter(
-          (word) => word.start >= span.start && word.end <= span.end
-        );
-        const first = covered[0];
-        const last = covered.at(-1);
-        return first && last
-          ? { start: first.start, end: last.end }
-          : span;
-      });
+      body[key] = (value as Array<{ start: number; end: number }>).map(
+        (span) => {
+          const covered = words.filter(
+            (word) => word.start >= span.start && word.end <= span.end
+          );
+          const first = covered[0];
+          const last = covered.at(-1);
+          return first && last ? { start: first.start, end: last.end } : span;
+        }
+      );
       continue;
     }
     body[key] = value;
@@ -444,14 +656,21 @@ function expectedBody(
 }
 
 for (const vector of vectorFile.objective) {
-  for (const attempt of vector.attempts.filter((item) => item.expect.error === undefined)) {
-    test(`opens and completes ${vector.type}: ${attempt.name}`, async ({ page }) => {
+  for (const attempt of vector.attempts.filter(
+    (item) => item.expect.error === undefined
+  )) {
+    test(`opens and completes ${vector.type}: ${attempt.name}`, async ({
+      page,
+    }) => {
       api.reset();
       serveExercise(vector.type);
       const view = await openSession(page);
-      await expect(view.locator("#app")).toContainText("Choose the right answer.", {
-        timeout: 10_000,
-      });
+      await expect(view.locator("#app")).toContainText(
+        "Choose the right answer.",
+        {
+          timeout: 10_000,
+        }
+      );
       const questions = exerciseFor(vector.type).exercise;
       await answerFromVector(view, vector.type, questions, attempt.answers);
       api.next = {
@@ -464,12 +683,16 @@ for (const vector of vectorFile.objective) {
       await expect(view.getByRole("status")).toHaveText(
         `${attempt.expect.correct_count}/${attempt.expect.total} correct`
       );
-      const [call] = api.seen.filter((item) => item.url.startsWith("/session/attempts"));
+      const [call] = api.seen.filter((item) =>
+        item.url.startsWith("/session/attempts")
+      );
       expect(call!.authorization).toBe(`Bearer ${token}`);
       expect(call!.idempotencyKey).toBeTruthy();
       expect(call!.url).not.toContain(token);
       // The body carries the answers and nothing else.
-      expect(Object.keys(call!.body as Record<string, unknown>)).toEqual(["answers"]);
+      expect(Object.keys(call!.body as Record<string, unknown>)).toEqual([
+        "answers",
+      ]);
       expect(call!.body).toEqual({
         answers: expectedBody(vector.type, questions, attempt.answers),
       });
@@ -477,7 +700,9 @@ for (const vector of vectorFile.objective) {
   }
 }
 
-test("keeps the fragment in place, so a reload reopens the exercise", async ({ page }) => {
+test("keeps the fragment in place, so a reload reopens the exercise", async ({
+  page,
+}) => {
   api.reset();
   serveExercise("multiple_choice_single");
   const view = await openSession(page);
@@ -497,12 +722,17 @@ test("keeps the fragment in place, so a reload reopens the exercise", async ({ p
   await expect.poll(frameUrl).toContain(`#token=${token}`);
 });
 
-test("a missing token shows a clear load error and never falls back", async ({ page }) => {
+test("a missing token shows a clear load error and never falls back", async ({
+  page,
+}) => {
   api.reset();
   serveExercise("multiple_choice_single");
   await page.goto(parentOrigin);
   await page.evaluate(
-    (url) => (window as unknown as { loadFrame(url: string): Promise<void> }).loadFrame(url),
+    (url) =>
+      (
+        window as unknown as { loadFrame(url: string): Promise<void> }
+      ).loadFrame(url),
     sessionUrl("#token=")
   );
   const view = page.frameLocator("#frame");
@@ -510,26 +740,26 @@ test("a missing token shows a clear load error and never falls back", async ({ p
   expect(api.seen).toHaveLength(0);
   // Setting a valid session URL changes only the fragment, so hashchange must
   // already be registered for recovery to work.
-  await page.evaluate(
-    (url) => {
-      const frame = document.getElementById("frame") as HTMLIFrameElement;
-      frame.src = url;
-    },
-    sessionUrl()
-  );
+  await page.evaluate((url) => {
+    const frame = document.getElementById("frame") as HTMLIFrameElement;
+    frame.src = url;
+  }, sessionUrl());
   await expect(view.locator("#app")).toContainText("Choose the right answer.", {
     timeout: 15_000,
   });
   await expect
     .poll(
       () =>
-        api.seen.filter((item) => item.url.startsWith("/session/exercise")).length,
+        api.seen.filter((item) => item.url.startsWith("/session/exercise"))
+          .length,
       { timeout: 15_000 }
     )
     .toBe(1);
 });
 
-test("an expired session keeps the answers and asks the learner to reopen", async ({ page }) => {
+test("an expired session keeps the answers and asks the learner to reopen", async ({
+  page,
+}) => {
   api.reset();
   serveExercise("multiple_choice_single");
   const view = await openSession(page);
@@ -543,12 +773,22 @@ test("an expired session keeps the answers and asks the learner to reopen", asyn
     .locator("section.question")
     .filter({ has: view.getByRole("heading", { name: "Question 1" }) });
   await expect(first.getByLabel("A. is", { exact: true })).toBeChecked();
-  await expect(view.getByRole("button", { name: "Submit attempt" })).toBeVisible();
+  await expect(
+    view.getByRole("button", { name: "Submit attempt" })
+  ).toBeVisible();
   await view.getByRole("button", { name: "Submit attempt" }).click();
-  await expect.poll(() => api.seen.filter((item) => item.url.startsWith("/session/attempts")).length).toBe(1);
+  await expect
+    .poll(
+      () =>
+        api.seen.filter((item) => item.url.startsWith("/session/attempts"))
+          .length
+    )
+    .toBe(1);
 });
 
-test("a failed submit retried with the same answers reuses its key", async ({ page }) => {
+test("a failed submit retried with the same answers reuses its key", async ({
+  page,
+}) => {
   api.reset();
   serveExercise("multiple_choice_single");
   const view = await openSession(page);
@@ -556,14 +796,18 @@ test("a failed submit retried with the same answers reuses its key", async ({ pa
   await checkFirstOption(view);
   api.next = { kind: "network" };
   await view.getByRole("button", { name: "Submit attempt" }).click();
-  await expect(view.getByRole("status")).toContainText(/could not reach|try again/i);
+  await expect(view.getByRole("status")).toContainText(
+    /could not reach|try again/i
+  );
   const afterFailure = api.seen.filter((item) =>
     item.url.startsWith("/session/attempts")
   );
   api.next = { kind: "attempt", correct: 1, total: 1 };
   await view.getByRole("button", { name: "Submit attempt" }).click();
   await expect(view.getByRole("status")).toContainText("1/1 correct");
-  const attempts = api.seen.filter((item) => item.url.startsWith("/session/attempts"));
+  const attempts = api.seen.filter((item) =>
+    item.url.startsWith("/session/attempts")
+  );
   expect(afterFailure).toHaveLength(1);
   expect(attempts).toHaveLength(2);
   expect(attempts[1]!.idempotencyKey).toBe(afterFailure[0]!.idempotencyKey);
@@ -577,7 +821,10 @@ test("a failed load offers a button that tries again", async ({ page }) => {
   api.next = { kind: "load_failed" };
   await page.goto(parentOrigin);
   await page.evaluate(
-    (url) => (window as unknown as { loadFrame(url: string): Promise<void> }).loadFrame(url),
+    (url) =>
+      (
+        window as unknown as { loadFrame(url: string): Promise<void> }
+      ).loadFrame(url),
     sessionUrl()
   );
   const failed = page.frameLocator("#frame");
@@ -588,12 +835,17 @@ test("a failed load offers a button that tries again", async ({ page }) => {
   await expect(view.locator("#app")).toContainText("Choose the right answer.");
 });
 
-test("an unsupported exercise type says it cannot be opened here", async ({ page }) => {
+test("an unsupported exercise type says it cannot be opened here", async ({
+  page,
+}) => {
   api.reset();
   api.next = { kind: "unsupported" };
   await page.goto(parentOrigin);
   await page.evaluate(
-    (url) => (window as unknown as { loadFrame(url: string): Promise<void> }).loadFrame(url),
+    (url) =>
+      (
+        window as unknown as { loadFrame(url: string): Promise<void> }
+      ).loadFrame(url),
     sessionUrl()
   );
   const view = page.frameLocator("#frame");
@@ -603,7 +855,9 @@ test("an unsupported exercise type says it cannot be opened here", async ({ page
   await expect(view.getByRole("button", { name: "Try again" })).toHaveCount(0);
 });
 
-test("a rate limit says how long to wait, in plain English", async ({ page }) => {
+test("a rate limit says how long to wait, in plain English", async ({
+  page,
+}) => {
   api.reset();
   serveExercise("multiple_choice_single");
   const view = await openSession(page);
@@ -620,35 +874,38 @@ test("a rate limit says how long to wait, in plain English", async ({ page }) =>
   await expect(status).not.toContainText("ATTEMPT_LIMIT");
 });
 
-test("ignores a parent init and sends only resize and attempt.completed", async ({ page }) => {
+test("ignores a parent init and sends only resize and attempt.completed", async ({
+  page,
+}) => {
   api.reset();
   serveExercise("multiple_choice_single");
   const view = await openSession(page);
   await expect(view.locator("#app")).toContainText("Choose the right answer.");
-  await page.evaluate(
-    (origin) => {
-      const frame = document.getElementById("frame") as HTMLIFrameElement;
-      frame.contentWindow!.postMessage(
-        {
-          protocol: "wispace-micro",
-          version: 1,
-          type: "init",
-          message_id: "11111111-1111-4111-8111-111111111111",
-          revision: 1,
-          payload: {
-            data: {
-              meta: { type: "multiple_choice_single", instruction: "HIJACK" },
-              exercise: [
-                { questions_no: 1, question_text: "HIJACK", options: { A: "HIJACK" } },
-              ],
-            },
+  await page.evaluate((origin) => {
+    const frame = document.getElementById("frame") as HTMLIFrameElement;
+    frame.contentWindow!.postMessage(
+      {
+        protocol: "wispace-micro",
+        version: 1,
+        type: "init",
+        message_id: "11111111-1111-4111-8111-111111111111",
+        revision: 1,
+        payload: {
+          data: {
+            meta: { type: "multiple_choice_single", instruction: "HIJACK" },
+            exercise: [
+              {
+                questions_no: 1,
+                question_text: "HIJACK",
+                options: { A: "HIJACK" },
+              },
+            ],
           },
         },
-        origin
-      );
-    },
-    bundleOrigin
-  );
+      },
+      origin
+    );
+  }, bundleOrigin);
   await expect(view.locator("#app")).not.toContainText("HIJACK");
   await checkFirstOption(view);
   api.next = { kind: "attempt", correct: 1, total: 1 };
@@ -658,15 +915,18 @@ test("ignores a parent init and sends only resize and attempt.completed", async 
   // The whole set the host receives: no `ready`, and nothing else.
   const types = [...new Set(after.map((item) => String(item["type"])))].sort();
   expect(types).toEqual(["attempt.completed", "resize"]);
-  const completed = after.filter((item) => item["type"] === "attempt.completed");
+  const completed = after.filter(
+    (item) => item["type"] === "attempt.completed"
+  );
   expect(completed).toHaveLength(1);
-  expect(Object.keys(completed[0]!.payload as Record<string, unknown>)).toEqual([
-    "exercise_id",
-    "attempt_id",
-  ]);
+  expect(Object.keys(completed[0]!.payload as Record<string, unknown>)).toEqual(
+    ["exercise_id", "attempt_id"]
+  );
 });
 
-test("a new session URL in the same frame reopens the exercise", async ({ page }) => {
+test("a new session URL in the same frame reopens the exercise", async ({
+  page,
+}) => {
   api.reset();
   serveExercise("multiple_choice_single");
   const first = await openSession(page);
@@ -677,27 +937,30 @@ test("a new session URL in the same frame reopens the exercise", async ({ page }
   expect(loadsBefore).toBe(1);
   // Two session URLs differ only in the fragment, so only the hash change
   // tells the frame that a new exercise arrived.
-  await page.evaluate(
-    (url) => {
-      const frame = document.getElementById("frame") as HTMLIFrameElement;
-      frame.src = url;
-    },
-    sessionUrl("#token=second-token-value")
+  await page.evaluate((url) => {
+    const frame = document.getElementById("frame") as HTMLIFrameElement;
+    frame.src = url;
+  }, sessionUrl("#token=second-token-value"));
+  await expect(first.locator("#app")).toContainText(
+    "Choose the right answer.",
+    {
+      timeout: 15_000,
+    }
   );
-  await expect(first.locator("#app")).toContainText("Choose the right answer.", {
-    timeout: 15_000,
-  });
   // The document reloaded, so the exercise was fetched again.
   await expect
     .poll(
       () =>
-        api.seen.filter((item) => item.url.startsWith("/session/exercise")).length,
+        api.seen.filter((item) => item.url.startsWith("/session/exercise"))
+          .length,
       { timeout: 15_000 }
     )
     .toBe(2);
 });
 
-test("never puts the token in a message, a request URL or the page text", async ({ page }) => {
+test("never puts the token in a message, a request URL or the page text", async ({
+  page,
+}) => {
   api.reset();
   serveExercise("multiple_choice_single");
   const view = await openSession(page);
@@ -717,4 +980,243 @@ test("never puts the token in a message, a request URL or the page text", async 
   expect(frameText).not.toContain(token);
 });
 
+test("bare iframe grades short_writing and long_writing, retries with the same key, and shows writing totals", async ({
+  page,
+}) => {
+  for (const type of ["short_writing", "long_writing"] as const) {
+    api.reset();
+    serveWriting(type, {
+      attempts: [
+        {
+          attempt_id: "old-1",
+          completed_at: null,
+          server_receipt_time: "2026-12-26T00:00:01Z",
+          status: "verified",
+          score: { aggregate: 7.7 },
+        },
+        {
+          attempt_id: "old-2",
+          completed_at: null,
+          server_receipt_time: "2026-12-26T00:00:02Z",
+          status: "unverified",
+          score: null,
+        },
+      ],
+    });
+    const view = await openBareSession(page);
+    await expect(page.locator("script")).toHaveCount(0);
+    await expect(view.locator("#app")).toContainText("Write your answer.");
+    await expect(view.locator("#history")).toContainText("Average score: 7.7");
+    await expect(view.locator("#history")).toContainText(
+      "Not fully graded yet"
+    );
 
+    const box = view.getByRole("textbox", { name: "Answer for question 1" });
+    await box.fill("Water use rose sharply.");
+    api.next = { kind: "network" };
+    await view.getByRole("button", { name: "Grade answer" }).click();
+    await expect(view.getByRole("status")).toContainText(
+      /could not|try again/i
+    );
+    const failedCalls = api.seen.filter(
+      (item) => item.url === "/session/grades"
+    );
+    expect(failedCalls).toHaveLength(1);
+
+    api.next = {
+      kind: "grade",
+      score: 8,
+      feedback:
+        "**Strengths:**\n- Clear trend.\n- <img src=x onerror=alert(1)>",
+      status: type === "short_writing" ? 201 : 200,
+    };
+    await view.getByRole("button", { name: "Grade answer" }).click();
+    await expect(view.getByRole("status")).toHaveText(
+      "Question 1 graded. Score: 8"
+    );
+    const feedback = view.locator("section.question .feedback");
+    await expect(feedback.locator("strong")).toHaveText([
+      "Score: 8",
+      "Strengths:",
+    ]);
+    await expect(feedback.getByRole("listitem")).toHaveText([
+      "Clear trend.",
+      "<img src=x onerror=alert(1)>",
+    ]);
+    await expect(feedback.locator("img")).toHaveCount(0);
+
+    const gradeCalls = api.seen.filter(
+      (item) => item.url === "/session/grades"
+    );
+    expect(gradeCalls).toHaveLength(2);
+    expect(gradeCalls[1]!.idempotencyKey).toBe(failedCalls[0]!.idempotencyKey);
+    expect(gradeCalls[1]!.authorization).toBe(`Bearer ${token}`);
+    expect(gradeCalls[1]!.url).not.toContain(token);
+    expect(gradeCalls[1]!.body).toEqual({
+      question_no: 1,
+      user_answer: "Water use rose sharply.",
+    });
+
+    await box.fill("Water use rose sharply in cities.");
+    await view.getByRole("button", { name: "Grade answer" }).click();
+    await expect
+      .poll(
+        () => api.seen.filter((item) => item.url === "/session/grades").length
+      )
+      .toBe(3);
+    const thirdKey = api.seen.filter(
+      (item) => item.url === "/session/grades"
+    )[2]!.idempotencyKey;
+    expect(thirdKey).not.toBe(gradeCalls[1]!.idempotencyKey);
+
+    api.next = {
+      kind: "writing_attempt",
+      status: "unverified",
+      aggregate: null,
+    };
+    await view.getByRole("button", { name: "Submit attempt" }).click();
+    await expect(view.getByRole("status")).toHaveText("Not fully graded yet");
+    await expect(feedback).toBeVisible();
+    expect(await view.locator("body").innerText()).not.toContain(token);
+  }
+});
+
+test("bare iframe shows grade limit wait time and quota message while keeping the typed answer", async ({
+  page,
+}) => {
+  api.reset();
+  serveWriting("short_writing");
+  const view = await openBareSession(page);
+  const box = view.getByRole("textbox", { name: "Answer for question 1" });
+  await box.fill("My saved draft.");
+
+  api.next = {
+    kind: "status",
+    status: 429,
+    code: "RATE_LIMITED",
+    retryAfterSeconds: 3600,
+  };
+  await view.getByRole("button", { name: "Grade answer" }).click();
+  const status = view.getByRole("status");
+  await expect(status).toContainText("Too many requests right now.");
+  await expect(status).toContainText("60 minutes");
+  await expect(status).not.toContainText("429");
+  await expect(status).not.toContainText("RATE_LIMITED");
+  await expect(box).toHaveValue("My saved draft.");
+
+  api.next = {
+    kind: "status",
+    status: 429,
+    code: "QUOTA_EXCEEDED",
+    retryable: false,
+    retryAfterMs: 0,
+  };
+  await view.getByRole("button", { name: "Grade answer" }).click();
+  await expect(status).toContainText(/quota/i);
+  await expect(status).not.toContainText("QUOTA_EXCEEDED");
+  await expect(status).not.toContainText(/too many attempts/i);
+  await expect(box).toHaveValue("My saved draft.");
+});
+
+test("bare iframe stops grading and submitting on 401 while keeping the typed answer", async ({
+  page,
+}) => {
+  api.reset();
+  serveWriting("short_writing");
+  const view = await openBareSession(page);
+  const box = view.getByRole("textbox", { name: "Answer for question 1" });
+  await box.fill("Keep this answer.");
+
+  api.next = { kind: "status", status: 401 };
+  await view.getByRole("button", { name: "Grade answer" }).click();
+  await expect(view.getByRole("status")).toContainText(/reopen the exercise/i);
+  await expect(box).toHaveValue("Keep this answer.");
+
+  await view.getByRole("button", { name: "Grade answer" }).click();
+  await view.getByRole("button", { name: "Submit attempt" }).click();
+  expect(
+    api.seen.filter((item) => item.url === "/session/grades")
+  ).toHaveLength(1);
+  expect(
+    api.seen.filter((item) => item.url === "/session/attempts")
+  ).toHaveLength(0);
+});
+
+test("bare iframe loads question image independently as a data URL without external requests", async ({
+  page,
+}) => {
+  api.reset();
+  const externalRequests: string[] = [];
+  page.on("request", (request) => {
+    const url = request.url();
+    if (
+      !url.startsWith(bundleOrigin) &&
+      !url.startsWith(parentOrigin) &&
+      !url.startsWith("data:")
+    ) {
+      externalRequests.push(url);
+    }
+  });
+  serveWriting("short_writing", { hasImage: true, leakExternalUrl: true });
+  const delayed: { kind: "delayed"; release?: () => void } = {
+    kind: "delayed",
+  };
+  api.imageReply = delayed;
+
+  const view = await openBareSession(page);
+  await expect(view.locator("#app")).toContainText("Write your answer.");
+  await expect(view.locator(".question-image")).toContainText("Loading image…");
+  // Answering works before the slow image resolves.
+  const box = view.getByRole("textbox", { name: "Answer for question 1" });
+  await box.fill("Typing while image loads.");
+  await expect(box).toHaveValue("Typing while image loads.");
+
+  await expect.poll(() => delayed.release).toBeDefined();
+  delayed.release!();
+
+  const img = view.locator("section.question img");
+  await expect(img).toBeVisible();
+  const src = await img.getAttribute("src");
+  expect(src).toMatch(/^data:image\/png;base64,/);
+  await expect(img).toHaveAttribute(
+    "alt",
+    "Describe the chart showing water usage."
+  );
+  const imageCalls = api.seen.filter(
+    (item) => item.url === "/session/questions/1/image"
+  );
+  expect(imageCalls).toHaveLength(1);
+  expect(imageCalls[0]!.authorization).toBe(`Bearer ${token}`);
+  expect(imageCalls[0]!.url).not.toContain(token);
+  expect(externalRequests).toEqual([]);
+});
+
+test("bare iframe shows a placeholder for failed images and still allows answering", async ({
+  page,
+}) => {
+  for (const imageReply of [
+    { kind: "status" as const, status: 404 },
+    {
+      kind: "ok" as const,
+      contentType: "image/svg+xml",
+      body: Buffer.from("<svg/>"),
+    },
+  ]) {
+    api.reset();
+    serveWriting("short_writing", { hasImage: true });
+    api.imageReply = imageReply;
+
+    const view = await openBareSession(page);
+    await expect(view.locator(".question-image")).toContainText(
+      "Image unavailable."
+    );
+    await expect(view.locator("section.question img")).toHaveCount(0);
+    const box = view.getByRole("textbox", { name: "Answer for question 1" });
+    await box.fill("Answer despite missing chart.");
+    api.next = { kind: "grade", score: 6, feedback: "Good attempt." };
+    await view.getByRole("button", { name: "Grade answer" }).click();
+    await expect(view.getByRole("status")).toHaveText(
+      "Question 1 graded. Score: 6"
+    );
+  }
+});
