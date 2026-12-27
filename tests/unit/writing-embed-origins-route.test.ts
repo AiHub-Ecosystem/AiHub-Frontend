@@ -105,6 +105,36 @@ describe("Writing iframe origin BFF", () => {
     );
   });
 
+  it("allows removal of a legacy origin while bounding the query value", async () => {
+    auth.authenticatedAihubFetch.mockResolvedValue(
+      Response.json({
+        data: { ...item, origins: ["https://legacy.example.com/old-path"] },
+        meta,
+      })
+    );
+    const response = await DELETE(
+      req(
+        "DELETE",
+        undefined,
+        "http://x/app/api/organizations/org-1/writing-embed-origins?environment=sandbox&origin=https%3A%2F%2Flegacy.example.com%2Fold-path"
+      ),
+      context()
+    );
+    expect(response.status).toBe(200);
+    expect(auth.authenticatedAihubFetch.mock.calls[0]?.[2]).toContain(
+      "origin=https%3A%2F%2Flegacy.example.com%2Fold-path"
+    );
+    const tooLong = await DELETE(
+      req(
+        "DELETE",
+        undefined,
+        `http://x/app/api/organizations/org-1/writing-embed-origins?environment=sandbox&origin=${"a".repeat(2049)}`
+      ),
+      context()
+    );
+    expect(tooLong.status).toBe(400);
+  });
+
   it("blocks cross-origin requests, invalid origins, and Sandbox Organization access", async () => {
     auth.originIsAllowed.mockReturnValue(false);
     expect(

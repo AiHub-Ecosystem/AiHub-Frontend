@@ -115,6 +115,7 @@ let organizationConfig = {
   writingEmbedOriginsUnavailable: false,
   writingEmbedOriginRefusal: false,
   writingEmbedOriginLimit: false,
+  writingEmbedOriginDeleteFailure: false,
   identityConfigs: {},
 };
 // Manual `npm run dev:e2e` sessions have no test to seed the roster. With
@@ -584,6 +585,7 @@ const server = createServer(async (request, response) => {
       writingEmbedOriginsUnavailable: false,
       writingEmbedOriginRefusal: false,
       writingEmbedOriginLimit: false,
+      writingEmbedOriginDeleteFailure: false,
       identityConfigs: {},
     };
     uncertainCreationUsed = false;
@@ -976,6 +978,12 @@ const server = createServer(async (request, response) => {
       );
       if (!target || !origin) {
         sendJson(response, 400, { error: { code: "INVALID_REQUEST" } });
+        return;
+      }
+      if (organizationConfig.writingEmbedOriginDeleteFailure) {
+        sendJson(response, 503, {
+          error: { code: "DATABASE_UNAVAILABLE", message: "private detail" },
+        });
         return;
       }
       target.origins = target.origins.filter((item) => item !== origin);

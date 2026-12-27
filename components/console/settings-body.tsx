@@ -223,9 +223,8 @@ export function SettingsBody({
   if (!roster) return <RosterUnavailable />;
   if (!organization) return null;
   const base = organizationBase(organization.id);
-  const manager =
-    organization.status === "active" &&
-    ["owner", "admin"].includes(organization.membershipRole);
+  const auditAllowed = ["owner", "admin"].includes(organization.membershipRole);
+  const embedOriginsAllowed = organization.status === "active" && auditAllowed;
 
   return (
     <ConsoleShell
@@ -242,7 +241,7 @@ export function SettingsBody({
         >
           Chung
         </Link>
-        {manager && (
+        {auditAllowed && (
           <Link
             aria-current={tab === "audit" ? "page" : undefined}
             href={`${base}/settings?tab=audit`}
@@ -250,7 +249,7 @@ export function SettingsBody({
             Audit log
           </Link>
         )}
-        {manager && (
+        {embedOriginsAllowed && (
           <Link
             aria-current={tab === "writing-embed-origins" ? "page" : undefined}
             href={`${base}/settings?tab=writing-embed-origins`}
@@ -259,9 +258,9 @@ export function SettingsBody({
           </Link>
         )}
       </nav>
-      {tab === "audit" && manager ? (
+      {tab === "audit" && auditAllowed ? (
         <AuditLog organization={organization} />
-      ) : tab === "writing-embed-origins" && manager ? (
+      ) : tab === "writing-embed-origins" && embedOriginsAllowed ? (
         <WritingEmbedOriginsBody organizationId={organization.id} />
       ) : (
         <General organization={organization} />

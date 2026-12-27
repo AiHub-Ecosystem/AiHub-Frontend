@@ -129,11 +129,7 @@ export async function DELETE(request: Request, context: RouteContext) {
   const query = new URL(request.url).searchParams;
   const selectedEnvironment = query.get("environment");
   const origin = query.get("origin");
-  if (
-    !environment(selectedEnvironment) ||
-    !origin ||
-    !validWritingEmbedOrigin(origin, selectedEnvironment)
-  )
+  if (!environment(selectedEnvironment) || !origin || origin.length > 2048)
     return Response.json(
       { error: { code: "INVALID_REQUEST" } },
       { status: 400, headers: apiKeyNoStore }

@@ -24,12 +24,12 @@ function errorCode(value: unknown) {
 
 function refusal(status: number, code: string) {
   if (code === "ORGANIZATION_CREATION_LIMIT_REACHED")
-    return "Organization đã đạt giới hạn số origin.";
+    return "Organization đã đạt giới hạn 20 địa chỉ trang cho môi trường này.";
   if (status === 400 || code === "INVALID_REQUEST")
-    return "Origin không hợp lệ. Hãy kiểm tra định dạng được hướng dẫn bên dưới.";
+    return "Địa chỉ trang không hợp lệ. Hãy kiểm tra định dạng được hướng dẫn bên dưới.";
   if (status === 403)
-    return "Bạn không có quyền thay đổi origin của Organization này.";
-  if (status === 404) return "Không tìm thấy Organization hoặc origin.";
+    return "Bạn không có quyền thay đổi địa chỉ trang của Organization này.";
+  if (status === 404) return "Không tìm thấy Organization hoặc địa chỉ trang.";
   return "AIHUB chưa thể lưu thay đổi. Vui lòng thử lại sau.";
 }
 
@@ -56,7 +56,11 @@ export function WritingEmbedOriginsBody({
     origin: string;
   } | null>(null);
   const [removing, setRemoving] = useState(false);
-  const removeButton = useRef<HTMLButtonElement>(null);
+  const removeFocusTarget = useRef<HTMLElement | null>(null);
+  const [removeError, setRemoveError] = useState("");
+  const environmentHeadings = useRef<
+    Partial<Record<WritingEmbedEnvironment, HTMLHeadingElement>>
+  >({});
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -69,7 +73,9 @@ export function WritingEmbedOriginsBody({
       if (!parsed) throw new Error("invalid response");
       setConfigurations(parsed.configurations);
     } catch {
-      setLoadError("Không thể tải danh sách origin lúc này. Vui lòng thử lại.");
+      setLoadError(
+        "Không thể tải danh sách địa chỉ trang lúc này. Vui lòng thử lại."
+      );
     } finally {
       setLoading(false);
     }
@@ -94,13 +100,13 @@ export function WritingEmbedOriginsBody({
         setInputs((current) => ({ ...current, [environment]: suggestion }));
         setFeedback((current) => ({
           ...current,
-          [environment]: `Đã rút gọn thành origin: ${suggestion}. Kiểm tra rồi chọn Thêm origin để lưu.`,
+          [environment]: `Đã rút gọn thành địa chỉ trang: ${suggestion}. Kiểm tra rồi chọn Thêm địa chỉ trang để lưu.`,
         }));
       } else {
         setFeedback((current) => ({
           ...current,
           [environment]:
-            "Origin không hợp lệ. Dùng HTTPS, không có path hoặc wildcard; localhost HTTP chỉ dùng được trong Sandbox.",
+            "Địa chỉ trang không hợp lệ. Dùng HTTPS, không có đường dẫn hoặc dấu *; localhost HTTP chỉ dùng được trong Sandbox.",
         }));
       }
       return;
@@ -116,10 +122,7 @@ export function WritingEmbedOriginsBody({
       if (!response.ok) {
         setFeedback((current) => ({
           ...current,
-          [environment]:
-            response.status === 409
-              ? "Organization đã đạt giới hạn 20 origin cho môi trường này."
-              : refusal(response.status, errorCode(body)),
+          [environment]: refusal(response.status, errorCode(body)),
         }));
         return;
       }
@@ -147,7 +150,7 @@ export function WritingEmbedOriginsBody({
       setInputs((current) => ({ ...current, [environment]: "" }));
       setFeedback((current) => ({
         ...current,
-        [environment]: "Đã lưu origin.",
+        [environment]: "Đã lưu địa chỉ trang.",
       }));
     } catch {
       setFeedback((current) => ({
@@ -164,6 +167,7 @@ export function WritingEmbedOriginsBody({
     if (!removeTarget || removing) return;
     const target = removeTarget;
     setRemoving(true);
+    setRemoveError("");
     setFeedback((current) => ({ ...current, [target.environment]: "" }));
     try {
       const query = new URLSearchParams({
@@ -173,6 +177,7 @@ export function WritingEmbedOriginsBody({
       const response = await dpopFetch(`${url}?${query}`, { method: "DELETE" });
       const body = await response.json().catch(() => null);
       if (!response.ok) {
+        setRemoveError(refusal(response.status, errorCode(body)));
         setFeedback((current) => ({
           ...current,
           [target.environment]: refusal(response.status, errorCode(body)),
@@ -188,6 +193,9 @@ export function WritingEmbedOriginsBody({
         config.environment !== target.environment ||
         !Array.isArray(config.origins)
       ) {
+        setRemoveError(
+          "AIHUB trả về dữ liệu không hợp lệ. Hãy tải lại danh sách."
+        );
         setFeedback((current) => ({
           ...current,
           [target.environment]:
@@ -202,10 +210,15 @@ export function WritingEmbedOriginsBody({
       );
       setFeedback((current) => ({
         ...current,
-        [target.environment]: "Đã xóa origin.",
+        [target.environment]: "Đã xóa địa chỉ trang.",
       }));
+      removeFocusTarget.current =
+        environmentHeadings.current[target.environment] ?? null;
       setRemoveTarget(null);
     } catch {
+      setRemoveError(
+        "Không xác nhận được kết quả xóa. Hãy tải lại danh sách trước khi thử lại."
+      );
       setFeedback((current) => ({
         ...current,
         [target.environment]:
@@ -221,14 +234,16 @@ export function WritingEmbedOriginsBody({
       <div className="cx-chead">
         <div>
           <h2 id="writing-embed-origins-title">Writing iframe</h2>
-          <p>Chỉ các origin đã đăng ký mới có thể mở Writing iframe.</p>
+          <p>Chỉ các địa chỉ trang đã thêm mới có thể mở Writing iframe.</p>
         </div>
       </div>
       <p>
-        Dùng <code>https://host[:port]</code>, không có path, wildcard hoặc dấu
-        chấm cuối. Sandbox có thể dùng{" "}
-        <code>http://localhost:&lt;port&gt;</code>. Mỗi subdomain là một origin
-        riêng.
+        Nhập <strong>địa chỉ trang</strong> nơi bạn nhúng Writing iframe. Mỗi
+        subdomain được tính riêng (origin riêng). Ví dụ đúng:{" "}
+        <code>https://app.example.com</code>. Ví dụ sai:{" "}
+        <code>https://app.example.com/course</code> (có thêm đường dẫn). Dùng
+        HTTPS, không wildcard hoặc dấu chấm cuối. Trong Sandbox, địa chỉ phát
+        triển cục bộ được phép là <code>http://localhost:&lt;port&gt;</code>.
       </p>
       {loadError && (
         <p className="cx-alert cx-alert--err" role="alert">
@@ -237,7 +252,7 @@ export function WritingEmbedOriginsBody({
       )}
       {loading ? (
         <p className="cx-sub" role="status">
-          Đang tải danh sách origin…
+          Đang tải danh sách địa chỉ trang…
         </p>
       ) : (
         configurations.map((configuration) => (
@@ -247,7 +262,14 @@ export function WritingEmbedOriginsBody({
             key={configuration.environment}
             style={{ marginTop: 16 }}
           >
-            <h3 id={`embed-${configuration.environment}`}>
+            <h3
+              id={`embed-${configuration.environment}`}
+              ref={(element) => {
+                environmentHeadings.current[configuration.environment] =
+                  element ?? undefined;
+              }}
+              tabIndex={-1}
+            >
               {LABEL[configuration.environment]}
             </h3>
             {configuration.embed_id && (
@@ -255,7 +277,7 @@ export function WritingEmbedOriginsBody({
                 Embed ID: <code>{configuration.embed_id}</code>
               </p>
             )}
-            <p>Đã dùng {configuration.origins.length}/20 origin</p>
+            <p>Đã dùng {configuration.origins.length}/20 địa chỉ trang</p>
             {configuration.origins.length ? (
               <ul>
                 {configuration.origins.map((origin) => (
@@ -263,23 +285,45 @@ export function WritingEmbedOriginsBody({
                     <code>{origin}</code>{" "}
                     <ConfirmationDialog
                       body={
-                        <p>
-                          Xóa <code>{origin}</code>? Iframe đang mở tại origin
-                          này sẽ ngừng hoạt động ngay lập tức; học viên sẽ mất
-                          câu trả lời chưa gửi.
-                        </p>
+                        <>
+                          <p>
+                            Xóa <code>{origin}</code>? Iframe đang mở tại địa
+                            chỉ này sẽ ngừng chấm bài và gửi câu trả lời. Câu
+                            trả lời học viên đã nhập vẫn hiện trên màn hình
+                            nhưng không thể gửi đi.
+                          </p>
+                          {removeError && (
+                            <p
+                              aria-live="assertive"
+                              className="cx-alert cx-alert--err"
+                              role="alert"
+                            >
+                              {removeError}
+                            </p>
+                          )}
+                        </>
                       }
                       cancelLabel="Giữ lại"
-                      confirmLabel="Xóa origin"
+                      confirmLabel="Xóa địa chỉ trang"
                       destructive
                       onConfirm={remove}
-                      onOpenChange={(open) =>
-                        setRemoveTarget(
-                          open
-                            ? { environment: configuration.environment, origin }
-                            : null
-                        )
-                      }
+                      onOpenChange={(open) => {
+                        if (open) {
+                          removeFocusTarget.current =
+                            document.activeElement instanceof HTMLElement
+                              ? document.activeElement
+                              : (environmentHeadings.current[
+                                  configuration.environment
+                                ] ?? null);
+                          setRemoveError("");
+                          setRemoveTarget({
+                            environment: configuration.environment,
+                            origin,
+                          });
+                        } else {
+                          setRemoveTarget(null);
+                        }
+                      }}
                       open={
                         removeTarget?.environment ===
                           configuration.environment &&
@@ -287,14 +331,13 @@ export function WritingEmbedOriginsBody({
                       }
                       pending={removing}
                       pendingLabel="Đang xóa…"
-                      returnFocusRef={removeButton}
-                      title="Xóa origin?"
+                      returnFocusRef={removeFocusTarget}
+                      title="Xóa địa chỉ trang?"
                       trigger={
                         <button
-                          aria-label={`Xóa ${origin}`}
+                          aria-label={`Xóa địa chỉ trang ${origin}`}
                           className="cx-btn"
                           disabled={busy !== null || removing}
-                          ref={removeButton}
                           type="button"
                         >
                           Xóa
@@ -305,7 +348,7 @@ export function WritingEmbedOriginsBody({
                 ))}
               </ul>
             ) : (
-              <p>Chưa có origin nào.</p>
+              <p>Chưa có địa chỉ trang nào.</p>
             )}
             <form
               onSubmit={(event) => {
@@ -313,30 +356,27 @@ export function WritingEmbedOriginsBody({
                 void save(configuration.environment);
               }}
             >
-              <label htmlFor={`origin-${configuration.environment}`}>
-                Origin {LABEL[configuration.environment]}
-              </label>
-              <div className="cx-inline-form">
-                <input
-                  autoCapitalize="none"
-                  autoComplete="url"
-                  id={`origin-${configuration.environment}`}
-                  inputMode="url"
-                  onChange={(event) =>
-                    setInputs((current) => ({
-                      ...current,
-                      [configuration.environment]: event.target.value,
-                    }))
-                  }
-                  placeholder={
-                    configuration.environment === "sandbox"
-                      ? "https://app.example.com hoặc http://localhost:3000"
-                      : "https://app.example.com"
-                  }
-                  spellCheck={false}
-                  type="text"
-                  value={inputs[configuration.environment]}
-                />
+              <div className="cx-form cx-embed-origin-form">
+                <label className="cx-field">
+                  Địa chỉ trang {LABEL[configuration.environment]}
+                  <input
+                    autoCapitalize="none"
+                    autoComplete="url"
+                    className="cx-inp"
+                    id={`origin-${configuration.environment}`}
+                    inputMode="url"
+                    onChange={(event) =>
+                      setInputs((current) => ({
+                        ...current,
+                        [configuration.environment]: event.target.value,
+                      }))
+                    }
+                    placeholder="https://app.example.com"
+                    spellCheck={false}
+                    type="text"
+                    value={inputs[configuration.environment]}
+                  />
+                </label>
                 <button
                   className="cx-btn cx-btn--p"
                   disabled={busy !== null || loading}
@@ -344,13 +384,14 @@ export function WritingEmbedOriginsBody({
                 >
                   {busy === configuration.environment
                     ? "Đang lưu…"
-                    : "Thêm origin"}
+                    : "Thêm địa chỉ trang"}
                 </button>
               </div>
               {inputs[configuration.environment] && (
-                <p>
-                  Sẽ lưu: <code>{inputs[configuration.environment]}</code>
-                </p>
+                <NormalizedOrigin
+                  environment={configuration.environment}
+                  value={inputs[configuration.environment]}
+                />
               )}
               {feedback[configuration.environment] && (
                 <p
@@ -377,4 +418,26 @@ export function WritingEmbedOriginsBody({
       </button>
     </section>
   );
+}
+
+function NormalizedOrigin({
+  environment,
+  value,
+}: {
+  environment: WritingEmbedEnvironment;
+  value: string;
+}) {
+  const entered = value.trim();
+  const suggestion = validWritingEmbedOrigin(entered, environment)
+    ? entered
+    : writingEmbedOriginSuggestion(entered);
+  const normalized =
+    suggestion && validWritingEmbedOrigin(suggestion, environment)
+      ? suggestion
+      : null;
+  return normalized ? (
+    <p>
+      Sẽ lưu: <code>{normalized}</code>
+    </p>
+  ) : null;
 }

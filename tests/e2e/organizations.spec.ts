@@ -105,6 +105,15 @@ test("an empty roster routes to the organizations list", async ({
   await expect(page.getByText("Chưa có Organization production")).toBeVisible();
 });
 
+test("a suspended admin keeps the audit log", async ({ page, request }) => {
+  await setup(request, [
+    org("audit-suspended", "Audit Suspended", "admin", "suspended"),
+  ]);
+  await signIn(page);
+  await page.goto("/app/console/orgs/audit-suspended/settings?tab=audit");
+  await expect(page.getByRole("heading", { name: "Audit log" })).toBeVisible();
+});
+
 test("a new account can call the Playground in its Sandbox at once", async ({
   page,
   request,

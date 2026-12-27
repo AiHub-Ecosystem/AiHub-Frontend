@@ -17,6 +17,7 @@ type Options = {
   unavailable?: boolean;
   refusal?: boolean;
   limit?: boolean;
+  deleteFailure?: boolean;
 };
 
 async function setup(request: APIRequestContext, options: Options = {}) {
@@ -27,6 +28,7 @@ async function setup(request: APIRequestContext, options: Options = {}) {
     unavailable = false,
     refusal = false,
     limit = false,
+    deleteFailure = false,
   } = options;
   await request.post(`${mockUrl}/__test__/auth/reset`);
   await request.post(`${mockUrl}/__test__/organizations/config`, {
@@ -59,6 +61,7 @@ async function setup(request: APIRequestContext, options: Options = {}) {
       writingEmbedOriginsUnavailable: unavailable,
       writingEmbedOriginRefusal: refusal,
       writingEmbedOriginLimit: limit,
+      writingEmbedOriginDeleteFailure: deleteFailure,
     },
   });
 }
@@ -124,47 +127,110 @@ test("owners and admins manage origins; members and unavailable backend stay saf
     ).toBeVisible();
     await expect(page.getByText("embed-prod-e2e")).toBeVisible();
     await expect(page.getByText("embed-e2e")).toBeVisible();
-    await expect(page.getByText("Đã dùng 1/20 origin")).toHaveCount(2);
+    await expect(page.getByText("Đã dùng 1/20 địa chỉ trang")).toHaveCount(2);
     await expect(page.getByText("https://prod.example.com")).toBeVisible();
     await expect(page.getByText("https://sandbox.example.com")).toBeVisible();
-    if (role === "owner") {
-      await page.screenshot({
-        path: "test-results/docs-captures/desktop/console-writing-embed-origins.png",
-        fullPage: true,
-      });
-    }
     if (role === "owner") expect(await violations(page)).toEqual([]);
 
-    const production = page.getByRole("textbox", { name: "Origin Production" });
+    const production = page.getByRole("textbox", {
+      name: "Địa chỉ trang Production",
+    });
     await production.fill("https://new.example.com/path");
-    await page.getByRole("button", { name: "Thêm origin" }).first().click();
     await expect(
-      page.getByText("Đã rút gọn thành origin: https://new.example.com.")
+      page.getByText("Sẽ lưu: https://new.example.com")
     ).toBeVisible();
-    await page.getByRole("button", { name: "Thêm origin" }).first().click();
+    await page
+      .getByRole("button", { name: "Thêm địa chỉ trang" })
+      .first()
+      .click();
+    await expect(
+      page.getByText("Đã rút gọn thành địa chỉ trang: https://new.example.com.")
+    ).toBeVisible();
+    await page
+      .getByRole("button", { name: "Thêm địa chỉ trang" })
+      .first()
+      .click();
     await expect(
       page.getByText("https://new.example.com", { exact: true })
     ).toBeVisible();
-    await page.getByRole("button", { name: "Thêm origin" }).first().click();
-    await expect(page.getByText("Đã lưu origin.")).toBeVisible();
-    await page.getByRole("button", { name: "Thêm origin" }).nth(1).click();
-    await expect(page.getByText(/Origin không hợp lệ/)).toBeVisible();
+    await expect(page.getByText("Đã lưu địa chỉ trang.")).toBeVisible();
+    await production.fill("https://new.example.com");
+    await page
+      .getByRole("button", { name: "Thêm địa chỉ trang" })
+      .first()
+      .click();
+    await expect(page.getByText("Đã lưu địa chỉ trang.")).toBeVisible();
+    await expect(
+      page.getByRole("button", {
+        name: "Xóa địa chỉ trang https://new.example.com",
+      })
+    ).toHaveCount(1);
+    await page
+      .getByRole("button", { name: "Thêm địa chỉ trang" })
+      .nth(1)
+      .click();
+    await expect(page.getByText(/Địa chỉ trang không hợp lệ/)).toBeVisible();
 
-    const sandbox = page.getByRole("textbox", { name: "Origin Sandbox" });
+    const sandbox = page.getByRole("textbox", {
+      name: "Địa chỉ trang Sandbox",
+    });
     await sandbox.fill("http://localhost:3000");
-    await page.getByRole("button", { name: "Thêm origin" }).nth(1).click();
-    await expect(page.getByText("Đã lưu origin.")).toBeVisible();
+    await page
+      .getByRole("button", { name: "Thêm địa chỉ trang" })
+      .nth(1)
+      .click();
+    await expect(page.getByText("Đã lưu địa chỉ trang.")).toBeVisible();
 
     await page
-      .getByRole("button", { name: "Xóa https://new.example.com" })
+      .getByRole("button", {
+        name: "Xóa địa chỉ trang https://new.example.com",
+      })
       .click();
-    const dialog = page.getByRole("alertdialog", { name: "Xóa origin?" });
-    await expect(dialog).toContainText("ngừng hoạt động ngay lập tức");
-    await expect(dialog).toContainText("mất câu trả lời chưa gửi");
-    await dialog.getByRole("button", { name: "Xóa origin" }).click();
+    const dialog = page.getByRole("alertdialog", {
+      name: "Xóa địa chỉ trang?",
+    });
+    await expect(dialog).toContainText("ngừng chấm bài và gửi câu trả lời");
+    await expect(dialog).toContainText(
+      "vẫn hiện trên màn hình nhưng không thể gửi đi"
+    );
+    if (role === "owner") {
+      await request.post(`${mockUrl}/__test__/organizations/config`, {
+        data: { writingEmbedOriginDeleteFailure: true },
+      });
+      await dialog.getByRole("button", { name: "Xóa địa chỉ trang" }).click();
+      await expect(dialog.locator('p[role="alert"]')).toContainText(
+        "AIHUB chưa thể lưu"
+      );
+      await expect(dialog).toBeVisible();
+      await request.post(`${mockUrl}/__test__/organizations/config`, {
+        data: { writingEmbedOriginDeleteFailure: false },
+      });
+    }
+    await dialog.getByRole("button", { name: "Xóa địa chỉ trang" }).click();
     await expect(
-      page.getByRole("button", { name: "Xóa https://new.example.com" })
+      page.getByRole("button", {
+        name: "Xóa địa chỉ trang https://new.example.com",
+      })
     ).toHaveCount(0);
+    await expect(
+      page.getByRole("heading", { name: "Production" })
+    ).toBeFocused();
+    if (role === "owner") {
+      await page
+        .getByRole("button", {
+          name: "Xóa địa chỉ trang https://prod.example.com",
+        })
+        .click();
+      await page
+        .getByRole("alertdialog")
+        .getByRole("button", { name: "Giữ lại" })
+        .click();
+      await expect(
+        page.getByRole("button", {
+          name: "Xóa địa chỉ trang https://prod.example.com",
+        })
+      ).toBeFocused();
+    }
   }
 
   await setup(request, { role: "member" });
@@ -182,7 +248,7 @@ test("owners and admins manage origins; members and unavailable backend stay saf
   await setup(request, { role: "owner", unavailable: true });
   await signIn(page, "owner");
   await expect(page.locator('p[role="alert"]')).toContainText(
-    "Không thể tải danh sách origin"
+    "Không thể tải danh sách địa chỉ trang"
   );
 });
 
@@ -198,22 +264,43 @@ test("the backend limit and refusal are shown", async ({ page, request }) => {
   });
   await signIn(page, "owner");
   await page
-    .getByRole("textbox", { name: "Origin Production" })
+    .getByRole("textbox", { name: "Địa chỉ trang Production" })
     .fill("https://twentyone.example.com");
-  await page.getByRole("button", { name: "Thêm origin" }).first().click();
+  await page
+    .getByRole("button", { name: "Thêm địa chỉ trang" })
+    .first()
+    .click();
   await expect(page.locator('p[role="alert"]')).toContainText(
-    "giới hạn 20 origin"
+    "giới hạn 20 địa chỉ trang"
   );
 
   await setup(request, { refusal: true });
   await page.reload();
   await page
-    .getByRole("textbox", { name: "Origin Production" })
+    .getByRole("textbox", { name: "Địa chỉ trang Production" })
     .fill("https://denied.example.com");
-  await page.getByRole("button", { name: "Thêm origin" }).first().click();
+  await page
+    .getByRole("button", { name: "Thêm địa chỉ trang" })
+    .first()
+    .click();
   await expect(page.locator('p[role="alert"]')).toContainText(
-    "Origin không hợp lệ"
+    "Địa chỉ trang không hợp lệ"
   );
+});
+
+test("suspended owners keep the audit log, while Writing iframe settings stay hidden", async ({
+  page,
+  request,
+}) => {
+  await setup(request, { role: "owner", status: "suspended" });
+  await signIn(page, "owner");
+  await page.goto(`/app/console/orgs/${organizationId}/settings?tab=audit`);
+  await expect(page.getByRole("heading", { name: "Audit log" })).toBeVisible();
+  await expect(
+    page.getByRole("navigation", { name: "Cài đặt" }).getByRole("link", {
+      name: "Writing iframe",
+    })
+  ).toHaveCount(0);
 });
 
 declare global {
