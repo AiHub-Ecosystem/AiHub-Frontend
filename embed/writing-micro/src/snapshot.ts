@@ -70,7 +70,8 @@ function validQuestions(value: unknown): value is SnapshotQuestion[] {
   return true;
 }
 
-function questionsCanRender(
+/** True when every question has what its control needs to be shown. */
+export function questionsCanRender(
   type: ExerciseType,
   questions: SnapshotQuestion[]
 ): boolean {

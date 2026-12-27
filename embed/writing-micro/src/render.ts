@@ -364,7 +364,7 @@ export function renderFeedback(
   }
 }
 
-/** Shows the stored attempts of a standalone exercise; hidden without one. */
+/** Shows the stored attempts of an exercise; hidden when it has no history. */
 export function renderHistory(
   container: HTMLElement,
   attempts: readonly AttemptSummary[] | null
@@ -389,6 +389,10 @@ export function renderHistory(
       `Status: ${attempt.status}`,
       ...(typeof attempt.aggregate === "number"
         ? [`Average score: ${attempt.aggregate}`]
+        : []),
+      // Session mode (ADR-0283 decision 10): the objective total only.
+      ...(attempt.score
+        ? [`${attempt.score.correct_count}/${attempt.score.total} correct`]
         : []),
     ];
     list.append(element("li", parts.join(" · ")));

@@ -320,3 +320,37 @@ describe("standalone Long Writing", () => {
     expect(sent[2]!["idempotency_key"]).toBe(sent[1]!["idempotency_key"]);
   });
 });
+
+describe("relay error text", () => {
+  it("shows the code and the retry advice when the host sends a message", () => {
+    // lib/writing-practice-relay.ts sends `message` too, so the relay mode
+    // must keep `Error: <code>` and its retry advice.
+    const notices: string[] = [];
+    const session = new Session(
+      () => "message-id",
+      {
+        render: () => {},
+        notice: (text) => notices.push(text),
+        feedback: () => {},
+        history: () => {},
+      }
+    );
+    session.accept("init", 1, { data: snapshot("Relay") });
+    session.answer(1, "A");
+    session.grade(1);
+    session.accept(
+      "error",
+      1,
+      {
+        code: "AI_SERVICE_TIMEOUT",
+        message: "The provider took too long.",
+        retryable: true,
+        retry_after_ms: 500,
+      },
+      "message-1"
+    );
+    expect(notices).toContain(
+      "Error: AI_SERVICE_TIMEOUT You can try again. Wait 1s before retrying."
+    );
+  });
+});
