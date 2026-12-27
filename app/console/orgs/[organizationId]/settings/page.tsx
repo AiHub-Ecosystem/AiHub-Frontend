@@ -14,9 +14,13 @@ export default async function OrganizationSettingsPage({
   searchParams,
 }: PageProps<"/console/orgs/[organizationId]/settings">) {
   const { organizationId } = await params;
-  const tab = (await searchParams).tab === "audit" ? "audit" : "general";
+  const selectedTab = (await searchParams).tab;
+  const tab =
+    selectedTab === "audit" || selectedTab === "writing-embed-origins"
+      ? selectedTab
+      : "general";
   await requirePageWebSession(
-    `/console/orgs/${encodeURIComponent(organizationId)}/settings${tab === "audit" ? "?tab=audit" : ""}`
+    `/console/orgs/${encodeURIComponent(organizationId)}/settings${tab === "general" ? "" : `?tab=${tab}`}`
   );
   return <SettingsBody organizationId={organizationId} tab={tab} />;
 }

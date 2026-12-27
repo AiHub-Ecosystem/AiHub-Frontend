@@ -20,8 +20,9 @@ import {
   type OrganizationMembership,
 } from "@/lib/organizations";
 import { isSandboxOrganization } from "@/lib/sandbox-organization";
+import { WritingEmbedOriginsBody } from "@/components/console/writing-embed-origins-body";
 
-export type SettingsTab = "general" | "audit";
+export type SettingsTab = "general" | "audit" | "writing-embed-origins";
 
 const time = (value: string) =>
   new Date(value).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" });
@@ -223,6 +224,7 @@ export function SettingsBody({
   if (!organization) return null;
   const base = organizationBase(organization.id);
   const auditAllowed = ["owner", "admin"].includes(organization.membershipRole);
+  const embedOriginsAllowed = organization.status === "active" && auditAllowed;
 
   return (
     <ConsoleShell
@@ -247,9 +249,19 @@ export function SettingsBody({
             Audit log
           </Link>
         )}
+        {embedOriginsAllowed && (
+          <Link
+            aria-current={tab === "writing-embed-origins" ? "page" : undefined}
+            href={`${base}/settings?tab=writing-embed-origins`}
+          >
+            Writing iframe
+          </Link>
+        )}
       </nav>
       {tab === "audit" && auditAllowed ? (
         <AuditLog organization={organization} />
+      ) : tab === "writing-embed-origins" && embedOriginsAllowed ? (
+        <WritingEmbedOriginsBody organizationId={organization.id} />
       ) : (
         <General organization={organization} />
       )}

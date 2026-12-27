@@ -162,6 +162,8 @@ const AUDIT_ACTION_LABELS: Record<string, string> = {
   "organization.suspended": "tạm ngưng Organization",
   "organization.restored": "khôi phục Organization",
   "organization.identity_config_set": "cấu hình xác thực người dùng",
+  "organization.writing_embed_origin_added": "thêm origin Writing iframe",
+  "organization.writing_embed_origin_removed": "xóa origin Writing iframe",
   "organization.entitlement_granted": "bật dịch vụ",
   "invitation.sent": "gửi lời mời",
   "invitation.resent": "gửi lại lời mời",

@@ -994,6 +994,14 @@ body:has([data-cx]) > footer {
   align-items: end;
   gap: 12px;
 }
+[data-cx] .cx-embed-origin-form {
+  grid-template-columns: minmax(0, 1fr) auto;
+  margin-top: 12px;
+}
+[data-cx] .cx-embed-origin-form .cx-field,
+[data-cx] .cx-embed-origin-form .cx-inp {
+  min-width: 0;
+}
 [data-cx] .cx-alert {
   margin-top: 12px;
   padding: 8px 12px;
@@ -1150,6 +1158,9 @@ body:has([data-cx]) > footer {
   [data-cx] .cx-g2,
   [data-cx] .cx-form {
     grid-template-columns: 1fr;
+  }
+  [data-cx] .cx-embed-origin-form .cx-btn {
+    justify-self: start;
   }
   [data-cx] .cx-kv {
     grid-template-columns: 1fr;

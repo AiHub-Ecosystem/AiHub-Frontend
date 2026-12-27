@@ -89,7 +89,6 @@ export function createContractValidator(document) {
   return ({ method, pathname, status, body, contentType = "" }) => {
     if (pathname === "/health" || pathname.startsWith("/__test__/")) return [];
     if (!pathname.startsWith("/v1/")) return [];
-
     const bytes =
       body == null
         ? Buffer.alloc(0)
