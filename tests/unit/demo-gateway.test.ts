@@ -169,22 +169,6 @@ describe("server-to-server demo headers", () => {
     ).toEqual({ "X-AIHUB-Visitor-IP": "198.51.100.25" });
   });
 
-  it("keeps the configured local mock credential in E2E", () => {
-    vi.stubEnv("NODE_ENV", "production");
-    vi.stubEnv("E2E_TESTING", "1");
-    vi.stubEnv("AIHUB_BASE_URL", mockUrl);
-    vi.stubEnv("AIHUB_PRODUCTION_BASE_URL", mockUrl);
-    vi.stubEnv("AIHUB_PRODUCTION_E2E_MOCK_BASE_URL", mockUrl);
-    vi.stubEnv("AIHUB_WEB_SESSION_CLIENT_SECRET", "e2e-secret");
-
-    expect(
-      demoBffHeaders(new Request("http://localhost:3100"), "production")
-    ).toEqual({
-      "X-AIHUB-Client-Secret": "e2e-secret",
-      "X-AIHUB-Visitor-IP": "127.0.0.1",
-    });
-  });
-
   it("derives trial issuance credential from the selected Production value", () => {
     vi.stubEnv("NODE_ENV", "production");
     vi.stubEnv("AIHUB_BASE_URL", `https://${sandboxHost}`);
@@ -241,6 +225,10 @@ describe("server-to-server demo headers", () => {
     vi.stubEnv("AIHUB_PRODUCTION_BASE_URL", mockUrl);
     vi.stubEnv("AIHUB_PRODUCTION_E2E_MOCK_BASE_URL", mockUrl);
     vi.stubEnv("AIHUB_WEB_SESSION_CLIENT_SECRET", "server-only-secret");
+    vi.stubEnv(
+      "AIHUB_PRODUCTION_WEB_SESSION_CLIENT_SECRET",
+      "production-tier-secret"
+    );
 
     expect(
       demoBffHeaders(
@@ -248,7 +236,7 @@ describe("server-to-server demo headers", () => {
         "production"
       )
     ).toEqual({
-      "X-AIHUB-Client-Secret": "server-only-secret",
+      "X-AIHUB-Client-Secret": "production-tier-secret",
       "X-AIHUB-Visitor-IP": "127.0.0.1",
     });
   });

@@ -75,18 +75,8 @@ export function demoBffHeaders(
     // A missing or non-URL account base URL cannot identify this site's tier.
   }
 
-  const mockBaseUrl = process.env[BASE_URL_VARIABLE[environment]]
-    ?.trim()
-    .replace(/\/+$/, "");
-  const configuredMock = process.env[MOCK_URL_VARIABLE[environment]]
-    ?.trim()
-    .replace(/\/+$/, "");
-  const usingConfiguredMock =
-    (process.env.NODE_ENV === "development" || e2eTesting()) &&
-    mockBaseUrl === configuredMock &&
-    mockBaseUrl === baseUrl?.replace(/\/+$/, "");
   const secret = (
-    ownEnvironment === environment || usingConfiguredMock
+    ownEnvironment === environment
       ? process.env.AIHUB_WEB_SESSION_CLIENT_SECRET
       : process.env[TIER_SECRET_VARIABLE[environment]]
   )?.trim();
