@@ -89,10 +89,6 @@ export function createContractValidator(document) {
   return ({ method, pathname, status, body, contentType = "" }) => {
     if (pathname === "/health" || pathname.startsWith("/__test__/")) return [];
     if (!pathname.startsWith("/v1/")) return [];
-    // ADR-0022 pin follow-up: this backend route is being developed in #2625.
-    if (/^\/v1\/organizations\/[^/]+\/writing-embed-origins$/u.test(pathname))
-      return [];
-
     const bytes =
       body == null
         ? Buffer.alloc(0)

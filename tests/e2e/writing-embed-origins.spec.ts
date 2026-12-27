@@ -48,12 +48,12 @@ async function setup(request: APIRequestContext, options: Options = {}) {
         [organizationId]: [
           {
             environment: "production",
-            embed_id: "embed-prod-e2e",
+            embed_id: "emb_01J00000000000000000000001",
             origins: origins.production ?? [],
           },
           {
             environment: "sandbox",
-            embed_id: "embed-e2e",
+            embed_id: "emb_01J00000000000000000000002",
             origins: origins.sandbox ?? [],
           },
         ],
@@ -125,8 +125,12 @@ test("owners and admins manage origins; members and unavailable backend stay saf
     await expect(
       page.getByRole("heading", { name: "Writing iframe" })
     ).toBeVisible();
-    await expect(page.getByText("embed-prod-e2e")).toBeVisible();
-    await expect(page.getByText("embed-e2e")).toBeVisible();
+    await expect(
+      page.getByText("emb_01J00000000000000000000001")
+    ).toBeVisible();
+    await expect(
+      page.getByText("emb_01J00000000000000000000002")
+    ).toBeVisible();
     await expect(page.getByText("Đã dùng 1/20 địa chỉ trang")).toHaveCount(2);
     await expect(page.getByText("https://prod.example.com")).toBeVisible();
     await expect(page.getByText("https://sandbox.example.com")).toBeVisible();

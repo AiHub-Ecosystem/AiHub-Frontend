@@ -92,6 +92,8 @@ export async function POST(request: Request, context: RouteContext) {
     !body ||
     !environment(body.environment) ||
     typeof body.origin !== "string" ||
+    body.origin.length < 1 ||
+    body.origin.length > 2048 ||
     !validWritingEmbedOrigin(body.origin, body.environment)
   )
     return Response.json(

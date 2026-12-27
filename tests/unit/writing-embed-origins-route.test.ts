@@ -124,6 +124,31 @@ describe("Writing iframe origin BFF", () => {
     expect(auth.authenticatedAihubFetch.mock.calls[0]?.[2]).toContain(
       "origin=https%3A%2F%2Flegacy.example.com%2Fold-path"
     );
+    auth.authenticatedAihubFetch.mockResolvedValue(
+      Response.json({ data: item, meta })
+    );
+    const maxOrigin = "a".repeat(2048);
+    const maxLength = await DELETE(
+      req(
+        "DELETE",
+        undefined,
+        `http://x/app/api/organizations/org-1/writing-embed-origins?environment=sandbox&origin=${maxOrigin}`
+      ),
+      context()
+    );
+    expect(maxLength.status).toBe(200);
+    expect(auth.authenticatedAihubFetch.mock.calls[1]?.[2]).toContain(
+      `origin=${maxOrigin}`
+    );
+    const emptyOrigin = await DELETE(
+      req(
+        "DELETE",
+        undefined,
+        "http://x/app/api/organizations/org-1/writing-embed-origins?environment=sandbox&origin="
+      ),
+      context()
+    );
+    expect(emptyOrigin.status).toBe(400);
     const tooLong = await DELETE(
       req(
         "DELETE",
@@ -155,6 +180,28 @@ describe("Writing iframe origin BFF", () => {
           req("POST", {
             environment: "production",
             origin: "http://localhost:3000",
+          }),
+          context()
+        )
+      ).status
+    ).toBe(400);
+    expect(
+      (
+        await POST(
+          req("POST", {
+            environment: "production",
+            origin: "",
+          }),
+          context()
+        )
+      ).status
+    ).toBe(400);
+    expect(
+      (
+        await POST(
+          req("POST", {
+            environment: "production",
+            origin: "x".repeat(2049),
           }),
           context()
         )

@@ -5,6 +5,11 @@ import {
 } from "@/lib/writing-embed-origins";
 
 describe("Writing iframe origin validation", () => {
+  it("enforces the contract's 1-to-2,048-character origin bound", () => {
+    expect(validWritingEmbedOrigin("", "production")).toBe(false);
+    expect(validWritingEmbedOrigin("x".repeat(2049), "production")).toBe(false);
+  });
+
   it.each([
     ["https://example.com", "production", true],
     ["https://sub.example.com:8443", "sandbox", true],

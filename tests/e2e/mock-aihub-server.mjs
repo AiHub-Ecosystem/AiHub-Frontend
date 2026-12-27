@@ -908,6 +908,7 @@ const server = createServer(async (request, response) => {
     ["GET", "POST", "DELETE"].includes(request.method)
   ) {
     const organizationId = decodeURIComponent(writingEmbedOriginMatch[1]);
+    const meta = { request_id: "req_01J00000000000000000000000" };
     const membership = organizationConfig.roster.find(
       (item) => item.organization_id === organizationId
     );
@@ -923,35 +924,64 @@ const server = createServer(async (request, response) => {
       !["owner", "admin"].includes(role)
     ) {
       sendJson(response, 403, {
-        error: { code: "FORBIDDEN", message: "private detail" },
+        error: {
+          code: "FORBIDDEN",
+          message: "Organization manager access is required",
+          request_id: meta.request_id,
+          retryable: false,
+        },
       });
       return;
     }
     if (organizationConfig.writingEmbedOriginsUnavailable) {
       sendJson(response, 503, {
-        error: { code: "DATABASE_UNAVAILABLE", message: "private detail" },
+        error: {
+          code: "DATABASE_UNAVAILABLE",
+          message: "Writing iframe origin storage is unavailable",
+          request_id: meta.request_id,
+          retryable: true,
+        },
       });
       return;
     }
     const configurations = organizationConfig.writingEmbedOrigins[
       organizationId
     ] ?? [
-      { environment: "production", embed_id: "embed-prod-e2e", origins: [] },
-      { environment: "sandbox", embed_id: "embed-e2e", origins: [] },
+      {
+        environment: "production",
+        embed_id: "emb_01J00000000000000000000001",
+        origins: [],
+      },
+      {
+        environment: "sandbox",
+        embed_id: "emb_01J00000000000000000000002",
+        origins: [],
+      },
     ];
-    const meta = { request_id: "req_01M3B7FRTFBA7ZEN6YJP8KCBEY" };
     if (request.method === "POST") {
       const input = await readJson(request);
       const target = configurations.find(
         (item) => item.environment === input.environment
       );
       if (!target || typeof input.origin !== "string") {
-        sendJson(response, 400, { error: { code: "INVALID_REQUEST" } });
+        sendJson(response, 400, {
+          error: {
+            code: "INVALID_REQUEST",
+            message: "Invalid writing embed origin request",
+            request_id: meta.request_id,
+            retryable: false,
+          },
+        });
         return;
       }
       if (organizationConfig.writingEmbedOriginRefusal) {
         sendJson(response, 400, {
-          error: { code: "INVALID_REQUEST", message: "private detail" },
+          error: {
+            code: "INVALID_REQUEST",
+            message: "Writing embed origin is invalid",
+            request_id: meta.request_id,
+            retryable: false,
+          },
         });
         return;
       }
@@ -960,7 +990,13 @@ const server = createServer(async (request, response) => {
         target.origins.length >= 20
       ) {
         sendJson(response, 409, {
-          error: { code: "ORGANIZATION_CREATION_LIMIT_REACHED" },
+          error: {
+            code: "ORGANIZATION_CREATION_LIMIT_REACHED",
+            message:
+              "The organization writing embed origin limit has been reached",
+            request_id: meta.request_id,
+            retryable: false,
+          },
         });
         return;
       }
@@ -977,12 +1013,24 @@ const server = createServer(async (request, response) => {
         (item) => item.environment === environment
       );
       if (!target || !origin) {
-        sendJson(response, 400, { error: { code: "INVALID_REQUEST" } });
+        sendJson(response, 400, {
+          error: {
+            code: "INVALID_REQUEST",
+            message: "Invalid writing embed origin request",
+            request_id: meta.request_id,
+            retryable: false,
+          },
+        });
         return;
       }
       if (organizationConfig.writingEmbedOriginDeleteFailure) {
         sendJson(response, 503, {
-          error: { code: "DATABASE_UNAVAILABLE", message: "private detail" },
+          error: {
+            code: "DATABASE_UNAVAILABLE",
+            message: "Writing iframe origin storage is unavailable",
+            request_id: meta.request_id,
+            retryable: true,
+          },
         });
         return;
       }

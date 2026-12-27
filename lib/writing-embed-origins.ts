@@ -67,6 +67,7 @@ export function validWritingEmbedOrigin(
   value: string,
   environment: WritingEmbedEnvironment
 ) {
+  if (value.length < 1 || value.length > 2048) return false;
   let url: URL;
   try {
     url = new URL(value);

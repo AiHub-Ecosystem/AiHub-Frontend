@@ -26,7 +26,7 @@ function refusal(status: number, code: string) {
   if (code === "ORGANIZATION_CREATION_LIMIT_REACHED")
     return "Organization đã đạt giới hạn 20 địa chỉ trang cho môi trường này.";
   if (status === 400 || code === "INVALID_REQUEST")
-    return "Địa chỉ trang không hợp lệ. Hãy kiểm tra định dạng được hướng dẫn bên dưới.";
+    return "Địa chỉ trang không hợp lệ. Hãy kiểm tra định dạng trong phần hướng dẫn bên trên.";
   if (status === 403)
     return "Bạn không có quyền thay đổi địa chỉ trang của Organization này.";
   if (status === 404) return "Không tìm thấy Organization hoặc địa chỉ trang.";
@@ -242,7 +242,7 @@ export function WritingEmbedOriginsBody({
         subdomain được tính riêng (origin riêng). Ví dụ đúng:{" "}
         <code>https://app.example.com</code>. Ví dụ sai:{" "}
         <code>https://app.example.com/course</code> (có thêm đường dẫn). Dùng
-        HTTPS, không wildcard hoặc dấu chấm cuối. Trong Sandbox, địa chỉ phát
+        HTTPS, không dùng dấu * hoặc dấu chấm cuối. Trong Sandbox, địa chỉ phát
         triển cục bộ được phép là <code>http://localhost:&lt;port&gt;</code>.
       </p>
       {loadError && (
@@ -412,6 +412,7 @@ export function WritingEmbedOriginsBody({
         className="cx-btn"
         disabled={loading}
         onClick={() => void load()}
+        style={{ marginTop: 16 }}
         type="button"
       >
         Tải lại danh sách
