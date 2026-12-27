@@ -111,6 +111,10 @@ let organizationConfig = {
   apiKeyLimitReached: false,
   apiKeyEntitlementDenied: false,
   apiKeyListUnavailable: false,
+  writingEmbedOrigins: {},
+  writingEmbedOriginsUnavailable: false,
+  writingEmbedOriginRefusal: false,
+  writingEmbedOriginLimit: false,
   identityConfigs: {},
 };
 // Manual `npm run dev:e2e` sessions have no test to seed the roster. With
@@ -576,6 +580,10 @@ const server = createServer(async (request, response) => {
       apiKeyLimitReached: false,
       apiKeyEntitlementDenied: false,
       apiKeyListUnavailable: false,
+      writingEmbedOrigins: {},
+      writingEmbedOriginsUnavailable: false,
+      writingEmbedOriginRefusal: false,
+      writingEmbedOriginLimit: false,
       identityConfigs: {},
     };
     uncertainCreationUsed = false;
@@ -887,6 +895,98 @@ const server = createServer(async (request, response) => {
       ...(await readJson(request)),
     };
     response.writeHead(204).end();
+    return;
+  }
+
+  const writingEmbedOriginMatch = pathname.match(
+    /^\/v1\/organizations\/([^/]+)\/writing-embed-origins$/
+  );
+  if (
+    writingEmbedOriginMatch &&
+    ["GET", "POST", "DELETE"].includes(request.method)
+  ) {
+    const organizationId = decodeURIComponent(writingEmbedOriginMatch[1]);
+    const membership = organizationConfig.roster.find(
+      (item) => item.organization_id === organizationId
+    );
+    organizationRequests.push({
+      method: request.method,
+      path: "writing-embed-origins",
+      organizationId,
+    });
+    const role = membership?.membership?.role;
+    if (
+      !membership ||
+      membership.status !== "active" ||
+      !["owner", "admin"].includes(role)
+    ) {
+      sendJson(response, 403, {
+        error: { code: "FORBIDDEN", message: "private detail" },
+      });
+      return;
+    }
+    if (organizationConfig.writingEmbedOriginsUnavailable) {
+      sendJson(response, 503, {
+        error: { code: "DATABASE_UNAVAILABLE", message: "private detail" },
+      });
+      return;
+    }
+    const configurations = organizationConfig.writingEmbedOrigins[
+      organizationId
+    ] ?? [
+      { environment: "production", embed_id: "embed-prod-e2e", origins: [] },
+      { environment: "sandbox", embed_id: "embed-e2e", origins: [] },
+    ];
+    const meta = { request_id: "req_01M3B7FRTFBA7ZEN6YJP8KCBEY" };
+    if (request.method === "POST") {
+      const input = await readJson(request);
+      const target = configurations.find(
+        (item) => item.environment === input.environment
+      );
+      if (!target || typeof input.origin !== "string") {
+        sendJson(response, 400, { error: { code: "INVALID_REQUEST" } });
+        return;
+      }
+      if (organizationConfig.writingEmbedOriginRefusal) {
+        sendJson(response, 400, {
+          error: { code: "INVALID_REQUEST", message: "private detail" },
+        });
+        return;
+      }
+      if (
+        organizationConfig.writingEmbedOriginLimit &&
+        target.origins.length >= 20
+      ) {
+        sendJson(response, 409, {
+          error: { code: "ORGANIZATION_CREATION_LIMIT_REACHED" },
+        });
+        return;
+      }
+      if (!target.origins.includes(input.origin))
+        target.origins.push(input.origin);
+      organizationConfig.writingEmbedOrigins[organizationId] = configurations;
+      sendJson(response, 200, { data: target, meta });
+      return;
+    }
+    if (request.method === "DELETE") {
+      const environment = requestUrl.searchParams.get("environment");
+      const origin = requestUrl.searchParams.get("origin");
+      const target = configurations.find(
+        (item) => item.environment === environment
+      );
+      if (!target || !origin) {
+        sendJson(response, 400, { error: { code: "INVALID_REQUEST" } });
+        return;
+      }
+      target.origins = target.origins.filter((item) => item !== origin);
+      organizationConfig.writingEmbedOrigins[organizationId] = configurations;
+      sendJson(response, 200, { data: target, meta });
+      return;
+    }
+    sendJson(response, 200, {
+      data: { origin_limit: 20, configurations },
+      meta,
+    });
     return;
   }
 
