@@ -93,6 +93,8 @@ function stubUpstream() {
   const sentHeaders: Headers[] = [];
   // The sandbox host is pinned; fetch is stubbed so nothing leaves the test.
   vi.stubEnv("AIHUB_SANDBOX_BASE_URL", "https://sandbox.aihubproduction.com");
+  vi.stubEnv("AIHUB_BASE_URL", "https://api.aihubproduction.com");
+  vi.stubEnv("AIHUB_SANDBOX_WEB_SESSION_CLIENT_SECRET", "sandbox-secret");
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
@@ -252,6 +254,25 @@ describe("Speaking JSON request", () => {
     );
 
     expect(sentHeaders.at(-1)?.get("X-User-Identity")).toBe("customer_42");
+    expect(sentHeaders.at(-1)?.get("X-AIHUB-Client-Secret")).toBe(
+      "sandbox-secret"
+    );
+  });
+
+  it("returns unavailable without forwarding when the other tier secret is missing", async () => {
+    const { sentHeaders } = stubUpstream();
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("AIHUB_WEB_SESSION_CLIENT_SECRET", "production-secret");
+    vi.stubEnv("AIHUB_SANDBOX_WEB_SESSION_CLIENT_SECRET", "");
+    const request = jsonRequest(baseSpeakingRequest());
+    const headers = new Headers(request.headers);
+    headers.set("X-Forwarded-For", "198.51.100.25");
+
+    const response = await postSpeakingJson(new Request(request, { headers }));
+
+    expect(response.status).toBe(503);
+    expect((await response.json()).error.code).toBe("AI_SERVICE_UNAVAILABLE");
+    expect(sentHeaders).toHaveLength(0);
   });
 });
 

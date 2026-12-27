@@ -47,6 +47,8 @@ let session: PracticeSession;
 
 beforeEach(() => {
   vi.stubEnv("AIHUB_SANDBOX_BASE_URL", "https://sandbox.aihubproduction.com");
+  vi.stubEnv("AIHUB_BASE_URL", "https://api.aihubproduction.com");
+  vi.stubEnv("AIHUB_SANDBOX_WEB_SESSION_CLIENT_SECRET", "sandbox-secret");
   session = openPracticeSession(
     request(),
     "00000000-0000-4000-8000-000000000001"
@@ -80,6 +82,9 @@ describe("key persistence before dispatch", () => {
     expect(pendingAtDispatch).toEqual(["grade-key-1"]);
     const sent = fetchMock.mock.calls[0]![2] as RequestInit;
     expect(sent.headers).toMatchObject({ "Idempotency-Key": "grade-key-1" });
+    expect(new Headers(sent.headers).get("X-AIHUB-Client-Secret")).toBe(
+      "sandbox-secret"
+    );
   });
 
   it("resends the same key after a lost response and returns the replay", async () => {
@@ -124,14 +129,15 @@ describe("create retry", () => {
   it("fails at once, without a request, when the BFF credential is missing", async () => {
     vi.stubEnv("NODE_ENV", "production");
     vi.stubEnv("E2E_TESTING", "");
-    vi.stubEnv("AIHUB_WEB_SESSION_CLIENT_SECRET", "");
+    vi.stubEnv("AIHUB_WEB_SESSION_CLIENT_SECRET", "production-secret");
+    vi.stubEnv("AIHUB_SANDBOX_WEB_SESSION_CLIENT_SECRET", "");
 
     await expect(
       createLongWritingExercise(request(), session, {
         writingTask: 1,
         errorCodes: ["LR03", "GRA02"],
       })
-    ).rejects.toMatchObject({ name: "DemoBoundaryError" });
+    ).rejects.toMatchObject({ code: "AI_SERVICE_UNAVAILABLE" });
     expect(fetchMock).not.toHaveBeenCalled();
   });
 

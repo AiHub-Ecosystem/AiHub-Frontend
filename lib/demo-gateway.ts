@@ -32,6 +32,11 @@ const MOCK_URL_VARIABLE: Record<DemoEnvironment, string> = {
   production: "AIHUB_PRODUCTION_E2E_MOCK_BASE_URL",
 };
 
+const TIER_SECRET_VARIABLE: Record<DemoEnvironment, string> = {
+  sandbox: "AIHUB_SANDBOX_WEB_SESSION_CLIENT_SECRET",
+  production: "AIHUB_PRODUCTION_WEB_SESSION_CLIENT_SECRET",
+};
+
 function e2eTesting() {
   return process.env.E2E_TESTING === "1";
 }
@@ -56,9 +61,35 @@ function productionLike() {
  */
 export function demoBffHeaders(
   request: Request,
+  environment: DemoEnvironment,
   purpose?: "trial-issuance" | "trusted-visitor"
 ): HeadersInit {
-  const secret = process.env.AIHUB_WEB_SESSION_CLIENT_SECRET?.trim();
+  const baseUrl = process.env.AIHUB_BASE_URL?.trim();
+  let ownEnvironment: DemoEnvironment | undefined;
+  try {
+    const origin = new URL(baseUrl ?? "").origin;
+    ownEnvironment = DEMO_ENVIRONMENTS.find(
+      (tier) => origin === new URL(demoEnvironmentHost(tier)).origin
+    );
+  } catch {
+    // A missing or non-URL account base URL cannot identify this site's tier.
+  }
+
+  const mockBaseUrl = process.env[BASE_URL_VARIABLE[environment]]
+    ?.trim()
+    .replace(/\/+$/, "");
+  const configuredMock = process.env[MOCK_URL_VARIABLE[environment]]
+    ?.trim()
+    .replace(/\/+$/, "");
+  const usingConfiguredMock =
+    (process.env.NODE_ENV === "development" || e2eTesting()) &&
+    mockBaseUrl === configuredMock &&
+    mockBaseUrl === baseUrl?.replace(/\/+$/, "");
+  const secret = (
+    ownEnvironment === environment || usingConfiguredMock
+      ? process.env.AIHUB_WEB_SESSION_CLIENT_SECRET
+      : process.env[TIER_SECRET_VARIABLE[environment]]
+  )?.trim();
   const required = purpose !== undefined || productionLike();
   if (required && !secret) throw new DemoBoundaryError();
 

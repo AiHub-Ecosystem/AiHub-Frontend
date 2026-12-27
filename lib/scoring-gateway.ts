@@ -266,6 +266,7 @@ export async function gradeWriting(request: Request, requestId: string) {
     throw error;
   }
   const environment = readDemoEnvironment(request);
+  if (!isDemoEnvironment(environment)) throw invalidRequest();
   const version = request.headers.get(WRITING_VERSION_HEADER);
   if (
     version !== null &&
@@ -302,7 +303,11 @@ export async function gradeWriting(request: Request, requestId: string) {
         "X-User-Identity": userIdentity,
         "X-Correlation-Id": requestId,
         "Idempotency-Key": idempotencyKey,
-        ...demoBffHeaders(request, trial ? "trusted-visitor" : undefined),
+        ...demoBffHeaders(
+          request,
+          environment,
+          trial ? "trusted-visitor" : undefined
+        ),
       },
       body: JSON.stringify(toUpstreamBody(input)),
       cache: "no-store",

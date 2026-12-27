@@ -131,7 +131,9 @@ describe("Sandbox Writing v2 grading", () => {
 
   it("uses the bound identity and submission ID at the pinned Sandbox Task 2 endpoint", async () => {
     vi.stubEnv("AIHUB_SANDBOX_BASE_URL", "https://sandbox.aihubproduction.com");
+    vi.stubEnv("AIHUB_BASE_URL", "https://api.aihubproduction.com");
     vi.stubEnv("AIHUB_WEB_SESSION_CLIENT_SECRET", "trusted-secret");
+    vi.stubEnv("AIHUB_SANDBOX_WEB_SESSION_CLIENT_SECRET", "sandbox-secret");
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
       Response.json({
         data: { ...grade, unexpected: "internal feedback" },
@@ -167,6 +169,7 @@ describe("Sandbox Writing v2 grading", () => {
     expect(headers.get("X-User-Identity")).toBe(
       "00000000-0000-4000-8000-000000000001"
     );
+    expect(headers.get("X-AIHUB-Client-Secret")).toBe("sandbox-secret");
     expect(headers.get("Idempotency-Key")).toBe(
       "11111111-2222-4333-8444-555555555555"
     );
@@ -194,6 +197,23 @@ describe("Sandbox Writing v2 grading", () => {
         )
       ).status
     ).toBe(400);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("returns unavailable without forwarding when the other tier secret is missing", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("AIHUB_BASE_URL", "https://api.aihubproduction.com");
+    vi.stubEnv("AIHUB_WEB_SESSION_CLIENT_SECRET", "production-secret");
+    vi.stubEnv("AIHUB_SANDBOX_WEB_SESSION_CLIENT_SECRET", "");
+    const fetchMock = vi.fn<typeof fetch>();
+    vi.stubGlobal("fetch", fetchMock);
+
+    const response = await postWritingGrade(
+      jsonRequest(TASK1_BODY, { "X-Forwarded-For": "198.51.100.25" })
+    );
+
+    expect(response.status).toBe(503);
+    expect((await response.json()).error.code).toBe("AI_SERVICE_UNAVAILABLE");
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });

@@ -168,7 +168,7 @@ export async function POST(request: Request) {
           "Content-Type": "application/json",
           "X-API-Key": apiKey,
           "X-Correlation-Id": requestId,
-          ...demoBffHeaders(request),
+          ...demoBffHeaders(request, environment),
         },
         body: JSON.stringify({ environment, scope }),
         cache: "no-store",

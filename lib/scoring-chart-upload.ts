@@ -239,7 +239,7 @@ export async function handleWritingChartUpload(
             "X-API-Key": apiKey,
             "X-User-Identity": userIdentity,
             "X-Correlation-Id": requestId,
-            ...demoBffHeaders(request),
+            ...demoBffHeaders(request, environment),
             ...(createBody === undefined
               ? {}
               : { "Content-Type": "application/json" }),

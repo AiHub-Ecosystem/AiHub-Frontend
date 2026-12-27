@@ -112,7 +112,19 @@ async function upstream(
 ): Promise<Record<string, unknown>> {
   // Resolved before the request: a missing BFF credential is a configuration
   // error, and retrying it as a lost connection would only hide it.
-  const bffHeaders = demoBffHeaders(request);
+  const environment = readDemoEnvironment(request);
+  if (!isDemoEnvironment(environment)) {
+    throw new PracticeBoundaryError("INVALID_REQUEST");
+  }
+  let bffHeaders: HeadersInit;
+  try {
+    bffHeaders = demoBffHeaders(request, environment);
+  } catch (error) {
+    if (error instanceof DemoBoundaryError) {
+      throw new PracticeBoundaryError("AI_SERVICE_UNAVAILABLE");
+    }
+    throw error;
+  }
   let response: Response;
   try {
     response = await aihubFetch(request.headers, `${baseUrl}${path}`, {
