@@ -1,12 +1,13 @@
 # Sandbox BFF runtime
 
-Issue [#143](https://github.com/AiHub-Ecosystem/AiHub-Frontend/issues/143). The
+Issues [#143](https://github.com/AiHub-Ecosystem/AiHub-Frontend/issues/143) and
+[#159](https://github.com/AiHub-Ecosystem/AiHub-Frontend/issues/159). The
 Sandbox Customer Web must sign in to the Sandbox AIHUB with the Sandbox Web
 Session client secret, not the Production one. aihub-be ADR-0273 (amending
 ADR-0244 decision 6) makes `secret/aihub/sandbox/web-session` a different value
 from `secret/aihub/production/web-session`.
 
-## No application change is required
+## Runtime configuration
 
 The BFF reads `AIHUB_WEB_SESSION_CLIENT_SECRET` from the process environment at
 request time: `lib/auth-session.ts` (Web Session routes), `lib/demo-gateway.ts`
@@ -15,6 +16,13 @@ server-only: it is not a `NEXT_PUBLIC_*` variable, is not a Docker build arg,
 and is never copied into the image. One image therefore serves both tiers; only
 the runtime environment differs.
 
+For demo requests, the selected tier whose pinned host matches the origin of
+`AIHUB_BASE_URL` uses `AIHUB_WEB_SESSION_CLIENT_SECRET`. A request to the other
+tier uses `AIHUB_SANDBOX_WEB_SESSION_CLIENT_SECRET` or
+`AIHUB_PRODUCTION_WEB_SESSION_CLIENT_SECRET`, according to the selected tier.
+Set the Sandbox variable on the Production Customer Web service. Do not set a
+Sandbox or Production tier value to the other tier's credential.
+
 ## External configuration (not in this repository)
 
 The VPS Compose file is supplied as the `VPS_COMPOSE_FILE` environment secret,
@@ -22,6 +30,9 @@ so it cannot be changed here. The operator-side change is:
 
 - Keep the Production `frontend` service and its existing secret value
   unchanged.
+- Add `AIHUB_SANDBOX_WEB_SESSION_CLIENT_SECRET` to the Production `frontend`
+  service, sourced from the Sandbox Web Session client secret. When the Sandbox
+  value rotates, update this Production service variable in the same change.
 - Add a `frontend-sandbox` service that runs the same `aihub-frontend` image
   with its own environment, its own loopback port and the Sandbox nginx virtual
   host. Its `AIHUB_WEB_SESSION_CLIENT_SECRET` comes from its own host secret

@@ -1,3 +1,4 @@
+import { createHmac } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   DemoBoundaryError,
@@ -10,6 +11,7 @@ import {
 const sandboxHost = "sandbox.aihubproduction.com";
 const productionHost = "api.aihubproduction.com";
 const mockUrl = "http://127.0.0.1:3101";
+const ingress = { "x-forwarded-for": "198.51.100.25" };
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -78,34 +80,133 @@ describe("The pinned host per environment", () => {
 });
 
 describe("server-to-server demo headers", () => {
-  it("uses the rightmost trusted proxy address and the server-only secret", () => {
+  it("uses the site's secret when the selected tier owns AIHUB_BASE_URL", () => {
     vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("AIHUB_BASE_URL", `https://${productionHost}`);
     vi.stubEnv("AIHUB_WEB_SESSION_CLIENT_SECRET", "server-only-secret");
+    vi.stubEnv(
+      "AIHUB_PRODUCTION_WEB_SESSION_CLIENT_SECRET",
+      "wrong-tier-secret"
+    );
     const request = new Request("https://customer.test/api/demo", {
-      headers: {
-        "x-forwarded-for": "203.0.113.7, 198.51.100.25",
-      },
+      headers: { "x-forwarded-for": "203.0.113.7, 198.51.100.25" },
     });
 
-    expect(demoBffHeaders(request)).toEqual({
+    expect(demoBffHeaders(request, "production")).toEqual({
       "X-AIHUB-Client-Secret": "server-only-secret",
       "X-AIHUB-Visitor-IP": "198.51.100.25",
     });
   });
 
+  it.each([
+    ["production", "sandbox", "sandbox-secret"],
+    ["sandbox", "production", "production-secret"],
+  ] as const)(
+    "uses the %s site's %s credential when calling the other tier",
+    (ownTier, calledTier, calledSecret) => {
+      vi.stubEnv("NODE_ENV", "production");
+      vi.stubEnv(
+        "AIHUB_BASE_URL",
+        `https://${ownTier === "production" ? productionHost : sandboxHost}`
+      );
+      vi.stubEnv("AIHUB_WEB_SESSION_CLIENT_SECRET", `${ownTier}-secret`);
+      vi.stubEnv("AIHUB_SANDBOX_WEB_SESSION_CLIENT_SECRET", "sandbox-secret");
+      vi.stubEnv(
+        "AIHUB_PRODUCTION_WEB_SESSION_CLIENT_SECRET",
+        "production-secret"
+      );
+      const request = new Request("https://customer.test/api/demo", {
+        headers: ingress,
+      });
+
+      expect(demoBffHeaders(request, calledTier)).toEqual({
+        "X-AIHUB-Client-Secret": calledSecret,
+        "X-AIHUB-Visitor-IP": "198.51.100.25",
+      });
+    }
+  );
+
+  it("fails closed when the selected other tier has no credential", () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("AIHUB_BASE_URL", `https://${productionHost}`);
+    vi.stubEnv("AIHUB_WEB_SESSION_CLIENT_SECRET", "production-secret");
+    vi.stubEnv("AIHUB_SANDBOX_WEB_SESSION_CLIENT_SECRET", undefined);
+
+    expect(() =>
+      demoBffHeaders(
+        new Request("https://customer.test", { headers: ingress }),
+        "sandbox"
+      )
+    ).toThrow(DemoBoundaryError);
+  });
+
+  it("does not substitute the site's credential for a missing other-tier value in development", () => {
+    vi.stubEnv("NODE_ENV", "development");
+    vi.stubEnv("AIHUB_BASE_URL", `https://${productionHost}`);
+    vi.stubEnv("AIHUB_WEB_SESSION_CLIENT_SECRET", "production-secret");
+    vi.stubEnv("AIHUB_SANDBOX_WEB_SESSION_CLIENT_SECRET", undefined);
+
+    expect(
+      demoBffHeaders(
+        new Request("http://localhost:3100", { headers: ingress }),
+        "sandbox"
+      )
+    ).toEqual({ "X-AIHUB-Visitor-IP": "198.51.100.25" });
+  });
+
+  it("does not send the site's credential to the other pinned tier in E2E", () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("E2E_TESTING", "1");
+    vi.stubEnv("AIHUB_BASE_URL", `https://${productionHost}`);
+    vi.stubEnv("AIHUB_WEB_SESSION_CLIENT_SECRET", "production-secret");
+    vi.stubEnv("AIHUB_SANDBOX_WEB_SESSION_CLIENT_SECRET", undefined);
+
+    expect(
+      demoBffHeaders(
+        new Request("http://localhost:3100", { headers: ingress }),
+        "sandbox"
+      )
+    ).toEqual({ "X-AIHUB-Visitor-IP": "198.51.100.25" });
+  });
+
+  it("derives trial issuance credential from the selected Production value", () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("AIHUB_BASE_URL", `https://${sandboxHost}`);
+    vi.stubEnv("AIHUB_WEB_SESSION_CLIENT_SECRET", "sandbox-secret");
+    vi.stubEnv(
+      "AIHUB_PRODUCTION_WEB_SESSION_CLIENT_SECRET",
+      "production-secret"
+    );
+
+    const headers = demoBffHeaders(
+      new Request("https://customer.test", {
+        headers: { "x-real-ip": "198.51.100.25" },
+      }),
+      "production",
+      "trial-issuance"
+    ) as Record<string, string>;
+
+    expect(headers["X-AIHUB-Client-Secret"]).toBe(
+      createHmac("sha256", "production-secret")
+        .update("aihub-sandbox-trial-issuance:v1")
+        .digest("base64url")
+    );
+  });
+
   it("fails closed in production when the trusted ingress IP or BFF secret is absent", () => {
     vi.stubEnv("NODE_ENV", "production");
     vi.stubEnv("AIHUB_WEB_SESSION_CLIENT_SECRET", "server-only-secret");
-    expect(() => demoBffHeaders(new Request("https://customer.test"))).toThrow(
-      DemoBoundaryError
-    );
+    expect(() =>
+      demoBffHeaders(new Request("https://customer.test"), "production")
+    ).toThrow(DemoBoundaryError);
 
     vi.stubEnv("AIHUB_WEB_SESSION_CLIENT_SECRET", undefined);
     expect(() =>
       demoBffHeaders(
         new Request("https://customer.test", {
           headers: { "x-forwarded-for": "198.51.100.25" },
-        })
+        }),
+        "production"
       )
     ).toThrow(DemoBoundaryError);
   });
@@ -113,19 +214,29 @@ describe("server-to-server demo headers", () => {
   it("uses loopback only for local requests without forwarded client IP", () => {
     vi.stubEnv("NODE_ENV", "development");
     expect(
-      demoBffHeaders(new Request("http://localhost:3100/api/demo"))
+      demoBffHeaders(new Request("http://localhost:3100/api/demo"), "sandbox")
     ).toEqual({ "X-AIHUB-Visitor-IP": "127.0.0.1" });
   });
 
   it("does not require the ingress IP under E2E testing in production", () => {
     vi.stubEnv("NODE_ENV", "production");
     vi.stubEnv("E2E_TESTING", "1");
+    vi.stubEnv("AIHUB_BASE_URL", mockUrl);
+    vi.stubEnv("AIHUB_PRODUCTION_BASE_URL", mockUrl);
+    vi.stubEnv("AIHUB_PRODUCTION_E2E_MOCK_BASE_URL", mockUrl);
     vi.stubEnv("AIHUB_WEB_SESSION_CLIENT_SECRET", "server-only-secret");
+    vi.stubEnv(
+      "AIHUB_PRODUCTION_WEB_SESSION_CLIENT_SECRET",
+      "production-tier-secret"
+    );
 
     expect(
-      demoBffHeaders(new Request("http://127.0.0.1:3100/api/demo"))
+      demoBffHeaders(
+        new Request("http://127.0.0.1:3100/api/demo"),
+        "production"
+      )
     ).toEqual({
-      "X-AIHUB-Client-Secret": "server-only-secret",
+      "X-AIHUB-Client-Secret": "production-tier-secret",
       "X-AIHUB-Visitor-IP": "127.0.0.1",
     });
   });

@@ -68,7 +68,9 @@ beforeEach(() => {
   vi.stubGlobal("fetch", upstream);
   vi.stubEnv("NODE_ENV", "production");
   vi.stubEnv("AIHUB_SANDBOX_BASE_URL", "https://sandbox.aihubproduction.com");
+  vi.stubEnv("AIHUB_BASE_URL", "https://api.aihubproduction.com");
   vi.stubEnv("AIHUB_WEB_SESSION_CLIENT_SECRET", "server-only-secret");
+  vi.stubEnv("AIHUB_SANDBOX_WEB_SESSION_CLIENT_SECRET", "sandbox-tier-secret");
 });
 
 afterEach(() => {
@@ -88,8 +90,19 @@ describe("demo key validation BFF route", () => {
     expect(response.status).toBe(200);
     const init = upstream.mock.calls[0]?.[1];
     const headers = new Headers(init?.headers);
-    expect(headers.get("x-aihub-client-secret")).toBe("server-only-secret");
+    expect(headers.get("x-aihub-client-secret")).toBe("sandbox-tier-secret");
     expect(headers.get("x-aihub-visitor-ip")).toBe("198.51.100.25");
+  });
+
+  it("returns unavailable without forwarding when the other tier secret is missing", async () => {
+    vi.stubEnv("AIHUB_SANDBOX_WEB_SESSION_CLIENT_SECRET", "");
+    const response = await POST(
+      request(validBody, { "x-forwarded-for": "198.51.100.25" })
+    );
+
+    expect(response.status).toBe(503);
+    expect((await response.json()).error.code).toBe("AI_SERVICE_UNAVAILABLE");
+    expect(upstream).not.toHaveBeenCalled();
   });
 
   it("preserves upstream status and retry metadata without exposing its message", async () => {

@@ -379,6 +379,8 @@ async function callSpeakingGrading(
   userIdentity: string,
   environment: string
 ): Promise<SpeakingGradingEnvelope> {
+  if (!isDemoEnvironment(environment))
+    throw new SpeakingBoundaryError("INVALID_REQUEST");
   const baseUrl = getDemoBaseUrl(environment);
   const controller = new AbortController();
   const timeout = setTimeout(
@@ -400,7 +402,7 @@ async function callSpeakingGrading(
           "X-API-Key": apiKey,
           "X-User-Identity": userIdentity,
           "X-Correlation-Id": requestId,
-          ...demoBffHeaders(request),
+          ...demoBffHeaders(request, environment),
           ...(operation === "speaking.grading-json"
             ? { "Content-Type": "application/json" }
             : {}),

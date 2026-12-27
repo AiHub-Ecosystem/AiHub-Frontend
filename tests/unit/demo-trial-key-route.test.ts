@@ -27,7 +27,9 @@ function request(init?: RequestInit) {
 beforeEach(() => {
   vi.stubGlobal("fetch", upstream);
   vi.stubEnv("AIHUB_PRODUCTION_BASE_URL", production);
+  vi.stubEnv("AIHUB_BASE_URL", "https://sandbox.aihubproduction.com");
   vi.stubEnv("AIHUB_WEB_SESSION_CLIENT_SECRET", "server-secret");
+  vi.stubEnv("AIHUB_PRODUCTION_WEB_SESSION_CLIENT_SECRET", "production-secret");
 });
 
 afterEach(() => {
@@ -63,7 +65,7 @@ describe("Writing trial issuance BFF", () => {
     const headers = new Headers(init?.headers);
     expect(headers.get("content-type")).toBe("application/json");
     expect(headers.get("X-AIHUB-Client-Secret")).toBe(
-      createHmac("sha256", "server-secret")
+      createHmac("sha256", "production-secret")
         .update("aihub-sandbox-trial-issuance:v1")
         .digest("base64url")
     );
@@ -88,6 +90,7 @@ describe("Writing trial issuance BFF", () => {
         .status
     ).toBe(503);
     vi.stubEnv("AIHUB_WEB_SESSION_CLIENT_SECRET", "");
+    vi.stubEnv("AIHUB_PRODUCTION_WEB_SESSION_CLIENT_SECRET", "");
     expect((await POST(request())).status).toBe(503);
     expect(upstream).not.toHaveBeenCalled();
   });

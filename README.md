@@ -99,6 +99,8 @@ AIHUB_WEB_SESSION_CLIENT_SECRET=<same-value-provisioned-from-Vault>
 
 `AIHUB_WEB_SESSION_CLIENT_SECRET` bắt buộc ở production và staging; provision cùng secret từ Vault trước khi cutover. Không đưa secret vào browser hay commit vào repository. Logout luôn xóa cookie; AIHUB revoke được gọi best-effort, nên outage có thể khiến token đã copy còn exchangeable tới khi session hết hạn hoặc được revoke.
 
+Demo BFF dùng `AIHUB_WEB_SESSION_CLIENT_SECRET` khi tier được chọn có host trùng origin của `AIHUB_BASE_URL`. Khi demo gọi tier còn lại, cấu hình `AIHUB_SANDBOX_WEB_SESSION_CLIENT_SECRET` hoặc `AIHUB_PRODUCTION_WEB_SESSION_CLIENT_SECRET` tương ứng; các biến này chỉ được đọc server-side. Production Customer Web cần Sandbox value để dùng Sandbox demo key, và phải cập nhật biến này khi secret Sandbox được xoay vòng.
+
 Luồng đăng ký và xác minh email dùng `/register`, `/verify-email` và các BFF route `/api/auth/*`. Token xác minh được xóa khỏi URL trước khi gửi tới BFF; cấu hình reverse proxy/access log trên VPS phải bỏ hoặc che query string cho `/verify-email`.
 
 Playwright auth tests dùng AIHUB mock và hai Next.js instance trên loopback, không cần Redis, Docker hay endpoint production. VPS Compose được quản lý ngoài repository; xóa service Redis đang chạy là một thao tác ops riêng sau cutover. Xem [ADR-0016](docs/adr/0016-aihub-owned-web-sessions.md).

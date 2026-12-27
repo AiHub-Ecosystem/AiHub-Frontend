@@ -41,20 +41,19 @@ const grant = {
 };
 
 describe("Writing chart upload BFF", () => {
-  const originalBaseUrl = process.env.AIHUB_SANDBOX_BASE_URL;
   let fetchSpy: ReturnType<typeof vi.spyOn>;
 
   beforeEach(() => {
-    process.env.AIHUB_SANDBOX_BASE_URL = "https://sandbox.aihubproduction.com";
+    vi.stubEnv("AIHUB_SANDBOX_BASE_URL", "https://sandbox.aihubproduction.com");
+    vi.stubEnv("AIHUB_BASE_URL", "https://api.aihubproduction.com");
+    vi.stubEnv("AIHUB_SANDBOX_WEB_SESSION_CLIENT_SECRET", "sandbox-secret");
     fetchSpy = vi.spyOn(globalThis, "fetch");
   });
 
   afterEach(() => {
     fetchSpy.mockRestore();
     vi.restoreAllMocks();
-    if (originalBaseUrl === undefined)
-      delete process.env.AIHUB_SANDBOX_BASE_URL;
-    else process.env.AIHUB_SANDBOX_BASE_URL = originalBaseUrl;
+    vi.unstubAllEnvs();
   });
 
   it("forwards a validated create request to the selected host with server-held credentials", async () => {
@@ -70,6 +69,8 @@ describe("Writing chart upload BFF", () => {
     );
 
     expect(response.status).toBe(201);
+    const sentHeaders = new Headers(fetchSpy.mock.calls[0]?.[1]?.headers);
+    expect(sentHeaders.get("x-aihub-client-secret")).toBe("sandbox-secret");
     expect(response.headers.get("cache-control")).toBe("no-store");
     expect(await response.json()).toEqual(grant);
     expect(fetchSpy).toHaveBeenCalledWith(
@@ -106,6 +107,24 @@ describe("Writing chart upload BFF", () => {
     expect(response.status).toBe(201);
     const init = fetchSpy.mock.calls[0]?.[1];
     expect(new Headers(init?.headers).get("x-user-identity")).toBe(assertion);
+  });
+
+  it("returns unavailable without forwarding when the other tier secret is missing", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("AIHUB_WEB_SESSION_CLIENT_SECRET", "production-secret");
+    vi.stubEnv("AIHUB_SANDBOX_WEB_SESSION_CLIENT_SECRET", "");
+    const response = await handleWritingChartUpload(
+      request(
+        "/api/demo/scoring/chart-uploads",
+        { content_type: "image/png", byte_size: 36 },
+        { "x-forwarded-for": "198.51.100.25" }
+      ),
+      "create"
+    );
+
+    expect(response.status).toBe(503);
+    expect((await response.json()).error.code).toBe("AI_SERVICE_UNAVAILABLE");
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 
   it("keeps the existing tier pinned for refresh and completion", async () => {
