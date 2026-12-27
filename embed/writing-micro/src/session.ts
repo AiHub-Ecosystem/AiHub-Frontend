@@ -20,6 +20,8 @@ export interface SessionView {
   feedback(questionNo: number, summary: string, text: string): void;
   /** Stored attempts, newest first; null for an exercise without a history. */
   history(attempts: readonly AttemptSummary[] | null): void;
+  /** Session-mode question image slot: a verified data: URL, or null on failure. */
+  image?(questionNo: number, dataUrl: string | null, alt: string): void;
 }
 
 interface PendingRequest {
@@ -69,7 +71,11 @@ export class Session {
    * mode loads it over HTTP (ADR-0283 decision 9), so the revision is not
    * part of that path and the parent's messages are ignored by its transport.
    */
-  open(exercise: Snapshot, exerciseId: string, attempts: AttemptSummary[]): void {
+  open(
+    exercise: Snapshot,
+    exerciseId: string,
+    attempts: AttemptSummary[]
+  ): void {
     this.revision = 0;
     this.sessionMode = true;
     this.snapshot = exercise;
@@ -152,7 +158,7 @@ export class Session {
 
   grade(questionNo: number): void {
     const snapshot = this.snapshot;
-    if (!snapshot) {
+    if (!snapshot || this.sessionClosed) {
       return;
     }
     if (!this.collected.has(questionNo)) {
@@ -164,11 +170,16 @@ export class Session {
       this.view.notice(`Answer for question ${questionNo} is invalid.`);
       return;
     }
-    this.dispatch(
-      "grade.request",
-      { question_no: questionNo, user_answer: userAnswer },
-      questionNo
-    );
+    if (
+      this.dispatch(
+        "grade.request",
+        { question_no: questionNo, user_answer: userAnswer },
+        questionNo
+      ) &&
+      this.sessionMode
+    ) {
+      this.view.notice(`Grading question ${questionNo}…`);
+    }
   }
 
   submit(): void {
@@ -234,24 +245,32 @@ export class Session {
 
   /** Adds a stored attempt to the visible history. */
   private recordAttempt(payload: Record<string, unknown>): void {
-    const fields = isPlainObject(payload["result"]) ? payload["result"] : payload;
+    const fields = isPlainObject(payload["result"])
+      ? payload["result"]
+      : payload;
     const stored = attemptSummary(fields);
     if (!stored) {
       return;
     }
-    // A session result nests the objective total under `score`, which the
-    // relay summary drops; the history must show it without a reload.
-    const score = isPlainObject(fields["score"]) ? fields["score"] : null;
-    if (
-      this.sessionMode &&
-      score &&
-      typeof score["correct_count"] === "number" &&
-      typeof score["total"] === "number"
-    ) {
-      stored.score = {
-        correct_count: score["correct_count"],
-        total: score["total"],
-      };
+    // A session result nests the score under `score`, which the relay summary
+    // drops; the history must show it without a reload.
+    if (this.sessionMode) {
+      const score = fields["score"];
+      if (score === null) {
+        stored.score = null;
+      } else if (isPlainObject(score)) {
+        if (
+          typeof score["correct_count"] === "number" &&
+          typeof score["total"] === "number"
+        ) {
+          stored.score = {
+            correct_count: score["correct_count"],
+            total: score["total"],
+          };
+        } else if (typeof score["aggregate"] === "number") {
+          stored.score = { aggregate: score["aggregate"] };
+        }
+      }
     }
     if (!this.attempts) {
       return;
@@ -291,6 +310,16 @@ export class Session {
       typeof objective["total"] === "number"
     ) {
       parts.push(`${objective["correct_count"]}/${objective["total"]} correct`);
+    }
+    if (this.sessionMode && questionNo === undefined) {
+      if (
+        isPlainObject(fields["score"]) &&
+        typeof fields["score"]["aggregate"] === "number"
+      ) {
+        parts.push(`Average score: ${fields["score"]["aggregate"]}`);
+      } else if (fields["score"] === null) {
+        parts.push("Not fully graded yet");
+      }
     }
     if (typeof fields["status"] === "string") {
       // Session mode shows the total only (ADR-0283 decision 10); the relay

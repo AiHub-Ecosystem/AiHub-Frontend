@@ -17,6 +17,8 @@ export interface SnapshotQuestion {
   questions_no: number;
   question_text: string;
   question_image?: string | null;
+  /** Session mode (#2597): true when the question has a stored image. */
+  has_image?: boolean;
   /** aihub-be short_writing/`GradeFields` send a string list; keep strings too. */
   hint?: string | string[] | null;
   explanation?: string | null;
@@ -38,6 +40,9 @@ export interface Snapshot {
   exercise: SnapshotQuestion[];
 }
 
+export type AttemptScore =
+  { correct_count: number; total: number } | { aggregate: number };
+
 /** One stored attempt, as the standalone init and a submit result carry it. */
 export interface AttemptSummary {
   attempt_id: string;
@@ -46,8 +51,8 @@ export interface AttemptSummary {
   server_receipt_time?: string;
   /** Session-mode attempts: when the attempt was completed, or null. */
   completed_at?: string | null;
-  /** ADR-0283 decision 10: the objective score, absent for open writing. */
-  score?: { correct_count: number; total: number } | null;
+  /** ADR-0283 decision 10: objective counts, writing aggregate, or null when ungraded. */
+  score?: AttemptScore | null;
 }
 
 /** ADR-0254 decision 11: AIHUB's own limit, because Writing sets none. */

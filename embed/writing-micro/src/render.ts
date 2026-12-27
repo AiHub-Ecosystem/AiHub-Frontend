@@ -289,7 +289,8 @@ function controlFor(
 function questionSection(
   type: ExerciseType,
   question: SnapshotQuestion,
-  handlers: RenderHandlers
+  handlers: RenderHandlers,
+  sessionMode: boolean
 ): HTMLElement {
   const section = element("section");
   section.className = "question";
@@ -304,22 +305,63 @@ function questionSection(
   for (const hint of hints) {
     section.append(element("p", hint));
   }
-  const image = allowedImageSource(question.question_image);
-  if (image) {
-    const img = element("img");
-    // The frame is sized before the image arrives, so size it again after.
-    img.addEventListener("load", handlers.resize);
-    img.src = image;
-    img.alt = "";
-    section.append(img);
-  } else if (
-    typeof question.question_image === "string" &&
-    question.question_image
-  ) {
-    section.append(element("p", "Image unavailable."));
+  if (sessionMode) {
+    if (question.has_image === true) {
+      const slot = element("div");
+      slot.className = "question-image";
+      slot.dataset["imageQuestion"] = String(question.questions_no);
+      slot.append(element("p", "Loading image…"));
+      section.append(slot);
+    }
+  } else {
+    const image = allowedImageSource(question.question_image);
+    if (image) {
+      const img = element("img");
+      // The frame is sized before the image arrives, so size it again after.
+      img.addEventListener("load", handlers.resize);
+      img.src = image;
+      img.alt = "";
+      section.append(img);
+    } else if (
+      typeof question.question_image === "string" &&
+      question.question_image
+    ) {
+      section.append(element("p", "Image unavailable."));
+    }
   }
   section.append(controlFor(type, question, handlers));
   return section;
+}
+
+const ALLOWED_DATA_IMAGE_URL = /^data:image\/(?:jpeg|png|webp);base64,/;
+
+/** Replaces a session-mode image placeholder with a verified data: image. */
+export function renderQuestionImage(
+  root: HTMLElement,
+  questionNo: number,
+  dataUrl: string | null,
+  alt: string,
+  onResize?: () => void
+): void {
+  const slot = root.querySelector(`[data-image-question="${questionNo}"]`);
+  if (!slot) {
+    return;
+  }
+  if (dataUrl === null || !ALLOWED_DATA_IMAGE_URL.test(dataUrl)) {
+    slot.replaceChildren(element("p", "Image unavailable."));
+    onResize?.();
+    return;
+  }
+  const img = element("img");
+  img.addEventListener("load", () => onResize?.());
+  img.addEventListener("error", () => {
+    slot.replaceChildren(element("p", "Image unavailable."));
+    onResize?.();
+  });
+  img.src = dataUrl;
+  img.alt = alt;
+  slot.replaceChildren(img);
+  onResize?.();
 }
 
 function appendRuns(target: HTMLElement, runs: readonly FeedbackRun[]): void {
@@ -364,6 +406,19 @@ export function renderFeedback(
   }
 }
 
+function formatAttemptScore(score: AttemptSummary["score"]): string[] {
+  if (score === null) {
+    return ["Not fully graded yet"];
+  }
+  if (!score) {
+    return [];
+  }
+  if ("aggregate" in score) {
+    return [`Average score: ${score.aggregate}`];
+  }
+  return [`${score.correct_count}/${score.total} correct`];
+}
+
 /** Shows the stored attempts of an exercise; hidden when it has no history. */
 export function renderHistory(
   container: HTMLElement,
@@ -390,10 +445,7 @@ export function renderHistory(
       ...(typeof attempt.aggregate === "number"
         ? [`Average score: ${attempt.aggregate}`]
         : []),
-      // Session mode (ADR-0283 decision 10): the objective total only.
-      ...(attempt.score
-        ? [`${attempt.score.correct_count}/${attempt.score.total} correct`]
-        : []),
+      ...formatAttemptScore(attempt.score),
     ];
     list.append(element("li", parts.join(" · ")));
   }
@@ -403,15 +455,19 @@ export function renderHistory(
 export function render(
   root: HTMLElement,
   snapshot: Snapshot,
-  handlers: RenderHandlers
+  handlers: RenderHandlers,
+  options: { sessionMode?: boolean } = {}
 ): void {
   const fragment = document.createDocumentFragment();
   const { instruction } = snapshot.meta;
   if (typeof instruction === "string" && instruction !== "") {
     fragment.append(element("h1", instruction));
   }
+  const sessionMode = options.sessionMode === true;
   for (const question of snapshot.exercise) {
-    fragment.append(questionSection(snapshot.meta.type, question, handlers));
+    fragment.append(
+      questionSection(snapshot.meta.type, question, handlers, sessionMode)
+    );
   }
   const submit = element("button", "Submit attempt");
   submit.type = "button";

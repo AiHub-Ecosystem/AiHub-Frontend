@@ -3,7 +3,12 @@ import { createSessionApi } from "./session-api.js";
 import { createSessionMode, type SessionMode } from "./session-mode.js";
 import { createSender, type Send } from "./envelope.js";
 import { isInboundType, parseEnvelope, type Envelope } from "./protocol.js";
-import { render, renderFeedback, renderHistory } from "./render.js";
+import {
+  render,
+  renderFeedback,
+  renderHistory,
+  renderQuestionImage,
+} from "./render.js";
 import { Session, type SessionView } from "./session.js";
 
 const rootElement = document.getElementById("app");
@@ -27,14 +32,21 @@ function showNotice(text: string): void {
 }
 
 const handlers = {
-  answer: (questionNo: number, value: unknown) => active.answer(questionNo, value),
+  answer: (questionNo: number, value: unknown) =>
+    active.answer(questionNo, value),
   grade: (questionNo: number) => active.grade(questionNo),
   submit: () => active.submit(),
   resize: () => sendResize(),
 };
 
 const view: SessionView = {
-  render: (snapshot) => render(root, snapshot, handlers),
+  render: (snapshot) =>
+    render(
+      root,
+      snapshot,
+      handlers,
+      embed.sessionMode ? { sessionMode: true } : undefined
+    ),
   notice: showNotice,
   feedback: (questionNo, summary, text) => {
     renderFeedback(root, questionNo, summary, text);
@@ -45,6 +57,9 @@ const view: SessionView = {
       renderHistory(history, attempts);
       sendResize();
     }
+  },
+  image: (questionNo, dataUrl, alt) => {
+    renderQuestionImage(root, questionNo, dataUrl, alt, sendResize);
   },
 };
 
@@ -96,7 +111,10 @@ let active: Session;
 if (embed.sessionMode) {
   // Session mode has no revision: the exercise came over HTTP, not an `init`,
   // so every message it sends carries 0.
-  send = senderFor(() => 0, () => undefined);
+  send = senderFor(
+    () => 0,
+    () => undefined
+  );
   sessionMode = createSessionMode({
     api: createSessionApi({
       fetchImpl: (input, init) => fetch(input, init),

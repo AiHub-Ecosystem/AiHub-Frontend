@@ -27,19 +27,40 @@ one iframe tag.
   exercise.
 - Session mode is on exactly when the query carries `mode=session`. A missing
   or empty token shows a load error; it never falls back to the relay.
-- Only the objective exercise types can be opened. Any other type says that
-  this exercise cannot be opened here.
+- Session mode opens objective, `short_writing` and `long_writing` exercises.
+  Any other type says that this exercise cannot be opened here.
+- "Grade answer" sends `POST ./session/grades` with a fresh
+  `Idempotency-Key` per action; retrying the same unchanged answer after an
+  unknown outcome reuses the key, while a changed answer gets a new one. It uses
+  its own 25 s timeout (the backend `writing.practiceExercises.grades.create`
+  20 s timeout plus a 5 s margin); other session calls keep their 15 s timeout.
+  Score and feedback render under the question and stay after a submit. A grade
+  in flight when the session expires follows submit's rule: a late success is
+  still shown, while a failure shows the expired message.
+- Attempt totals show `correct_count/total correct` for objective exercises,
+  `Average score: <aggregate>` for writing exercises, or `Not fully graded yet`
+  when `score` is `null`.
+- When a question reports `has_image: true`, session mode fetches
+  `GET ./session/questions/{question_no}/image` with the token in
+  `Authorization` only, validates the `Content-Type` (`image/jpeg`, `image/png`
+  or `image/webp`) and the 10 MiB size limit, and renders it as a `data:` URL
+  with the question text as `alt`. Images load independently with a loading or
+  unavailable placeholder so answering stays possible, and external
+  `question_image` URLs are never loaded.
 - Every response is validated before use; a malformed one is a failed request.
   A network failure, a timeout or an unreadable body has an unknown outcome and
   counts as retryable.
 - `401` means the session is unknown, expired or stopped: the typed answers
-  stay visible, submits stop, and the learner is asked to reopen the exercise
-  from the page it came from. Using the server clock from the load response's
-  `Date` header (or the local clock if it is missing or invalid), the iframe
-  warns the learner once about five minutes before `expires_at` (immediately if
-  less remains), and at `expires_at` submits stop while the typed answers stay
-  visible. An unparseable `expires_at` only means no warning or timed stop.
-- `429` says how long to wait, in minutes or hours when it is long.
+  stay visible, grades and submits stop, and the learner is asked to reopen the
+  exercise from the page it came from. Using the server clock from the load
+  response's `Date` header (or the local clock if it is missing or invalid), the
+  iframe warns the learner once about five minutes before `expires_at`
+  (immediately if less remains), and at `expires_at` grades and submits stop
+  while the typed answers stay visible. An unparseable `expires_at` only means
+  no warning or timed stop.
+- `429` says how long to wait, in minutes or hours when it is long. Quota
+  exhaustion (`QUOTA_EXCEEDED`) and other refusals show a clear message and keep
+  the typed answer.
 - The host page still receives `resize`, and after a stored attempt receives
   `attempt.completed` with exactly `{ exercise_id, attempt_id }`. It does not
   receive `ready`, and it need not handle either. Every parent message,
