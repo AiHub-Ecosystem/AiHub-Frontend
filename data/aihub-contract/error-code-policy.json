@@ -7,6 +7,7 @@
     "UNAUTHORIZED": "API key không hợp lệ, đã hết hạn hoặc đã bị thu hồi.",
     "API_VERSION_RETIRED": "Phiên bản API này đã ngừng hỗ trợ. Vui lòng cập nhật ứng dụng.",
     "AUTH_RECOVERY_CODES_STALE": "Bộ mã khôi phục đã thay đổi. Hãy tải lại trang trước khi tạo bộ mã mới.",
+    "AUTH_RECOVERY_CODES_ALREADY_REGENERATED": "Bộ mã khôi phục vừa được tạo mới và không thể hiển thị lại. Hãy tải lại trang rồi tạo bộ mã mới bằng mã xác thực.",
     "AUTH_MFA_UNAVAILABLE": "Không đọc được cấu hình xác thực hai lớp của tài khoản. Vui lòng thử lại sau ít phút.",
     "AUTH_USER_ACCESS_TOKEN_INVALID": "Phiên đăng nhập không hợp lệ. Hãy đăng nhập lại.",
     "AUTH_VERIFICATION_PASSWORD_INVALID": "Mật khẩu chưa khớp với lúc đăng ký. Hãy kiểm tra lại.",
@@ -65,3 +66,4 @@
     "WRITING_SESSION_CONFLICT"
   ]
 }
+
