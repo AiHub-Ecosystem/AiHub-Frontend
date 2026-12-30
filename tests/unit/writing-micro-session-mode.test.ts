@@ -1268,6 +1268,8 @@ describe("writing grading and attempts", () => {
     expect(notices.at(-1)).toBe("Average score: 7.7");
     expect(histories.at(-1)?.[0]?.score).toEqual({ aggregate: 7.7 });
 
+    mode.session.retry();
+    mode.session.answer(1, "Second essay");
     mode.session.submit();
     await flush();
     expect(notices.at(-1)).toBe("Not fully graded yet");

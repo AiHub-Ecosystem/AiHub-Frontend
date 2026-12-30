@@ -343,7 +343,12 @@ async function answerFromVector(
       if (!Array.isArray(question.options)) {
         throw new Error(`missing list options for question ${key}`);
       }
-      await section.getByLabel(String(value), { exact: true }).check();
+      await section
+        .getByRole("combobox", { name: `Answer for question ${questionNo}` })
+        .click();
+      await section
+        .getByRole("option", { name: String(value), exact: true })
+        .click();
       continue;
     }
 
@@ -457,9 +462,32 @@ for (const vector of vectorFile.objective) {
         },
       });
 
-      await expect(view.getByRole("status")).toHaveText(
-        `${correctCount}/${total} correct · Status: verified`
+      const expectedPct =
+        total > 0 ? Math.round((correctCount / total) * 100) : 0;
+      const expectedNoun = total === 1 ? "question" : "questions";
+      const resultStatus = view.getByRole("status");
+      await expect(resultStatus).toHaveCount(1);
+      await expect(resultStatus).toBeVisible();
+      await expect(view.locator("#notice")).toBeHidden();
+      await expect(view.locator("#notice")).toHaveText("");
+      await expect(resultStatus).toContainText(`${expectedPct}%`);
+      await expect(resultStatus).toContainText(
+        `You answered ${correctCount}/${total} ${expectedNoun} correctly`
       );
+      await expect(view.locator(".score-banner")).toBeVisible();
+      await expect(view.locator(".score-ring-value")).toHaveText(
+        `${expectedPct}%`
+      );
+      await expect(view.locator(".score-banner-text")).toHaveText(
+        `You answered ${correctCount}/${total} ${expectedNoun} correctly`
+      );
+      await expect(view.locator(".trophy-icon")).toHaveCount(1);
+      await expect(view.getByRole("button", { name: "Retry" })).toBeVisible();
+      await expect(
+        view.getByRole("button", { name: "Submit attempt" })
+      ).toHaveCount(0);
+      await expect(view.locator("#app")).not.toContainText("Explanation:");
+      await expect(view.locator("#app")).not.toContainText("Correct answer");
     });
   }
 }
@@ -682,8 +710,140 @@ test("grader feedback sits under its question, stays text and survives a submit"
     revision: 1,
     payload: { status: "unverified" },
   });
-  await expect(status).toHaveText("Status: unverified");
+  await expect(status).toHaveCount(1);
+  await expect(status).toContainText("Status: unverified");
+  await expect(view.locator("#notice")).toBeHidden();
+  await expect(view.locator("#notice")).toHaveText("");
+  await expect(view.locator(".status-banner")).toContainText(
+    "Status: unverified"
+  );
+  await expect(view.locator(".score-banner")).toHaveCount(0);
+  await expect(view.locator(".score-ring")).toHaveCount(0);
+  await expect(view.locator(".trophy-icon")).toHaveCount(0);
+  await expect(
+    view.getByRole("textbox", { name: "Answer for question 1" })
+  ).toHaveAttribute("readonly", "");
+  await expect(
+    view.getByRole("textbox", { name: "Answer for question 1" })
+  ).toHaveValue("Rice is a staple food.");
+  await expect(view.getByRole("button", { name: "Grade answer" })).toHaveCount(
+    0
+  );
   await expectFeedback();
+
+  // Retry clears local answers and feedback, keeps the same exercise, and
+  // sends a fresh idempotency key on the next submit.
+  const firstSubmitKey = (
+    (await received(page)).find(
+      (item) => item.data.type === "attempt.submit.request"
+    )!.data as { payload: { idempotency_key: string } }
+  ).payload.idempotency_key;
+  await view.getByRole("button", { name: "Retry" }).click();
+  await expect(view.locator(".status-banner")).toHaveCount(0);
+  await expect(view.locator(".feedback")).toHaveCount(0);
+  const firstBox = view.getByRole("textbox", { name: "Answer for question 1" });
+  await expect(firstBox).toHaveValue("");
+  await expect(firstBox).not.toHaveAttribute("readonly", "");
+  await expect(view.locator("#app")).toContainText("Write about food.");
+  await firstBox.fill("Rice is a staple food.");
+  await view.getByRole("button", { name: "Submit attempt" }).click();
+  await expect
+    .poll(
+      async () =>
+        (await received(page)).filter(
+          (item) => item.data.type === "attempt.submit.request"
+        ).length
+    )
+    .toBe(2);
+  const secondSubmitKey = (
+    (await received(page)).filter(
+      (item) => item.data.type === "attempt.submit.request"
+    )[1]!.data as { payload: { idempotency_key: string } }
+  ).payload.idempotency_key;
+  expect(secondSubmitKey).not.toBe(firstSubmitKey);
+});
+
+test("writing verified aggregate renders out of 10 with score ring and no leaked secrets", async ({
+  page,
+}) => {
+  const cspViolations: string[] = [];
+  page.on("console", (msg) => {
+    if (msg.type() === "error" && /content security policy/i.test(msg.text())) {
+      cspViolations.push(msg.text());
+    }
+  });
+  const view = await openBundle(page);
+  await postToBundle(page, {
+    ...hintsMessage,
+    message_id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+    payload: {
+      variant: "standalone",
+      exercise_id: "323e4567-e89b-42d3-a456-426614174000",
+      meta: { type: "long_writing", instruction: "Write an essay." },
+      exercise: [
+        {
+          questions_no: 1,
+          question_text: "Describe the chart.",
+          question_image:
+            "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+          explanation: "SECRET_EXPLANATION",
+          correct: {
+            sample_answer: "SECRET_SAMPLE",
+            ai_grading_rubric: "SECRET_RUBRIC",
+          },
+        },
+      ],
+      attempts: [],
+    },
+  });
+  await view
+    .getByRole("textbox", { name: "Answer for question 1" })
+    .fill("One two three four.");
+  await expect(view.locator(".word-count")).toContainText("Total words: 4");
+
+  // Zoom lightbox traps Tab focus, closes via Escape, and returns focus to the trigger.
+  const imageTrigger = view.locator(".image-frame");
+  await imageTrigger.click();
+  await expect(view.locator(".image-lightbox")).toBeVisible();
+  const closeButton = view.getByRole("button", { name: "Close image" });
+  await expect(closeButton).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(closeButton).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(closeButton).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(view.locator(".image-lightbox")).toHaveCount(0);
+  await expect(imageTrigger).toBeFocused();
+
+  await submittedAnswers(page, view);
+  const submitted = (await received(page)).find(
+    (item) => item.data.type === "attempt.submit.request"
+  )!.data as { message_id: string };
+  await postToBundle(page, {
+    protocol: "wispace-micro",
+    version: 1,
+    type: "attempt.submit.result",
+    message_id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+    correlation_id: submitted.message_id,
+    revision: 1,
+    payload: { attempt_id: "a1", status: "verified", aggregate: 8.5 },
+  });
+  await expect(view.getByRole("status")).toHaveCount(1);
+  await expect(view.locator("#notice")).toBeHidden();
+  await expect(view.locator("#notice")).toHaveText("");
+  await expect(view.getByRole("status")).toContainText("85%");
+  await expect(view.getByRole("status")).toContainText(
+    "Your writing scored 8.5/10"
+  );
+  await expect(view.locator(".score-ring-value")).toHaveText("85%");
+  await expect(view.locator(".score-banner-text")).toHaveText(
+    "Your writing scored 8.5/10"
+  );
+  await expect(view.locator(".trophy-icon")).toHaveCount(1);
+  await expect(view.locator("#app")).not.toContainText("SECRET_EXPLANATION");
+  await expect(view.locator("#app")).not.toContainText("SECRET_SAMPLE");
+  await expect(view.locator("#app")).not.toContainText("SECRET_RUBRIC");
+  expect(cspViolations).toEqual([]);
 });
 
 test("resize after an init carries the init revision", async ({ page }) => {
@@ -697,6 +857,250 @@ test("resize after an init carries the init revision", async ({ page }) => {
     revision: 3,
   });
   await expect(view.locator("#app")).toContainText("Choose.");
-  await expect.poll(async () => (await resizes()).length).toBeGreaterThan(before);
+  await expect
+    .poll(async () => (await resizes()).length)
+    .toBeGreaterThan(before);
   expect((await resizes())[before]!.data["revision"]).toBe(3);
+});
+
+test("locks answers and blocks duplicate submits while pending, then unlocks on error", async ({
+  page,
+}) => {
+  const view = await openBundle(page);
+  await postToBundle(page, hintsMessage);
+  const box = view.getByRole("textbox", { name: "Answer for question 1" });
+  const grade = view.getByRole("button", { name: "Grade answer" }).first();
+  const submit = view.getByRole("button", { name: "Submit attempt" });
+
+  await box.fill("First submitted draft.");
+  await submit.click();
+  await expect
+    .poll(
+      async () =>
+        (await received(page)).filter(
+          (item) => item.data.type === "attempt.submit.request"
+        ).length
+    )
+    .toBe(1);
+
+  await expect(box).toHaveAttribute("readonly", "");
+  await expect(grade).toBeDisabled();
+  await expect(submit).toBeDisabled();
+  await expect(submit).toHaveAttribute("aria-busy", "true");
+  await submit.click({ force: true });
+  expect(
+    (await received(page)).filter(
+      (item) => item.data.type === "attempt.submit.request"
+    )
+  ).toHaveLength(1);
+
+  const first = (await received(page)).find(
+    (item) => item.data.type === "attempt.submit.request"
+  )!.data as { message_id: string; payload: { idempotency_key: string } };
+  await postToBundle(page, {
+    protocol: "wispace-micro",
+    version: 1,
+    type: "error",
+    message_id: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+    correlation_id: first.message_id,
+    revision: 1,
+    payload: { code: "TEMPORARY", retryable: true, retry_after_ms: null },
+  });
+
+  await expect(box).not.toHaveAttribute("readonly", "");
+  await expect(grade).toBeEnabled();
+  await expect(submit).toBeEnabled();
+  await expect(submit).not.toHaveAttribute("aria-busy", "true");
+
+  await box.fill("Corrected second draft.");
+  await submit.click();
+  await expect
+    .poll(
+      async () =>
+        (await received(page)).filter(
+          (item) => item.data.type === "attempt.submit.request"
+        ).length
+    )
+    .toBe(2);
+  const requests = (await received(page)).filter(
+    (item) => item.data.type === "attempt.submit.request"
+  );
+  const second = requests[1]!.data as {
+    message_id: string;
+    payload: { answers: Record<string, unknown>; idempotency_key: string };
+  };
+  expect(second.payload.answers).toEqual({ "1": "Corrected second draft." });
+  expect(second.payload.idempotency_key).not.toBe(
+    first.payload.idempotency_key
+  );
+
+  await postToBundle(page, {
+    protocol: "wispace-micro",
+    version: 1,
+    type: "attempt.submit.result",
+    message_id: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+    correlation_id: second.message_id,
+    revision: 1,
+    payload: { status: "unverified" },
+  });
+  await expect(box).toHaveValue("Corrected second draft.");
+  await expect(box).toHaveAttribute("readonly", "");
+  await expect(view.getByRole("button", { name: "Retry" })).toBeVisible();
+});
+
+test("reorder grid and writing submit bar switch at Tailwind md (768px)", async ({
+  page,
+}) => {
+  const view = await openBundle(page);
+  const setFrameWidth = (width: number) =>
+    page.evaluate((w) => {
+      const frame = document.getElementById("frame") as HTMLIFrameElement;
+      frame.style.width = `${w}px`;
+    }, width);
+
+  await postToBundle(page, {
+    ...initMessage,
+    message_id: "f1111111-1111-4111-8111-111111111111",
+    revision: 1,
+    payload: {
+      data: {
+        meta: { type: "reorder", instruction: "Order." },
+        exercise: [
+          {
+            questions_no: 1,
+            question_text: "Order items.",
+            options: ["First", "Second", "Third"],
+          },
+        ],
+      },
+    },
+  });
+  const gridColumns = () =>
+    view
+      .locator(".reorder-grid")
+      .evaluate(
+        (el) =>
+          getComputedStyle(el).gridTemplateColumns.trim().split(/\s+/).length
+      );
+  await setFrameWidth(700);
+  await expect.poll(gridColumns).toBe(1);
+  await setFrameWidth(768);
+  await expect.poll(gridColumns).toBe(2);
+
+  await postToBundle(page, { ...hintsMessage, revision: 2 });
+  const barDirection = () =>
+    view
+      .locator(".submit-bar")
+      .evaluate((el) => getComputedStyle(el).flexDirection);
+  await setFrameWidth(700);
+  await expect.poll(barDirection).toBe("column");
+  await setFrameWidth(768);
+  await expect.poll(barDirection).toBe("row");
+});
+
+test("custom select exposes aria-selected and aria-activedescendant during keyboard navigation", async ({
+  page,
+}) => {
+  const view = await openBundle(page);
+  await postToBundle(page, {
+    ...initMessage,
+    message_id: "f2222222-2222-4222-8222-222222222222",
+    revision: 1,
+    payload: {
+      data: {
+        meta: { type: "choose_from_list", instruction: "Choose." },
+        exercise: [
+          {
+            questions_no: 1,
+            question_text: "Sales ___ quickly.",
+            options: ["rose", "fell", "stalled"],
+          },
+        ],
+      },
+    },
+  });
+  const trigger = view.getByRole("combobox", {
+    name: "Answer for question 1",
+  });
+  await trigger.focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(trigger).toHaveAttribute("aria-expanded", "true");
+  await expect(trigger).toHaveAttribute("aria-controls", "select-menu-1");
+  await expect(trigger).toHaveAttribute(
+    "aria-activedescendant",
+    "select-option-1-0"
+  );
+  await page.keyboard.press("ArrowDown");
+  await expect(trigger).toHaveAttribute(
+    "aria-activedescendant",
+    "select-option-1-1"
+  );
+  // Escape closes without exposing the highlighted option as a choice.
+  await page.keyboard.press("Escape");
+  await expect(trigger).toHaveAttribute("aria-expanded", "false");
+  await expect(trigger).not.toHaveAttribute("aria-activedescendant", /.+/);
+  await expect(trigger).toHaveAccessibleName("Answer for question 1");
+
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await expect(trigger).toHaveAttribute("aria-expanded", "false");
+  await expect(trigger).not.toHaveAttribute("aria-activedescendant", /.+/);
+  await expect(trigger).toHaveAccessibleName("Answer for question 1: fell");
+  await expect(trigger).toContainText("fell");
+
+  // Navigating again and pressing Escape preserves the committed choice.
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowDown");
+  await expect(trigger).toHaveAttribute(
+    "aria-activedescendant",
+    "select-option-1-2"
+  );
+  await page.keyboard.press("Escape");
+  await expect(trigger).toHaveAccessibleName("Answer for question 1: fell");
+
+  await trigger.click();
+  await expect(view.getByRole("option", { name: "fell" })).toHaveAttribute(
+    "aria-selected",
+    "true"
+  );
+  await expect(view.getByRole("option", { name: "rose" })).toHaveAttribute(
+    "aria-selected",
+    "false"
+  );
+  await expect(view.getByRole("option", { name: "stalled" })).toHaveAttribute(
+    "aria-selected",
+    "false"
+  );
+  await page.keyboard.press("Escape");
+
+  // Submitted read-only combobox keeps its committed accessible name; Retry resets it.
+  await submittedAnswers(page, view);
+  const submitted = (await received(page)).find(
+    (item) => item.data.type === "attempt.submit.request"
+  )!.data as { message_id: string };
+  await postToBundle(page, {
+    protocol: "wispace-micro",
+    version: 1,
+    type: "attempt.submit.result",
+    message_id: "f3333333-3333-4333-8333-333333333333",
+    correlation_id: submitted.message_id,
+    revision: 1,
+    payload: {
+      attempt_id: "a-list-1",
+      status: "verified",
+      correct_count: 1,
+      total: 1,
+    },
+  });
+  await expect(trigger).toBeDisabled();
+  await expect(trigger).toHaveAccessibleName("Answer for question 1: fell");
+
+  await view.getByRole("button", { name: "Retry" }).click();
+  const resetTrigger = view.getByRole("combobox", {
+    name: "Answer for question 1",
+  });
+  await expect(resetTrigger).toBeEnabled();
+  await expect(resetTrigger).toHaveAccessibleName("Answer for question 1");
+  await expect(resetTrigger).toContainText("______");
 });

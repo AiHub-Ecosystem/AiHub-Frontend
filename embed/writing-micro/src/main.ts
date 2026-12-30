@@ -8,8 +8,11 @@ import {
   renderFeedback,
   renderHistory,
   renderQuestionImage,
+  renderSubmitted,
+  setSubmitting,
 } from "./render.js";
 import { Session, type SessionView } from "./session.js";
+import type { Snapshot } from "./types.js";
 
 const rootElement = document.getElementById("app");
 if (!rootElement) {
@@ -36,21 +39,50 @@ const handlers = {
     active.answer(questionNo, value),
   grade: (questionNo: number) => active.grade(questionNo),
   submit: () => active.submit(),
+  retry: () => active.retry(),
   resize: () => sendResize(),
 };
 
+let lastSnapshot: Snapshot | null = null;
+const cachedImages = new Map<number, { dataUrl: string | null; alt: string }>();
+
 const view: SessionView = {
-  render: (snapshot) =>
+  render: (snapshot) => {
+    if (snapshot !== lastSnapshot) {
+      lastSnapshot = snapshot;
+      cachedImages.clear();
+    }
     render(
       root,
       snapshot,
       handlers,
       embed.sessionMode ? { sessionMode: true } : undefined
-    ),
+    );
+    if (embed.sessionMode) {
+      for (const [questionNo, image] of cachedImages) {
+        renderQuestionImage(
+          root,
+          questionNo,
+          image.dataUrl,
+          image.alt,
+          sendResize
+        );
+      }
+      sendResize();
+    }
+  },
   notice: showNotice,
   feedback: (questionNo, summary, text) => {
     renderFeedback(root, questionNo, summary, text);
     sendResize();
+  },
+  setSubmitting: (submitting) => {
+    setSubmitting(root, submitting);
+  },
+  submitted: (outcome) => {
+    // Clear any in-flight submit notice so the result card is the sole status.
+    showNotice("");
+    renderSubmitted(root, outcome, handlers);
   },
   history: (attempts) => {
     if (history) {
@@ -59,6 +91,7 @@ const view: SessionView = {
     }
   },
   image: (questionNo, dataUrl, alt) => {
+    cachedImages.set(questionNo, { dataUrl, alt });
     renderQuestionImage(root, questionNo, dataUrl, alt, sendResize);
   },
 };

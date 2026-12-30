@@ -126,6 +126,11 @@ annotation spans, and reorder letters by option position (continuing past `D`).
 `grade.result` carries the grader's `comment`. Its bold, italic and flat lists are
 shown as such from bundle 1.1.1; anything else, HTML included, stays literal text.
 From 1.1.2 it appears under its question and stays there after a submit.
+From 1.3.1 the iframe renders the micro-exercise card layout, shows verified
+attempt totals in the score ring banner (percentage for objective exercises,
+out of 10 for Writing, or status only when unverified), keeps entered answers
+read-only after a successful submit, and offers Retry to clear local answers
+and feedback for a new attempt on the same exercise.
 
 Within version 1, message types are only added. A breaking change moves to
 `version: 2`, with both supported during migration.
