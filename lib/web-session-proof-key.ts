@@ -116,6 +116,11 @@ export function rememberProofKeyScope(scope: string) {
   sessionStorage.setItem(SCOPE_KEY, normalizeScope(scope));
 }
 
+export async function ensureProofKeyCookie() {
+  const scope = currentProofKeyScope() ?? "aihub:current-session";
+  installProofKeyCookie(await getPublicProofKey(scope));
+}
+
 function cookieValue(name: string) {
   for (const part of document.cookie.split(";")) {
     const separator = part.indexOf("=");

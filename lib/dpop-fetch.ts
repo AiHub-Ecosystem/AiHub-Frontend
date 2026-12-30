@@ -1,6 +1,7 @@
 "use client";
 
 import { signDpopProof, type DpopDescriptor } from "@/lib/dpop-proof";
+import { ensureProofKeyCookie } from "@/lib/web-session-proof-key";
 import {
   DPOP_CHALLENGE_HEADER as CHALLENGE_HEADER,
   DPOP_REQUEST_CHALLENGE_HEADER as REQUEST_CHALLENGE,
@@ -32,6 +33,13 @@ function decodeChallenge(value: string): DpopDescriptor | null {
 }
 
 export async function dpopFetch(url: string, init: RequestInit = {}) {
+  if (url.startsWith("/app/api/")) {
+    try {
+      await ensureProofKeyCookie();
+    } catch {
+      // Browsers without WebCrypto keep the unbound Bearer path.
+    }
+  }
   const withTimeout = (headers?: HeadersInit): RequestInit => ({
     ...init,
     headers,

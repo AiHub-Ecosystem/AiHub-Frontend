@@ -1,11 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
-import {
-  currentProofKeyScope,
-  getPublicProofKey,
-  installProofKeyCookie,
-} from "@/lib/web-session-proof-key";
+import { ensureProofKeyCookie } from "@/lib/web-session-proof-key";
 
 const MIN_TOUCH_INTERVAL = 60 * 60 * 1000;
 const LAST_TOUCH_KEY = "aihub:web-session-last-exchange";
@@ -14,15 +10,9 @@ export function SessionActivity() {
   useEffect(() => {
     let lastTouch = Number(sessionStorage.getItem(LAST_TOUCH_KEY)) || 0;
     let pending = false;
-    const ensureProofKeyCookie = async () => {
-      try {
-        const scope = currentProofKeyScope() ?? "aihub:current-session";
-        installProofKeyCookie(await getPublicProofKey(scope));
-      } catch {
-        // A browser without WebCrypto keeps the unbound Bearer path.
-      }
-    };
+    const proofKeyReady = ensureProofKeyCookie().catch(() => {});
     const touch = async () => {
+      await proofKeyReady;
       if (pending || Date.now() - lastTouch < MIN_TOUCH_INTERVAL) return;
       pending = true;
       try {
@@ -45,7 +35,6 @@ export function SessionActivity() {
       }
     };
 
-    void ensureProofKeyCookie();
     touch();
     window.addEventListener("pointerdown", touch, { passive: true });
     window.addEventListener("keydown", touch);

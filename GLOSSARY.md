@@ -92,3 +92,8 @@ A fixed example grading response that shows the report format without claiming t
 
 **Live grading**:
 A Writing or Speaking grading attempt against the visitor-selected Environment using a customer API key authorized for that Environment and the matching scope.
+
+## Embedded practice
+
+**Writing practice iframe**:
+The learner-facing Writing exercise experience shown inside a customer page.

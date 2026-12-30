@@ -180,6 +180,39 @@ test("browser proof key survives reload and is scoped to the User Account", asyn
   );
 });
 
+test("protected startup requests wait for the browser proof key", async ({
+  page,
+  request,
+}) => {
+  await resetAuthMock(request);
+  await page.addInitScript(`(() => {
+    const subtle = crypto.subtle;
+    const generateKey = subtle.generateKey.bind(subtle);
+    Object.defineProperty(subtle, "generateKey", {
+      configurable: true,
+      value: (...args) => new Promise((resolve, reject) => {
+        setTimeout(() => generateKey(...args).then(resolve, reject), 5000);
+      }),
+    });
+  })()`);
+  await signIn(page, request, "delayed-proof@example.test");
+
+  await expect
+    .poll(async () => {
+      const logged = await request.get(`${mockUrl}/__test__/auth/requests`);
+      const exchanges = (
+        (await logged.json()).requests as {
+          path: string;
+          proofKeyValid?: boolean;
+        }[]
+      ).filter((entry) => entry.path === "exchange");
+      return (
+        exchanges.length > 0 && exchanges.every((entry) => entry.proofKeyValid)
+      );
+    })
+    .toBe(true);
+});
+
 test("session activity sends the browser proof key to the BFF", async ({
   page,
   request,

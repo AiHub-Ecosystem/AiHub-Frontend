@@ -30,9 +30,10 @@ export function LoginForm({
 }) {
   const message = unavailableMessage ?? getLoginErrorMessage(error, retry);
   const keys = useRef(new Map<string, ProofKey>());
+  const preparing = useRef(false);
+  const unboundFallbacks = useRef(new Set<string>());
 
-  // Generate ahead of submission: the form keeps its native synchronous
-  // navigation, so a slow IndexedDB/crypto round never delays sign-in.
+  // Generate ahead of submission so the first protected request can bind the key.
   const prepare = (scope: string) => {
     if (!scope) return;
     void getPublicProofKey(scope)
@@ -48,14 +49,31 @@ export function LoginForm({
     if (scope) prepare(scope);
   }, []);
 
-  const onSubmit = (event: FormEvent<HTMLFormElement>) => {
-    const email = String(new FormData(event.currentTarget).get("email") ?? "")
+  const onSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    const form = event.currentTarget;
+    const email = String(new FormData(form).get("email") ?? "")
       .trim()
       .toLowerCase();
     rememberProofKeyScope(email);
     const key = keys.current.get(email);
-    if (key) installProofKeyCookie(key);
-    else prepare(email);
+    if (key) {
+      installProofKeyCookie(key);
+      return;
+    }
+    if (unboundFallbacks.current.has(email)) return;
+    event.preventDefault();
+    if (preparing.current) return;
+    preparing.current = true;
+    try {
+      const proofKey = await getPublicProofKey(email);
+      keys.current.set(email, proofKey);
+      installProofKeyCookie(proofKey);
+    } catch {
+      unboundFallbacks.current.add(email);
+    } finally {
+      preparing.current = false;
+    }
+    form.requestSubmit();
   };
 
   return (
