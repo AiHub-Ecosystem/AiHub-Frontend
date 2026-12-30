@@ -4,6 +4,11 @@
  * never trust a raw body; answers and rendering stay in the modules that
  * already own them.
  */
+import {
+  isValidObjectiveScore,
+  isValidWritingAggregate,
+  isWritingType,
+} from "./outcome.js";
 import { questionsCanRender } from "./snapshot.js";
 import { isPlainObject } from "./protocol.js";
 import {
@@ -67,20 +72,6 @@ function isInteger(value: unknown, min = 0): value is number {
   return typeof value === "number" && Number.isInteger(value) && value >= min;
 }
 
-function isWritingType(type: ExerciseType): boolean {
-  return type === "short_writing" || type === "long_writing";
-}
-
-function isOneDecimalAggregate(value: unknown): value is number {
-  return (
-    typeof value === "number" &&
-    Number.isFinite(value) &&
-    value >= 1 &&
-    value <= 10 &&
-    Number(value.toFixed(1)) === value
-  );
-}
-
 function parseAttemptScore(
   value: unknown,
   exerciseType?: ExerciseType
@@ -97,8 +88,7 @@ function parseAttemptScore(
   const keys = Object.keys(value);
   if (
     keys.length === 2 &&
-    isInteger(value["correct_count"]) &&
-    isInteger(value["total"])
+    isValidObjectiveScore(value["correct_count"], value["total"])
   ) {
     if (exerciseType !== undefined && isWritingType(exerciseType)) {
       return { ok: false };
@@ -106,12 +96,12 @@ function parseAttemptScore(
     return {
       ok: true,
       score: {
-        correct_count: value["correct_count"],
-        total: value["total"],
+        correct_count: value["correct_count"] as number,
+        total: value["total"] as number,
       },
     };
   }
-  if (keys.length === 1 && isOneDecimalAggregate(value["aggregate"])) {
+  if (keys.length === 1 && isValidWritingAggregate(value["aggregate"])) {
     if (exerciseType !== undefined && !isWritingType(exerciseType)) {
       return { ok: false };
     }

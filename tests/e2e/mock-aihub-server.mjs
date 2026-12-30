@@ -364,9 +364,12 @@ const storedExercises = new Map(
 const storedAttempts = new Map();
 const gradedAnswers = new Map();
 
-/** Long Writing verifies only when every question's exact answer is graded. */
+/** Writing exercises verify only when every question's exact answer is graded. */
 function verifyAttempt(exercise, answers) {
-  if (exercise.meta.type !== "long_writing")
+  if (
+    exercise.meta.type !== "short_writing" &&
+    exercise.meta.type !== "long_writing"
+  )
     return {
       status: "verified",
       verified_score: { correct_count: 2, total: 2 },

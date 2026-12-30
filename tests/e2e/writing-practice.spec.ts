@@ -117,6 +117,11 @@ test("create, grade, submit, reload and reopen keep the BFF's own session and ke
   const [, gradeKey, attemptKey] = (await readRequests())
     .slice(before)
     .map((item) => item.idempotencyKey);
+  // Changing the answer after grading leaves the submitted attempt unverified.
+  await expect(frame.getByRole("status")).toHaveCount(1);
+  await expect(frame.locator("#notice")).toBeHidden();
+  await expect(frame.getByRole("status")).toContainText("Status: unverified");
+  await expect(frame.locator(".score-ring")).toHaveCount(0);
 
   // Reload: the BFF keeps the session and the replay results, so the page
   // recovers, reopens the stored exercise, and never dispatches again.
@@ -167,8 +172,21 @@ test("every session exercise type runs through this site's own origin", async ({
     ).toBeVisible();
     await expect(frame.getByRole("status")).toBeHidden();
     await expect(frame.getByText("Attempt history")).toBeHidden();
+    if (index === 1) {
+      await frame
+        .getByRole("textbox", { name: "Answer for question 1" })
+        .fill("Short summary answer.");
+      await frame.getByRole("button", { name: "Grade answer" }).click();
+      await expect(frame.getByRole("status")).toContainText("Score: 9");
+    }
     await frame.getByRole("button", { name: "Submit attempt" }).click();
-    await expect(frame.getByRole("status")).toContainText("Status: verified");
+    await expect(frame.getByRole("status")).toHaveCount(1);
+    await expect(frame.locator("#notice")).toBeHidden();
+    await expect(frame.getByRole("status")).toContainText(
+      index === 1
+        ? "Your writing scored 9/10"
+        : "You answered 2/2 questions correctly"
+    );
   }
   await browser.expectPrivate();
 });
@@ -220,6 +238,9 @@ test("a standalone Long Writing exercise is created, graded, submitted and reope
     /Status: unverified$/,
   ]);
 
+  await frame.getByRole("button", { name: "Retry" }).click();
+  await expect(first).toHaveValue("");
+  await first.fill(longAnswer);
   await frame
     .getByRole("textbox", { name: "Answer for question 2" })
     .fill("Second paragraph.");

@@ -1,3 +1,4 @@
+import { normalizeStoredAttempt } from "./outcome.js";
 import { isPlainObject } from "./protocol.js";
 import { rulesFor } from "./answers.js";
 import {
@@ -13,30 +14,6 @@ export interface ExtractedSnapshot {
   exerciseId?: string;
   /** Present only for a standalone exercise; newest first. */
   attempts?: AttemptSummary[];
-}
-
-/**
- * The attempt fields the history shows, or null when they cannot be shown.
- * Unknown fields are dropped here, so stored answers never reach the view.
- */
-export function attemptSummary(value: unknown): AttemptSummary | null {
-  if (
-    !isPlainObject(value) ||
-    typeof value["attempt_id"] !== "string" ||
-    typeof value["status"] !== "string"
-  ) {
-    return null;
-  }
-  const aggregate = value["aggregate"];
-  const receivedAt = value["server_receipt_time"];
-  return {
-    attempt_id: value["attempt_id"],
-    status: value["status"],
-    aggregate: typeof aggregate === "number" ? aggregate : null,
-    ...(typeof receivedAt === "string"
-      ? { server_receipt_time: receivedAt }
-      : {}),
-  };
 }
 
 export function isExerciseType(value: unknown): value is ExerciseType {
@@ -113,7 +90,7 @@ export function extractSnapshot(
   if (!Array.isArray(history)) {
     return null;
   }
-  const attempts = history.map(attemptSummary);
+  const attempts = history.map((entry) => normalizeStoredAttempt(entry, type));
   return attempts.every((attempt) => attempt !== null)
     ? { snapshot, exerciseId, attempts }
     : null;

@@ -294,6 +294,12 @@ describe("response validation", () => {
       })
     ).toBeNull();
     expect(
+      parseAttemptSummary({
+        ...summary,
+        score: { correct_count: 6, total: 5 },
+      })
+    ).toBeNull();
+    expect(
       parseAttemptSummary({ ...summary, score: { aggregate: 0.9 } })
     ).toBeNull();
     expect(

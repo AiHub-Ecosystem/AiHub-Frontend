@@ -81,6 +81,8 @@ interface FakeApi {
     | { kind: "ok"; contentType?: string; body?: Buffer }
     | { kind: "delayed"; release?: () => void }
     | { kind: "status"; status: number };
+  /** Optionally holds POST /session/attempts until the test releases it. */
+  holdAttempt?: { release?: () => void };
   attempts: Array<Record<string, unknown>>;
   reset(): void;
 }
@@ -90,11 +92,13 @@ function createFakeApi(): FakeApi {
     seen: [],
     next: { kind: "view" },
     imageReply: { kind: "ok" },
+    holdAttempt: undefined,
     attempts: [],
     reset() {
       api.seen.length = 0;
       api.next = { kind: "view" };
       api.imageReply = { kind: "ok" };
+      api.holdAttempt = undefined;
       api.attempts = [];
     },
   };
@@ -178,6 +182,54 @@ function serve(port: number, api: FakeApi): Promise<Server> {
             : {}),
           body: raw === "" ? undefined : JSON.parse(raw),
         });
+        if (path === "/session/attempts" && api.holdAttempt) {
+          const holder = api.holdAttempt;
+          api.holdAttempt = undefined;
+          const respond = () => {
+            const current = api.next;
+            if (current.kind === "network") {
+              send(502, {
+                error: {
+                  code: "BAD_GATEWAY",
+                  message: "gone",
+                  request_id: "req-held",
+                  retryable: true,
+                },
+              });
+              return;
+            }
+            if (current.kind === "writing_attempt") {
+              send(200, {
+                data: {
+                  attempt_id: "wa-held",
+                  exercise_id: exerciseId,
+                  completed_at: null,
+                  server_receipt_time: "2026-12-27T00:00:01Z",
+                  status: current.status,
+                  score:
+                    current.aggregate === null
+                      ? null
+                      : { aggregate: current.aggregate },
+                },
+                meta: { request_id: "req-held-ok" },
+              });
+              return;
+            }
+            send(200, {
+              data: {
+                attempt_id: "a-held",
+                exercise_id: exerciseId,
+                completed_at: null,
+                server_receipt_time: "2026-12-27T00:00:01Z",
+                status: "unverified",
+                score: null,
+              },
+              meta: { request_id: "req-held-default" },
+            });
+          };
+          holder.release = respond;
+          return;
+        }
         const mode = api.next;
         if (mode.kind === "load_failed") {
           send(503, {
@@ -535,11 +587,9 @@ async function answerFromVector(
     if (!question) {
       throw new Error(`missing vector question ${key}`);
     }
-    const section = view
-      .locator("section.question")
-      .filter({
-        has: view.getByRole("heading", { name: `Question ${questionNo}` }),
-      });
+    const section = view.locator("section.question").filter({
+      has: view.getByRole("heading", { name: `Question ${questionNo}` }),
+    });
     if (
       type === "multiple_choice_single" ||
       type === "multiple_choice_multiple"
@@ -555,7 +605,12 @@ async function answerFromVector(
       continue;
     }
     if (type === "choose_from_list") {
-      await section.getByLabel(String(value), { exact: true }).check();
+      await section
+        .getByRole("combobox", { name: `Answer for question ${questionNo}` })
+        .click();
+      await section
+        .getByRole("option", { name: String(value), exact: true })
+        .click();
       continue;
     }
     if (type === "gap_filling") {
@@ -680,9 +735,26 @@ for (const vector of vectorFile.objective) {
       };
       await submitAndWait(view);
       // The total only, and nothing about which questions were correct.
-      await expect(view.getByRole("status")).toHaveText(
-        `${attempt.expect.correct_count}/${attempt.expect.total} correct`
+      const total = attempt.expect.total!;
+      const correctCount = attempt.expect.correct_count!;
+      const expectedPct =
+        total > 0 ? Math.round((correctCount / total) * 100) : 0;
+      const expectedNoun = total === 1 ? "question" : "questions";
+      const resultStatus = view.getByRole("status");
+      await expect(resultStatus).toHaveCount(1);
+      await expect(view.locator("#notice")).toBeHidden();
+      await expect(view.locator("#notice")).toHaveText("");
+      await expect(resultStatus).toContainText(`${expectedPct}%`);
+      await expect(resultStatus).toContainText(
+        `You answered ${correctCount}/${total} ${expectedNoun} correctly`
       );
+      await expect(view.locator(".score-ring-value")).toHaveText(
+        `${expectedPct}%`
+      );
+      await expect(view.locator(".score-banner-text")).toHaveText(
+        `You answered ${correctCount}/${total} ${expectedNoun} correctly`
+      );
+      await expect(view.getByRole("button", { name: "Retry" })).toBeVisible();
       const [call] = api.seen.filter((item) =>
         item.url.startsWith("/session/attempts")
       );
@@ -804,7 +876,11 @@ test("a failed submit retried with the same answers reuses its key", async ({
   );
   api.next = { kind: "attempt", correct: 1, total: 1 };
   await view.getByRole("button", { name: "Submit attempt" }).click();
-  await expect(view.getByRole("status")).toContainText("1/1 correct");
+  await expect(view.getByRole("status")).toHaveCount(1);
+  await expect(view.locator("#notice")).toBeHidden();
+  await expect(view.getByRole("status")).toContainText(
+    "You answered 1/1 question correctly"
+  );
   const attempts = api.seen.filter((item) =>
     item.url.startsWith("/session/attempts")
   );
@@ -910,7 +986,11 @@ test("ignores a parent init and sends only resize and attempt.completed", async 
   await checkFirstOption(view);
   api.next = { kind: "attempt", correct: 1, total: 1 };
   await submitAndWait(view);
-  await expect(view.getByRole("status")).toContainText("1/1 correct");
+  await expect(view.getByRole("status")).toHaveCount(1);
+  await expect(view.locator("#notice")).toBeHidden();
+  await expect(view.getByRole("status")).toContainText(
+    "You answered 1/1 question correctly"
+  );
   const after = (await received(page)).map((item) => item.data);
   // The whole set the host receives: no `ready`, and nothing else.
   const types = [...new Set(after.map((item) => String(item["type"])))].sort();
@@ -968,7 +1048,11 @@ test("never puts the token in a message, a request URL or the page text", async 
   await checkFirstOption(view);
   api.next = { kind: "attempt", correct: 1, total: 1 };
   await submitAndWait(view);
-  await expect(view.getByRole("status")).toContainText("1/1 correct");
+  await expect(view.getByRole("status")).toHaveCount(1);
+  await expect(view.locator("#notice")).toBeHidden();
+  await expect(view.getByRole("status")).toContainText(
+    "You answered 1/1 question correctly"
+  );
   const messages = JSON.stringify(await received(page));
   expect(messages).not.toContain(token);
   for (const call of api.seen) {
@@ -1075,8 +1159,52 @@ test("bare iframe grades short_writing and long_writing, retries with the same k
       aggregate: null,
     };
     await view.getByRole("button", { name: "Submit attempt" }).click();
-    await expect(view.getByRole("status")).toHaveText("Not fully graded yet");
+    await expect(view.getByRole("status")).toHaveCount(1);
+    await expect(view.locator("#notice")).toBeHidden();
+    await expect(view.locator("#notice")).toHaveText("");
+    await expect(view.getByRole("status")).toContainText(
+      "Not fully graded yet"
+    );
+    await expect(view.getByRole("status")).toContainText("Status: unverified");
+    await expect(view.locator(".status-banner")).toContainText(
+      "Not fully graded yet"
+    );
+    await expect(view.locator(".score-ring")).toHaveCount(0);
+    await expect(box).toHaveAttribute("readonly", "");
+    await expect(box).toHaveValue("Water use rose sharply in cities.");
     await expect(feedback).toBeVisible();
+
+    // Retry clears local answers and feedback, keeps the exercise, and sends a
+    // brand-new idempotency key on the next submit.
+    const firstSubmitKey = api.seen.filter(
+      (item) => item.url === "/session/attempts"
+    )[0]!.idempotencyKey;
+    await view.getByRole("button", { name: "Retry" }).click();
+    await expect(box).toHaveValue("");
+    await expect(box).not.toHaveAttribute("readonly", "");
+    await expect(view.locator("section.question .feedback")).toHaveCount(0);
+    await box.fill("Water use rose sharply in cities.");
+    api.next = {
+      kind: "writing_attempt",
+      status: "verified",
+      aggregate: 8.5,
+    };
+    await view.getByRole("button", { name: "Submit attempt" }).click();
+    await expect(view.getByRole("status")).toHaveCount(1);
+    await expect(view.locator("#notice")).toBeHidden();
+    await expect(view.locator("#notice")).toHaveText("");
+    await expect(view.getByRole("status")).toContainText(
+      "Your writing scored 8.5/10"
+    );
+    await expect(view.locator(".score-ring-value")).toHaveText("85%");
+    await expect(view.locator(".score-banner-text")).toHaveText(
+      "Your writing scored 8.5/10"
+    );
+    const attemptCalls = api.seen.filter(
+      (item) => item.url === "/session/attempts"
+    );
+    expect(attemptCalls).toHaveLength(2);
+    expect(attemptCalls[1]!.idempotencyKey).not.toBe(firstSubmitKey);
     expect(await view.locator("body").innerText()).not.toContain(token);
   }
 });
@@ -1189,6 +1317,16 @@ test("bare iframe loads question image independently as a data URL without exter
   expect(imageCalls[0]!.authorization).toBe(`Bearer ${token}`);
   expect(imageCalls[0]!.url).not.toContain(token);
   expect(externalRequests).toEqual([]);
+
+  // Cached session image stays rendered after submit and Retry without re-fetching.
+  api.next = { kind: "writing_attempt", status: "unverified", aggregate: null };
+  await view.getByRole("button", { name: "Submit attempt" }).click();
+  await expect(view.getByRole("button", { name: "Retry" })).toBeVisible();
+  await view.getByRole("button", { name: "Retry" }).click();
+  await expect(view.locator("section.question img")).toBeVisible();
+  expect(
+    api.seen.filter((item) => item.url === "/session/questions/1/image")
+  ).toHaveLength(1);
 });
 
 test("bare iframe shows a placeholder for failed images and still allows answering", async ({
@@ -1219,4 +1357,60 @@ test("bare iframe shows a placeholder for failed images and still allows answeri
       "Question 1 graded. Score: 6"
     );
   }
+});
+
+test("session mode locks answers and blocks duplicate submits while in flight", async ({
+  page,
+}) => {
+  api.reset();
+  serveWriting("short_writing");
+  const view = await openBareSession(page);
+  const box = view.getByRole("textbox", { name: "Answer for question 1" });
+  const grade = view.getByRole("button", { name: "Grade answer" });
+  const submit = view.getByRole("button", { name: "Submit attempt" });
+
+  await box.fill("In-flight essay draft.");
+  const firstHold: { release?: () => void } = {};
+  api.holdAttempt = firstHold;
+  api.next = { kind: "network" };
+  await submit.click();
+  await expect.poll(() => firstHold.release).toBeDefined();
+
+  await expect(box).toHaveAttribute("readonly", "");
+  await expect(grade).toBeDisabled();
+  await expect(submit).toBeDisabled();
+  await expect(submit).toHaveAttribute("aria-busy", "true");
+  await submit.click({ force: true });
+  expect(
+    api.seen.filter((item) => item.url === "/session/attempts")
+  ).toHaveLength(1);
+
+  firstHold.release!();
+  await expect(view.getByRole("status")).toContainText(/could not|try again/i);
+  await expect(box).not.toHaveAttribute("readonly", "");
+  await expect(grade).toBeEnabled();
+  await expect(submit).toBeEnabled();
+  await expect(submit).not.toHaveAttribute("aria-busy", "true");
+
+  await box.fill("Updated essay draft.");
+  const secondHold: { release?: () => void } = {};
+  api.holdAttempt = secondHold;
+  api.next = { kind: "writing_attempt", status: "verified", aggregate: 8 };
+  await submit.click();
+  await expect.poll(() => secondHold.release).toBeDefined();
+  await expect(box).toHaveAttribute("readonly", "");
+  secondHold.release!();
+
+  await expect(view.getByRole("status")).toHaveCount(1);
+  await expect(view.getByRole("status")).toContainText(
+    "Your writing scored 8/10"
+  );
+  await expect(box).toHaveValue("Updated essay draft.");
+  await expect(box).toHaveAttribute("readonly", "");
+  const attempts = api.seen.filter((item) => item.url === "/session/attempts");
+  expect(attempts).toHaveLength(2);
+  expect(attempts[1]!.body).toEqual({
+    answers: { "1": "Updated essay draft." },
+  });
+  expect(attempts[1]!.idempotencyKey).not.toBe(attempts[0]!.idempotencyKey);
 });
