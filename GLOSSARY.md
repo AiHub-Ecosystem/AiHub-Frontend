@@ -97,3 +97,6 @@ A Writing or Speaking grading attempt against the visitor-selected Environment u
 
 **Writing practice iframe**:
 The learner-facing Writing exercise experience shown inside a customer page.
+
+**Writing practice preview**:
+A local sample shown in the Sandbox **Writing practice iframe** without requiring an API key. Grade and Submit show a fixed **Mock result**. Retry clears the answers and feedback for the same sample. No exercise or attempt is saved.

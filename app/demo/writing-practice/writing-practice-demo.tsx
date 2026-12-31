@@ -4,11 +4,13 @@ import Link from "next/link";
 import {
   useCallback,
   useEffect,
+  useEffectEvent,
   useRef,
   useState,
   useSyncExternalStore,
 } from "react";
 
+import { ConfirmationDialog } from "@/components/ui/confirmation-dialog";
 import {
   LONG_WRITING_ERROR_LIMITS,
   LONG_WRITING_EXERCISES,
@@ -29,6 +31,14 @@ import {
 } from "@/lib/writing-practice-relay";
 
 import { useDemoSession } from "../demo-session";
+import { PreviewSelector } from "./preview-selector";
+import {
+  MOCK_GRADE,
+  MOCK_SUBMISSION,
+  PREVIEWS,
+  previewPayload,
+  type Preview,
+} from "./previews";
 
 interface StrippedExercise {
   readonly meta: {
@@ -54,10 +64,33 @@ interface AttemptSummary {
 }
 
 interface OpenExercise {
+  readonly generation: number;
   readonly exercise: StrippedExercise;
   /** Newest first. */
   readonly attempts: readonly AttemptSummary[];
 }
+
+type LeaveExerciseTransition =
+  | { readonly kind: "select-preview"; readonly preview: Preview }
+  | { readonly kind: "clear-key" };
+type PracticeRequestType = "grade.request" | "attempt.submit.request";
+
+interface PracticeRequest {
+  readonly path: "grades" | "attempts";
+  readonly body: Record<string, unknown>;
+}
+
+const UNSUPPORTED_VERSION_ERROR = errorPayload({
+  code: "UNSUPPORTED_VERSION",
+  message: "Protocol version 1 is required.",
+  retryable: false,
+});
+
+const INVALID_REQUEST_ERROR = errorPayload({
+  code: "INVALID_REQUEST",
+  message: "Malformed practice request.",
+  retryable: false,
+});
 
 const subscribeToNothing = () => () => {};
 
@@ -145,6 +178,87 @@ async function callPractice(
   return record["data"] as Record<string, unknown>;
 }
 
+function isPracticeRequestType(type: string): type is PracticeRequestType {
+  return type === "grade.request" || type === "attempt.submit.request";
+}
+
+function buildPracticeRequest(
+  isGrade: boolean,
+  exerciseId: string | undefined,
+  payload: Record<string, unknown>
+): PracticeRequest | null {
+  const idempotencyKey = payload["idempotency_key"];
+  if (
+    exerciseId === undefined ||
+    (payload["exercise_id"] !== undefined &&
+      payload["exercise_id"] !== exerciseId) ||
+    typeof idempotencyKey !== "string"
+  ) {
+    return null;
+  }
+  if (isGrade) {
+    return {
+      path: "grades",
+      body: {
+        exerciseId,
+        questionNo: payload["question_no"],
+        userAnswer: payload["user_answer"],
+        idempotencyKey,
+      },
+    };
+  }
+  return {
+    path: "attempts",
+    body: {
+      exerciseId,
+      attemptKey: idempotencyKey,
+      answers: payload["answers"],
+      ...(typeof payload["duration_ms"] === "number"
+        ? { durationMs: payload["duration_ms"] }
+        : {}),
+    },
+  };
+}
+
+function formatPracticeResult(
+  isGrade: boolean,
+  data: Record<string, unknown>
+): Record<string, unknown> {
+  if (isGrade) {
+    return {
+      grade_id: data["grade_id"],
+      score: data["score"],
+      comment: data["feedback"],
+    };
+  }
+  const verified = asRecord(data["verified_score"]);
+  return {
+    attempt_id: data["attempt_id"],
+    correct_count: verified["correct_count"],
+    total: verified["total"],
+    aggregate: verified["aggregate"],
+    status: data["status"],
+    server_receipt_time: data["server_receipt_time"],
+  };
+}
+
+function practiceFailureStatus(error: BffError): string {
+  const code: string = error.code;
+  return canRetryAutomatically(error)
+    ? `Failed: ${code}; you can try again.`
+    : `${code}: retrying will not help; change the answer or session.`;
+}
+
+function resizeFrame(
+  element: HTMLIFrameElement | null,
+  payload: Record<string, unknown>
+) {
+  const height = payload["height"];
+  if (typeof height === "number" && element) {
+    element.style.height = `${Math.ceil(height)}px`;
+  }
+}
+
 export function WritingPracticeDemo({
   embedEnvironments,
 }: {
@@ -153,6 +267,7 @@ export function WritingPracticeDemo({
 }) {
   const { state, setApiKey, acknowledgeProduction } = useDemoSession();
   const apiKey = state.apiKey;
+  const hasKey = apiKey.trim() !== "";
   const environment =
     demoEnvironmentHintFromApiKey(apiKey.trim()) ?? state.environment;
   // Without an iframe an exercise could be paid for but never answered.
@@ -160,7 +275,28 @@ export function WritingPracticeDemo({
   // ADR-0018: no Production request before the visitor accepts the charges. The
   // session drops the acknowledgement whenever the key changes.
   const canPractise =
-    isOpen && (environment !== "production" || state.productionAcknowledged);
+    hasKey &&
+    isOpen &&
+    (environment !== "production" || state.productionAcknowledged);
+  const canPreview = embedEnvironments.includes("sandbox");
+  const [selection, setSelection] = useState<Preview | OpenExercise | null>(
+    null
+  );
+  // An explicit preview stays local even when the visitor enters a Production key.
+  const defaultPreview = hasKey ? null : PREVIEWS[0];
+  const preview = selection && "type" in selection ? selection : defaultPreview;
+  const opened =
+    selection &&
+    "exercise" in selection &&
+    selection.generation === state.generation &&
+    canPractise
+      ? selection
+      : null;
+  const [pendingTransition, setPendingTransition] =
+    useState<LeaveExerciseTransition | null>(null);
+  const transitionTrigger = useRef<HTMLElement>(null);
+  const frameEnvironment = preview ? "sandbox" : environment;
+  const canLoadFrame = preview ? canPreview : canPractise;
   // The Declared User ID is not a credential: it survives a reload in this
   // tab so the reopened exercise is the same learner's, and a new tab gets a
   // new one. The API key stays memory-only (ADR-0018).
@@ -177,8 +313,10 @@ export function WritingPracticeDemo({
   const [creating, setCreating] = useState(false);
   const [status, setStatus] = useState("");
   const frame = useRef<HTMLIFrameElement | null>(null);
+  const readyFrame = useRef<Window | null>(null);
   const revision = useRef(0);
-  const openExercise = useRef<OpenExercise | undefined>(undefined);
+  // A late create or session recovery must never replace a newer selection.
+  const loadVersion = useRef(0);
   const credentials = useRef({ apiKey, environment, userIdentity });
 
   useEffect(() => {
@@ -189,12 +327,8 @@ export function WritingPracticeDemo({
 
   useEffect(() => {
     credentials.current = { apiKey, environment, userIdentity };
+    loadVersion.current += 1;
   }, [apiKey, environment, userIdentity]);
-
-  // An exercise belongs to one environment; the next one's frame must not get it.
-  useEffect(() => {
-    openExercise.current = undefined;
-  }, [environment]);
 
   // The BFF serves the iframe from this site's own origin (ADR-0028), so the
   // embed origin and the parent origin are the same.
@@ -220,35 +354,122 @@ export function WritingPracticeDemo({
     [siteOrigin]
   );
 
-  const open = useCallback(
-    (next: OpenExercise) => {
-      openExercise.current = next;
-      // A fresh frame starts at revision 0; an already-loaded one gets the
-      // new exercise at the next revision.
-      revision.current += 1;
-      post("init", initPayload(next));
-    },
-    [post]
-  );
+  const initializeFrame = useEffectEvent(() => {
+    if (frame.current?.contentWindow !== readyFrame.current) return;
+    const payload = preview
+      ? previewPayload(preview)
+      : opened && initPayload(opened);
+    if (!payload) return;
+    revision.current += 1;
+    post("init", payload);
+  });
+
+  // A stored attempt updates the next init, without clearing the current result.
+  useEffect(() => {
+    initializeFrame();
+  }, [preview, opened?.exercise]);
+
+  function applyTransition(transition: LeaveExerciseTransition) {
+    loadVersion.current += 1;
+    if (transition.kind === "clear-key") {
+      setApiKey("");
+      setSelection(null);
+    } else {
+      setSelection(transition.preview);
+    }
+    setStatus("");
+    setPendingTransition(null);
+  }
+
+  function requestTransition(
+    transition: LeaveExerciseTransition,
+    trigger: HTMLElement
+  ) {
+    if (!opened) return applyTransition(transition);
+    transitionTrigger.current = trigger;
+    setPendingTransition(transition);
+  }
 
   const reopen = useCallback(
     async (exerciseId: string) => {
+      const version = ++loadVersion.current;
       const data = await callPractice(
         credentials.current,
         `exercises/${exerciseId}`
-      );
+      ).catch((error: BffError) => {
+        if (version === loadVersion.current)
+          setStatus(`Reopen failed: ${error.code}`);
+      });
+      if (!data || version !== loadVersion.current) return;
       const attempts = Array.isArray(data["attempts"]) ? data["attempts"] : [];
-      open({
+      setSelection({
+        generation: state.generation,
         exercise: data["exercise"] as StrippedExercise,
         attempts: attempts.map(summarizeAttempt),
       });
       setStatus(`Reopened ${exerciseId} (${attempts.length} attempts).`);
     },
-    [open]
+    [state.generation]
   );
 
   useEffect(() => {
-    async function onMessage(event: MessageEvent) {
+    async function sendPracticeRequest(
+      currentOpened: OpenExercise,
+      type: PracticeRequestType,
+      messageId: string,
+      payload: Record<string, unknown>,
+      isCurrent: () => boolean
+    ) {
+      const isGrade = type === "grade.request";
+      const resultType = isGrade ? "grade.result" : "attempt.submit.result";
+      const request = buildPracticeRequest(
+        isGrade,
+        currentOpened.exercise.meta.exercise_id,
+        payload
+      );
+      if (!request) {
+        post("error", INVALID_REQUEST_ERROR, messageId);
+        return;
+      }
+      try {
+        const data = await callPractice(
+          credentials.current,
+          request.path,
+          request.body
+        );
+        if (!isCurrent()) return;
+        if (!isGrade) {
+          // Kept for a frame that reloads and asks for init again.
+          setSelection({
+            ...currentOpened,
+            attempts: [
+              summarizeAttempt(data),
+              ...currentOpened.attempts.filter(
+                (item) => item.attempt_id !== data["attempt_id"]
+              ),
+            ],
+          });
+        }
+        post(resultType, formatPracticeResult(isGrade, data), messageId);
+        setStatus(isGrade ? "Graded." : "Attempt stored.");
+      } catch (error) {
+        if (!isCurrent()) return;
+        const failure = error as BffError;
+        post("error", errorPayload(failure), messageId);
+        setStatus(practiceFailureStatus(failure));
+      }
+    }
+
+    function replyPreview(type: PracticeRequestType, messageId: string) {
+      const isGrade = type === "grade.request";
+      post(
+        isGrade ? "grade.result" : "attempt.submit.result",
+        isGrade ? MOCK_GRADE : MOCK_SUBMISSION,
+        messageId
+      );
+    }
+
+    function onMessage(event: MessageEvent) {
       const source = frameForEvent(event, [
         {
           origin: siteOrigin,
@@ -259,132 +480,50 @@ export function WritingPracticeDemo({
       const parsed = parseFrameMessage(event.data);
       if (parsed.kind === "drop") return;
       if (parsed.kind === "unsupported_version") {
-        revision.current = parsed.revision;
-        post(
+        reply(
+          source,
           "error",
-          {
-            code: "UNSUPPORTED_VERSION",
-            message: "Protocol version 1 is required.",
-            retryable: false,
-            retry_after_ms: null,
-          },
+          UNSUPPORTED_VERSION_ERROR,
+          parsed.revision,
           parsed.messageId
         );
         return;
       }
-      const envelope = parsed.message;
-      const payload = envelope.payload;
-      const exerciseId =
-        typeof payload["exercise_id"] === "string"
-          ? payload["exercise_id"]
-          : openExercise.current?.exercise.meta.exercise_id;
-
-      if (envelope.type === "ready") {
-        if (openExercise.current) open(openExercise.current);
+      const { message } = parsed;
+      if (message.type === "ready") {
+        readyFrame.current = frame.current?.contentWindow ?? null;
+        initializeFrame();
         return;
       }
-
-      if (envelope.type === "resize") {
-        const height = payload["height"];
-        if (typeof height === "number" && frame.current) {
-          frame.current.style.height = `${Math.ceil(height)}px`;
-        }
+      if (message.type === "resize") {
+        resizeFrame(frame.current, message.payload);
         return;
       }
-
-      if (
-        envelope.type !== "grade.request" &&
-        envelope.type !== "attempt.submit.request"
-      ) {
-        return;
-      }
-      const idempotencyKey = payload["idempotency_key"];
-      if (exerciseId === undefined || typeof idempotencyKey !== "string") {
-        post(
-          "error",
-          errorPayload({
-            code: "INVALID_REQUEST",
-            message: "Malformed practice request.",
-            retryable: false,
-          }),
-          envelope.message_id
-        );
-        return;
-      }
-      const isGrade = envelope.type === "grade.request";
-      try {
-        const data = await callPractice(
-          credentials.current,
-          isGrade ? "grades" : "attempts",
-          isGrade
-            ? {
-                exerciseId,
-                questionNo: payload["question_no"],
-                userAnswer: payload["user_answer"],
-                idempotencyKey,
-              }
-            : {
-                exerciseId,
-                attemptKey: idempotencyKey,
-                answers: payload["answers"],
-                ...(typeof payload["duration_ms"] === "number"
-                  ? { durationMs: payload["duration_ms"] }
-                  : {}),
-              }
-        );
-        const verified = asRecord(data["verified_score"]);
-        const opened = openExercise.current;
-        if (!isGrade && opened?.exercise.meta.exercise_id === exerciseId) {
-          // Kept for a frame that reloads and asks for init again.
-          openExercise.current = {
-            ...opened,
-            attempts: [
-              summarizeAttempt(data),
-              ...opened.attempts.filter(
-                (item) => item.attempt_id !== data["attempt_id"]
-              ),
-            ],
-          };
-        }
-        post(
-          isGrade ? "grade.result" : "attempt.submit.result",
-          isGrade
-            ? {
-                grade_id: data["grade_id"],
-                score: data["score"],
-                comment: data["feedback"],
-              }
-            : {
-                attempt_id: data["attempt_id"],
-                correct_count: verified["correct_count"],
-                total: verified["total"],
-                aggregate: verified["aggregate"],
-                status: data["status"],
-                server_receipt_time: data["server_receipt_time"],
-              },
-          envelope.message_id
-        );
-        setStatus(isGrade ? "Graded." : "Attempt stored.");
-      } catch (error) {
-        const failure = error as BffError;
-        post("error", errorPayload(failure), envelope.message_id);
-        const code: string = failure.code;
-        setStatus(
-          canRetryAutomatically(failure)
-            ? `Failed: ${code}; you can try again.`
-            : `${code}: retrying will not help; change the answer or session.`
-        );
-      }
+      if (!isPracticeRequestType(message.type)) return;
+      const isCurrent = () =>
+        event.source === frame.current?.contentWindow &&
+        message.revision === revision.current;
+      if (!isCurrent()) return;
+      if (preview) return replyPreview(message.type, message.message_id);
+      if (!opened) return;
+      void sendPracticeRequest(
+        opened,
+        message.type,
+        message.message_id,
+        message.payload,
+        isCurrent
+      );
     }
 
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, [siteOrigin, post, open]);
+  }, [siteOrigin, post, preview, opened]);
 
   // Reload recovery: replay pending operations, then reopen the stored
   // exercise; the session UUID and keys live on the BFF, not here.
   useEffect(() => {
-    if (!canPractise || !apiKey || !userIdentity) return;
+    if (!canPractise || preview || opened || !userIdentity) return;
+    const version = loadVersion.current;
     let cancelled = false;
     (async () => {
       try {
@@ -394,7 +533,11 @@ export function WritingPracticeDemo({
           {}
         );
         const exerciseId = recovered["exercise_id"];
-        if (!cancelled && typeof exerciseId === "string") {
+        if (
+          !cancelled &&
+          version === loadVersion.current &&
+          typeof exerciseId === "string"
+        ) {
           await reopen(exerciseId);
         }
       } catch {
@@ -404,18 +547,21 @@ export function WritingPracticeDemo({
     return () => {
       cancelled = true;
     };
-  }, [canPractise, apiKey, userIdentity, reopen]);
+  }, [canPractise, preview, opened, apiKey, userIdentity, reopen]);
 
   async function create(path: string, body: Record<string, unknown>) {
+    const version = ++loadVersion.current;
     setStatus("Creating…");
     setCreating(true);
     try {
       const data = await callPractice(credentials.current, path, body);
+      if (version !== loadVersion.current) return;
       const exercise = data as unknown as StrippedExercise;
-      open({ exercise, attempts: [] });
+      setSelection({ generation: state.generation, exercise, attempts: [] });
       setStatus(`Exercise ready: ${exercise.meta.exercise_id ?? "(none)"}`);
     } catch (error) {
-      setStatus(`Exercise creation failed: ${(error as BffError).code}`);
+      if (version === loadVersion.current)
+        setStatus(`Exercise creation failed: ${(error as BffError).code}`);
     } finally {
       setCreating(false);
     }
@@ -440,8 +586,9 @@ export function WritingPracticeDemo({
           <div className="aihub-split-left">
             <h1 className="aihub-title">Writing practice</h1>
             <p className="aihub-sublabel writing-practice-intro">
-              Create an exercise here, then answer it in the iframe. The iframe
-              never receives the API key, answer keys or rubrics.
+              Try a sample without an API key, or enter a key to create or
+              reopen an exercise. The iframe never receives the key, answer keys
+              or rubrics.
             </p>
 
             <div className="aihub-fieldset">
@@ -454,10 +601,21 @@ export function WritingPracticeDemo({
                 type="password"
                 autoComplete="off"
                 value={apiKey}
-                onChange={(event) => setApiKey(event.target.value)}
+                onChange={(event) => {
+                  const key = event.target.value;
+                  if (key.trim() === "" && canPreview) {
+                    return requestTransition(
+                      { kind: "clear-key" },
+                      event.currentTarget
+                    );
+                  }
+                  if (opened) setSelection(null);
+                  setStatus("");
+                  setApiKey(key);
+                }}
               />
             </div>
-            {isOpen && environment === "production" && (
+            {hasKey && isOpen && environment === "production" && (
               <div className="aihub-callout writing-practice-billing">
                 <p>
                   This is a Production key. Creating and grading exercises can
@@ -482,7 +640,11 @@ export function WritingPracticeDemo({
                 id="wp-user-id"
                 className="aihub-select"
                 value={userIdentity}
-                onChange={(event) => setUserIdentity(event.target.value)}
+                onChange={(event) => {
+                  if (opened) setSelection(null);
+                  setStatus("");
+                  setUserIdentity(event.target.value);
+                }}
               />
             </div>
 
@@ -597,11 +759,7 @@ export function WritingPracticeDemo({
                   type="button"
                   className="aihub-btn aihub-btn--ghost"
                   disabled={!canPractise || creating || reopenId === ""}
-                  onClick={() =>
-                    reopen(reopenId).catch((error: BffError) =>
-                      setStatus(`Reopen failed: ${error.code}`)
-                    )
-                  }
+                  onClick={() => reopen(reopenId)}
                 >
                   Reopen by ID
                 </button>
@@ -610,35 +768,58 @@ export function WritingPracticeDemo({
           </div>
 
           <div className="aihub-split-right">
+            <PreviewSelector
+              available={canPreview}
+              preview={preview}
+              onSelect={(sample, trigger) =>
+                requestTransition(
+                  { kind: "select-preview", preview: sample },
+                  trigger
+                )
+              }
+            />
+            <ConfirmationDialog
+              open={pendingTransition !== null}
+              onOpenChange={(open) => {
+                if (!open) setPendingTransition(null);
+              }}
+              returnFocusRef={transitionTrigger}
+              title="Replace the current exercise with a preview?"
+              body="You will lose unsaved answers. You can reopen the saved exercise and its attempts with your API key."
+              cancelLabel="Cancel"
+              confirmLabel="Open preview"
+              pendingLabel="Opening…"
+              onConfirm={() => {
+                if (pendingTransition) applyTransition(pendingTransition);
+              }}
+            />
             <p role="status" className="aihub-callout writing-practice-status">
               {status}
             </p>
-            {!isOpen ? (
+            {!preview && !isOpen && (
               <p>
                 Writing practice is not open for{" "}
                 {demoEnvironmentName(environment)} API keys yet.
               </p>
-            ) : !canPractise ? (
+            )}
+            {!preview && isOpen && !canPractise && (
               <p>Confirm the Production charges to start practising.</p>
-            ) : (
-              // The parent origin exists only in the browser; a server-rendered
-              // URL would carry an empty `parent` and the bundle refuses to load.
-              siteOrigin && (
-                <iframe
-                  ref={(element) => {
-                    frame.current = element;
-                  }}
-                  title="Writing practice exercise"
-                  src={`/app/embed/${environment}/writing-micro/v1/index.html?parent=${encodeURIComponent(siteOrigin)}`}
-                  // Without allow-same-origin the frame's origin is opaque and the
-                  // exact-origin checks on both sides would refuse every message.
-                  // Served from this origin the sandbox does not isolate it, so the
-                  // bundle is trusted like the site's own scripts (ADR-0028).
-                  sandbox="allow-scripts allow-same-origin"
-                  className="writing-practice-frame"
-                  style={{ height: 480 }}
-                />
-              )
+            )}
+            {/* The bundle requires the browser's origin in `parent`. */}
+            {siteOrigin && canLoadFrame && (
+              <iframe
+                key={preview ? "preview" : (opened?.generation ?? environment)}
+                ref={frame}
+                title="Writing practice exercise"
+                src={`/app/embed/${frameEnvironment}/writing-micro/v1/index.html?parent=${encodeURIComponent(siteOrigin)}`}
+                // Without allow-same-origin the frame's origin is opaque and the
+                // exact-origin checks on both sides would refuse every message.
+                // Served from this origin the sandbox does not isolate it, so the
+                // bundle is trusted like the site's own scripts (ADR-0028).
+                sandbox="allow-scripts allow-same-origin"
+                className="writing-practice-frame"
+                style={{ height: 480 }}
+              />
             )}
           </div>
         </div>

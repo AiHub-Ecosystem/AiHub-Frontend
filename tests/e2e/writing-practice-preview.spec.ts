@@ -1,0 +1,255 @@
+import { expect, test, type FrameLocator, type Page } from "@playwright/test";
+
+import { waitForHydration } from "./hydration";
+import {
+  apiKey,
+  exerciseId,
+  openDemo,
+  practiceRequests,
+  productionKey,
+  watchPracticeRoutes,
+} from "./writing-practice";
+
+const samples = [
+  ["multiple_choice_single", "input[type=radio]"],
+  ["multiple_choice_multiple", "input[type=checkbox]"],
+  ["choose_from_list", "[role=combobox]"],
+  ["gap_filling", "input[type=text]"],
+  ["annotation", ".annotation-text button"],
+  ["reorder", ".reorder-pool-source button"],
+  ["short_writing", "textarea[maxlength='1500']"],
+  ["long_writing", "textarea[maxlength='4000']"],
+] as const;
+type Sample = (typeof samples)[number];
+
+async function expectSample(frame: FrameLocator, [type, control]: Sample) {
+  await expect(frame.locator(control).first()).toBeVisible();
+  const init = await frame.locator("body").getAttribute("data-init");
+  expect(init).toContain(`"type":"${type}"`);
+  expect(init).not.toMatch(
+    /"(?:correct|answers?|answer_key|explanation|sample_answer|ai_grading_rubric|rubric)":/
+  );
+  if (type === "long_writing") {
+    await expect(frame.getByRole("heading", { name: /Task 1/ })).toBeVisible();
+    await expect
+      .poll(() =>
+        frame
+          .locator("img")
+          .evaluate((image) => (image as HTMLImageElement).naturalWidth)
+      )
+      .toBeGreaterThan(100);
+  }
+}
+
+async function answerSample(
+  frame: FrameLocator,
+  [type, control]: Sample,
+  text: string
+) {
+  const first = frame.locator(control).first();
+  switch (type) {
+    case "multiple_choice_single":
+    case "multiple_choice_multiple":
+      await expect(first).not.toBeChecked();
+      await first.check();
+      break;
+    case "choose_from_list":
+      await first.click();
+      await frame.getByRole("option").first().click();
+      break;
+    case "gap_filling":
+      await expect(first).toHaveValue("");
+      await first.fill(text);
+      break;
+    case "annotation":
+      await expect(first).toHaveAttribute("aria-pressed", "false");
+      await first.dblclick();
+      break;
+    case "reorder":
+      for (let i = await frame.locator(control).count(); i > 0; i--)
+        await first.click();
+      break;
+    case "short_writing":
+    case "long_writing":
+      await expect(first).toHaveValue("");
+      await first.fill(text);
+      await frame.getByRole("button", { name: "Grade answer" }).click();
+      await expect(frame.getByRole("status")).toContainText(
+        /Mock result.*local preview/i
+      );
+      await expect(frame.locator(".feedback")).toContainText("Score: 8");
+  }
+}
+
+async function submitAndRetry(frame: FrameLocator) {
+  const status = frame.getByRole("status");
+  const history = frame.getByRole("region", { name: "Attempt history" });
+  await frame.getByRole("button", { name: "Submit attempt" }).click();
+  await expect(status).toContainText(/Mock result.*local preview.*8\/10/i);
+  await expect(history.getByRole("listitem")).toHaveCount(0);
+  await frame.getByRole("button", { name: "Retry" }).click();
+  await expect(status).toBeHidden();
+  await expect(frame.locator(".feedback")).toHaveCount(0);
+}
+
+test("all eight local previews work without a key or practice requests", async ({
+  page,
+  request,
+}) => {
+  const calls = watchPracticeRoutes(page);
+  const before = await practiceRequests(request);
+  await page.addInitScript(() => {
+    window.addEventListener("message", ({ data }) => {
+      if (data?.protocol === "wispace-micro" && data.type === "init") {
+        document.body.dataset.init = JSON.stringify(data.payload);
+      }
+    });
+  });
+  await page.goto("/app/demo/writing-practice");
+  await waitForHydration(page);
+  const selector = page.getByLabel("Preview exercise type");
+  const frame = page.frameLocator("iframe");
+  await expect(selector).toHaveValue("multiple_choice_single");
+  await expect(selector.locator("option:enabled")).toHaveCount(samples.length);
+  await expect(
+    page.getByRole("button", { name: "Create or reopen" })
+  ).toBeDisabled();
+
+  // One visit exercises switching between samples as well as a fresh Retry.
+  for (const sample of samples) {
+    const [type, control] = sample;
+    await test.step(type, async () => {
+      if (type !== "multiple_choice_single") await selector.selectOption(type);
+      await expect(page.locator("iframe")).toHaveAttribute(
+        "src",
+        /\/embed\/sandbox\//
+      );
+      await expectSample(frame, sample);
+      for (const text of ["First try", "Different answer"]) {
+        await answerSample(frame, sample, text);
+        await submitAndRetry(frame);
+        await expect(frame.locator(control).first()).toBeEnabled();
+        await expect(selector).toHaveValue(type);
+      }
+      expect(calls).toEqual([]);
+    });
+  }
+  expect(await practiceRequests(request)).toEqual(before);
+});
+
+async function openProductionExerciseFromPreview(page: Page) {
+  const calls = watchPracticeRoutes(page);
+  await page.goto("/app/demo/writing-practice");
+  await waitForHydration(page);
+  await page.getByLabel("API key").fill(productionKey);
+  await page.getByLabel("Preview exercise type").selectOption("annotation");
+  await expect(page.locator("iframe")).toHaveAttribute(
+    "src",
+    /\/embed\/sandbox\//
+  );
+  await expect(
+    page.frameLocator("iframe").locator(".annotation-text")
+  ).toBeVisible();
+  await page.getByRole("checkbox", { name: /real charges/ }).check();
+  expect(calls).toEqual([]);
+
+  await page.getByRole("button", { name: "Create or reopen" }).click();
+  await expect(page.locator("iframe")).toHaveAttribute(
+    "src",
+    /\/embed\/production\//
+  );
+}
+
+test("Production can preview in Sandbox and cancel replacing a live exercise", async ({
+  page,
+}) => {
+  await openProductionExerciseFromPreview(page);
+  const frame = page.frameLocator("iframe");
+  const answer = frame.getByRole("textbox");
+  await answer.fill("Keep this draft.");
+  const calls = watchPracticeRoutes(page);
+  const selector = page.getByLabel("Preview exercise type");
+  const dialog = page.getByRole("alertdialog");
+  await selector.selectOption("short_writing");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(selector).toBeFocused();
+  await expect(selector).toHaveValue("");
+  await expect(answer).toHaveValue("Keep this draft.");
+
+  await selector.selectOption("short_writing");
+  await dialog.getByRole("button", { name: "Open preview" }).click();
+  await expect(page.locator("iframe")).toHaveAttribute(
+    "src",
+    /\/embed\/sandbox\//
+  );
+  await expect(answer).toHaveValue("");
+  await answer.fill("Preview only.");
+  await frame.getByRole("button", { name: "Grade answer" }).click();
+  await expect(frame.getByRole("status")).toContainText("Mock result");
+  await submitAndRetry(frame);
+  await expect(answer).toHaveValue("");
+  expect(calls).toEqual([]);
+
+  await page.getByLabel("Exercise ID").fill(exerciseId);
+  await page.getByRole("button", { name: "Reopen by ID" }).click();
+  await expect(
+    frame.getByRole("heading", { name: "Write a short answer." })
+  ).toBeVisible();
+  await expect(page.locator("iframe")).toHaveAttribute(
+    "src",
+    /\/embed\/production\//
+  );
+  await checkClearingKey(page);
+});
+
+async function checkClearingKey(page: Page) {
+  const frame = page.frameLocator("iframe");
+  const answer = frame.getByRole("textbox");
+  const key = page.getByLabel("API key");
+  const dialog = page.getByRole("alertdialog");
+  await answer.fill("Reopened draft.");
+  const calls = watchPracticeRoutes(page);
+  await key.clear();
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(key).toBeFocused();
+  await expect(key).toHaveValue(productionKey);
+  await expect(answer).toHaveValue("Reopened draft.");
+  await key.clear();
+  await dialog.getByRole("button", { name: "Open preview" }).click();
+  await expect(key).toHaveValue("");
+  await expect(page.getByLabel("Preview exercise type")).toHaveValue(
+    "multiple_choice_single"
+  );
+  await expect(frame.getByRole("radio").first()).toBeVisible();
+  expect(calls).toEqual([]);
+}
+
+test("a delayed saved exercise cannot replace the selected preview", async ({
+  page,
+}) => {
+  await openDemo(page);
+  await page.getByRole("button", { name: "Create or reopen" }).click();
+  await expect(page.getByRole("status")).toContainText(
+    `Exercise ready: ${exerciseId}`
+  );
+  await page.reload();
+  await waitForHydration(page);
+  const saved = `**/app/api/demo/writing-practice/exercises/${exerciseId}`;
+  const selector = page.getByLabel("Preview exercise type");
+  await page.route(saved, async (route) => {
+    const response = await route.fetch();
+    await selector.selectOption("gap_filling");
+    await route.fulfill({ response });
+  });
+  const recovered = page.waitForResponse(saved);
+  await page.getByLabel("API key").fill(apiKey);
+  const response = await recovered;
+  expect(response.ok()).toBe(true);
+  await response.finished();
+  const calls = watchPracticeRoutes(page);
+  const frame = page.frameLocator("iframe");
+  await frame.locator("input[type=text]").fill("from");
+  await submitAndRetry(frame);
+  await expect(selector).toHaveValue("gap_filling");
+  expect(calls).toEqual([]);
+});
