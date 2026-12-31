@@ -576,21 +576,91 @@ export function WritingPracticeDemo({
 
   return (
     <div className="aihub">
-      <main className="aihub-shell">
+      <main className="aihub-shell writing-practice-page">
         <nav className="aihub-crumbs-static">
           <Link href="/demo">Demo</Link>
           <span aria-hidden="true">/</span>
           <span>Writing practice</span>
         </nav>
-        <div className="aihub-split">
-          <div className="aihub-split-left">
-            <h1 className="aihub-title">Writing practice</h1>
-            <p className="aihub-sublabel writing-practice-intro">
-              Try a sample without an API key, or enter a key to create or
-              reopen an exercise. The iframe never receives the key, answer keys
-              or rubrics.
+        <h1 className="aihub-title">Writing practice</h1>
+        <p className="aihub-sublabel writing-practice-intro">
+          Choose one of eight samples to explore the iframe. No API key is
+          needed.
+        </p>
+        <div className="writing-practice-layout">
+          <section
+            className="writing-practice-panel writing-practice-preview"
+            aria-labelledby="wp-preview-heading"
+          >
+            <h2 id="wp-preview-heading" className="aihub-category-name">
+              Preview an exercise
+            </h2>
+            <PreviewSelector
+              available={canPreview}
+              preview={preview}
+              onSelect={(sample, trigger) =>
+                requestTransition(
+                  { kind: "select-preview", preview: sample },
+                  trigger
+                )
+              }
+            />
+            <ConfirmationDialog
+              open={pendingTransition !== null}
+              onOpenChange={(open) => {
+                if (!open) setPendingTransition(null);
+              }}
+              returnFocusRef={transitionTrigger}
+              title="Replace the current exercise with a preview?"
+              body="You will lose unsaved answers. You can reopen the saved exercise and its attempts with your API key."
+              cancelLabel="Cancel"
+              confirmLabel="Open preview"
+              pendingLabel="Opening…"
+              onConfirm={() => {
+                if (pendingTransition) applyTransition(pendingTransition);
+              }}
+            />
+            <p role="status" className="aihub-callout writing-practice-status">
+              {status}
             </p>
+            {!preview && !isOpen && (
+              <p>
+                Writing practice is not open for{" "}
+                {demoEnvironmentName(environment)} API keys yet.
+              </p>
+            )}
+            {!preview && isOpen && !canPractise && (
+              <p>Confirm the Production charges to start practising.</p>
+            )}
+            {/* The bundle requires the browser's origin in `parent`. */}
+            {siteOrigin && canLoadFrame && (
+              <iframe
+                key={preview ? "preview" : (opened?.generation ?? environment)}
+                ref={frame}
+                title="Writing practice exercise"
+                src={`/app/embed/${frameEnvironment}/writing-micro/v1/index.html?parent=${encodeURIComponent(siteOrigin)}`}
+                // Without allow-same-origin the frame's origin is opaque and the
+                // exact-origin checks on both sides would refuse every message.
+                // Served from this origin the sandbox does not isolate it, so the
+                // bundle is trusted like the site's own scripts (ADR-0028).
+                sandbox="allow-scripts allow-same-origin"
+                className="writing-practice-frame"
+                style={{ height: 480 }}
+              />
+            )}
+          </section>
 
+          <section
+            className="writing-practice-panel writing-practice-controls"
+            aria-labelledby="wp-live-heading"
+          >
+            <h2 id="wp-live-heading" className="aihub-category-name">
+              Create or reopen an exercise
+            </h2>
+            <p className="aihub-sublabel writing-practice-intro">
+              Use an API key for live exercises. The iframe never receives the
+              key, answer keys or rubrics.
+            </p>
             <div className="aihub-fieldset">
               <label className="aihub-fieldset-label" htmlFor="wp-api-key">
                 API key
@@ -649,7 +719,7 @@ export function WritingPracticeDemo({
             </div>
 
             <section className="writing-practice-group">
-              <h2 className="aihub-category-name">Long Writing</h2>
+              <h3 className="aihub-category-name">Long Writing</h3>
               <div className="aihub-fieldset">
                 <label className="aihub-fieldset-label" htmlFor="wp-task">
                   Writing task
@@ -709,7 +779,7 @@ export function WritingPracticeDemo({
             </section>
 
             <section className="writing-practice-group">
-              <h2 className="aihub-category-name">Practice session</h2>
+              <h3 className="aihub-category-name">Practice session</h3>
               <label className="aihub-fieldset-label" htmlFor="wp-index">
                 Exercise index
               </label>
@@ -744,7 +814,7 @@ export function WritingPracticeDemo({
             </section>
 
             <section className="writing-practice-group">
-              <h2 className="aihub-category-name">Saved exercise</h2>
+              <h3 className="aihub-category-name">Saved exercise</h3>
               <label className="aihub-fieldset-label" htmlFor="wp-reopen">
                 Exercise ID
               </label>
@@ -765,63 +835,7 @@ export function WritingPracticeDemo({
                 </button>
               </div>
             </section>
-          </div>
-
-          <div className="aihub-split-right">
-            <PreviewSelector
-              available={canPreview}
-              preview={preview}
-              onSelect={(sample, trigger) =>
-                requestTransition(
-                  { kind: "select-preview", preview: sample },
-                  trigger
-                )
-              }
-            />
-            <ConfirmationDialog
-              open={pendingTransition !== null}
-              onOpenChange={(open) => {
-                if (!open) setPendingTransition(null);
-              }}
-              returnFocusRef={transitionTrigger}
-              title="Replace the current exercise with a preview?"
-              body="You will lose unsaved answers. You can reopen the saved exercise and its attempts with your API key."
-              cancelLabel="Cancel"
-              confirmLabel="Open preview"
-              pendingLabel="Opening…"
-              onConfirm={() => {
-                if (pendingTransition) applyTransition(pendingTransition);
-              }}
-            />
-            <p role="status" className="aihub-callout writing-practice-status">
-              {status}
-            </p>
-            {!preview && !isOpen && (
-              <p>
-                Writing practice is not open for{" "}
-                {demoEnvironmentName(environment)} API keys yet.
-              </p>
-            )}
-            {!preview && isOpen && !canPractise && (
-              <p>Confirm the Production charges to start practising.</p>
-            )}
-            {/* The bundle requires the browser's origin in `parent`. */}
-            {siteOrigin && canLoadFrame && (
-              <iframe
-                key={preview ? "preview" : (opened?.generation ?? environment)}
-                ref={frame}
-                title="Writing practice exercise"
-                src={`/app/embed/${frameEnvironment}/writing-micro/v1/index.html?parent=${encodeURIComponent(siteOrigin)}`}
-                // Without allow-same-origin the frame's origin is opaque and the
-                // exact-origin checks on both sides would refuse every message.
-                // Served from this origin the sandbox does not isolate it, so the
-                // bundle is trusted like the site's own scripts (ADR-0028).
-                sandbox="allow-scripts allow-same-origin"
-                className="writing-practice-frame"
-                style={{ height: 480 }}
-              />
-            )}
-          </div>
+          </section>
         </div>
       </main>
     </div>
