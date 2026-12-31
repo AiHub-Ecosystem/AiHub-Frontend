@@ -655,11 +655,11 @@ export function WritingPracticeDemo({
             aria-labelledby="wp-live-heading"
           >
             <h2 id="wp-live-heading" className="aihub-category-name">
-              Create or reopen an exercise
+              Live exercises
             </h2>
             <p className="aihub-sublabel writing-practice-intro">
-              Use an API key for live exercises. The iframe never receives the
-              key, answer keys or rubrics.
+              Use an API key to create, open, or resume a live exercise. The
+              iframe never receives the key, answer keys or rubrics.
             </p>
             <div className="aihub-fieldset">
               <label className="aihub-fieldset-label" htmlFor="wp-api-key">
@@ -718,123 +718,161 @@ export function WritingPracticeDemo({
               />
             </div>
 
-            <section className="writing-practice-group">
-              <h3 className="aihub-category-name">Long Writing</h3>
-              <div className="aihub-fieldset">
-                <label className="aihub-fieldset-label" htmlFor="wp-task">
-                  Writing task
-                </label>
-                <select
-                  id="wp-task"
-                  className="aihub-select"
-                  value={writingTask}
-                  onChange={(event) => {
-                    setWritingTask(event.target.value === "1" ? 1 : 2);
-                    setErrorCodes([]);
-                  }}
-                >
-                  <option value={1}>Task 1</option>
-                  <option value={2}>Task 2</option>
-                </select>
-              </div>
-              <fieldset className="aihub-fieldset">
-                <legend className="aihub-fieldset-label">
-                  Errors to practise{" "}
-                  <span className="aihub-fieldset-hint">
-                    (choose {LONG_WRITING_ERROR_LIMITS.min} to{" "}
-                    {LONG_WRITING_ERROR_LIMITS.max})
-                  </span>
-                </legend>
-                <div className="writing-practice-checks">
-                  {longErrors.map((error) => (
-                    <label className="aihub-check" key={error.errorCode}>
-                      <input
-                        type="checkbox"
-                        checked={errorCodes.includes(error.errorCode)}
-                        onChange={(event) =>
-                          setErrorCodes(
-                            event.target.checked
-                              ? [...errorCodes, error.errorCode]
-                              : errorCodes.filter(
-                                  (code) => code !== error.errorCode
-                                )
-                          )
-                        }
-                      />
-                      {error.label}
-                    </label>
-                  ))}
-                </div>
-              </fieldset>
-              <button
-                type="button"
-                className="aihub-btn aihub-btn--accent"
-                disabled={!canCreateLong}
-                onClick={() =>
-                  create("long-writing-exercises", { writingTask, errorCodes })
-                }
+            <div className="writing-practice-action-grid aihub-grid">
+              <section
+                className="writing-practice-action-card aihub-card"
+                aria-labelledby="wp-create-heading"
               >
-                Create Long Writing exercise
-              </button>
-            </section>
-
-            <section className="writing-practice-group">
-              <h3 className="aihub-category-name">Practice session</h3>
-              <label className="aihub-fieldset-label" htmlFor="wp-index">
-                Exercise index
-              </label>
-              <div className="writing-practice-row">
-                <input
-                  id="wp-index"
-                  className="aihub-select"
-                  type="number"
-                  min={1}
-                  value={exerciseIndex}
-                  onChange={(event) =>
-                    setExerciseIndex(Number(event.target.value))
-                  }
-                />
+                <h3 id="wp-create-heading" className="aihub-card-name">
+                  Create a Long Writing exercise
+                </h3>
+                <div className="aihub-fieldset">
+                  <label className="aihub-fieldset-label" htmlFor="wp-task">
+                    Writing task
+                  </label>
+                  <select
+                    id="wp-task"
+                    className="aihub-select"
+                    value={writingTask}
+                    onChange={(event) => {
+                      setWritingTask(event.target.value === "1" ? 1 : 2);
+                      setErrorCodes([]);
+                    }}
+                  >
+                    <option value={1}>Task 1</option>
+                    <option value={2}>Task 2</option>
+                  </select>
+                </div>
+                <fieldset className="aihub-fieldset">
+                  <legend className="aihub-fieldset-label">
+                    Errors to practise{" "}
+                    <span className="aihub-fieldset-hint">
+                      (choose {LONG_WRITING_ERROR_LIMITS.min} to{" "}
+                      {LONG_WRITING_ERROR_LIMITS.max})
+                    </span>
+                  </legend>
+                  <div className="writing-practice-checks">
+                    {longErrors.map((error) => (
+                      <label className="aihub-check" key={error.errorCode}>
+                        <input
+                          type="checkbox"
+                          checked={errorCodes.includes(error.errorCode)}
+                          onChange={(event) =>
+                            setErrorCodes(
+                              event.target.checked
+                                ? [...errorCodes, error.errorCode]
+                                : errorCodes.filter(
+                                    (code) => code !== error.errorCode
+                                  )
+                            )
+                          }
+                        />
+                        {error.label}
+                      </label>
+                    ))}
+                  </div>
+                </fieldset>
                 <button
                   type="button"
-                  className="aihub-btn aihub-btn--ghost"
-                  disabled={!canPractise || creating}
+                  className="aihub-btn aihub-btn--accent"
+                  disabled={!canCreateLong}
                   onClick={() =>
-                    create("exercises", {
-                      exerciseIndex,
-                      topic: "Environment",
-                      writingTask: 2,
-                      criterion: "coherence_cohesion",
-                      errorCode: "CC03",
+                    create("long-writing-exercises", {
+                      writingTask,
+                      errorCodes,
                     })
                   }
                 >
-                  Create or reopen
+                  Create Long Writing exercise
                 </button>
-              </div>
-            </section>
+              </section>
 
-            <section className="writing-practice-group">
-              <h3 className="aihub-category-name">Saved exercise</h3>
-              <label className="aihub-fieldset-label" htmlFor="wp-reopen">
-                Exercise ID
-              </label>
-              <div className="writing-practice-row">
-                <input
-                  id="wp-reopen"
-                  className="aihub-select"
-                  value={reopenId}
-                  onChange={(event) => setReopenId(event.target.value.trim())}
-                />
-                <button
-                  type="button"
-                  className="aihub-btn aihub-btn--ghost"
-                  disabled={!canPractise || creating || reopenId === ""}
-                  onClick={() => reopen(reopenId)}
-                >
-                  Reopen by ID
-                </button>
-              </div>
-            </section>
+              <section
+                className="writing-practice-action-card aihub-card"
+                aria-labelledby="wp-open-heading"
+              >
+                <h3 id="wp-open-heading" className="aihub-card-name">
+                  Open an exercise
+                </h3>
+                <div className="writing-practice-open-groups">
+                  <section
+                    className="writing-practice-open-group"
+                    aria-labelledby="wp-session-heading"
+                  >
+                    <h4
+                      id="wp-session-heading"
+                      className="aihub-category-name writing-practice-action-subheading"
+                    >
+                      Practice session
+                    </h4>
+                    <label className="aihub-fieldset-label" htmlFor="wp-index">
+                      Exercise index
+                    </label>
+                    <div className="writing-practice-row">
+                      <input
+                        id="wp-index"
+                        className="aihub-select"
+                        type="number"
+                        min={1}
+                        value={exerciseIndex}
+                        onChange={(event) =>
+                          setExerciseIndex(Number(event.target.value))
+                        }
+                      />
+                      <button
+                        type="button"
+                        className="aihub-btn aihub-btn--ghost"
+                        disabled={!canPractise || creating}
+                        onClick={() =>
+                          create("exercises", {
+                            exerciseIndex,
+                            topic: "Environment",
+                            writingTask: 2,
+                            criterion: "coherence_cohesion",
+                            errorCode: "CC03",
+                          })
+                        }
+                      >
+                        Create or reopen
+                      </button>
+                    </div>
+                  </section>
+
+                  <section
+                    className="writing-practice-open-group"
+                    aria-labelledby="wp-saved-heading"
+                  >
+                    <h4
+                      id="wp-saved-heading"
+                      className="aihub-category-name writing-practice-action-subheading"
+                    >
+                      Saved exercise
+                    </h4>
+                    <label className="aihub-fieldset-label" htmlFor="wp-reopen">
+                      Exercise ID
+                    </label>
+                    <div className="writing-practice-row">
+                      <input
+                        id="wp-reopen"
+                        className="aihub-select"
+                        value={reopenId}
+                        onChange={(event) =>
+                          setReopenId(event.target.value.trim())
+                        }
+                      />
+                      <button
+                        type="button"
+                        className="aihub-btn aihub-btn--ghost"
+                        disabled={!canPractise || creating || reopenId === ""}
+                        onClick={() => reopen(reopenId)}
+                      >
+                        Reopen by ID
+                      </button>
+                    </div>
+                  </section>
+                </div>
+              </section>
+            </div>
           </section>
         </div>
       </main>

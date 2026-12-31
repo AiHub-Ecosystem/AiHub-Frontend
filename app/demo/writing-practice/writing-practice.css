@@ -1,19 +1,37 @@
 /* Only what aihub.css does not already provide for this page. */
-.writing-practice-group {
-  margin-top: 28px;
-  padding-top: 24px;
-  border-top: 1px solid var(--aihub-line);
-}
-
-.aihub .writing-practice-group .aihub-category-name {
-  margin-bottom: 16px;
-  font-size: 18px;
-}
-
-.writing-practice-group fieldset {
+.writing-practice-action-card fieldset {
   min-width: 0;
   padding: 0;
   border: 0;
+}
+
+.writing-practice-action-grid {
+  margin-top: 28px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+}
+
+.writing-practice-action-card {
+  min-width: 0;
+  background: var(--aihub-surface);
+}
+
+.writing-practice-action-card > .aihub-fieldset {
+  margin-bottom: 0;
+}
+
+.writing-practice-open-groups {
+  display: grid;
+  gap: 20px;
+}
+
+.writing-practice-open-group + .writing-practice-open-group {
+  padding-top: 20px;
+  border-top: 1px solid var(--aihub-line);
+}
+
+.writing-practice-action-subheading {
+  margin-bottom: 16px;
+  font-size: 18px;
 }
 
 .writing-practice-checks {
