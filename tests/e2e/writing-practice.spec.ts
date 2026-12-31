@@ -174,6 +174,7 @@ test("a standalone Long Writing exercise is created, graded, submitted and reope
 }) => {
   const browser = watchBrowser(page);
   await openDemo(page);
+  await page.getByLabel("Preview exercise type").selectOption("long_writing");
   const before = (await practiceRequests(request)).length;
 
   await page.getByLabel("Writing task").selectOption("1");

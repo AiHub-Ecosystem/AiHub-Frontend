@@ -285,6 +285,7 @@ export function WritingPracticeDemo({
   // An explicit preview stays local even when the visitor enters a Production key.
   const defaultPreview = hasKey ? null : PREVIEWS[0];
   const preview = selection && "type" in selection ? selection : defaultPreview;
+  const showLongWritingForm = preview?.type === "long_writing";
   const opened =
     selection &&
     "exercise" in selection &&
@@ -658,8 +659,9 @@ export function WritingPracticeDemo({
               Live exercises
             </h2>
             <p className="aihub-sublabel writing-practice-intro">
-              Use an API key to create, open, or resume a live exercise. The
-              iframe never receives the key, answer keys or rubrics.
+              Use an API key to create, open, or resume live exercises. Select
+              Long Writing in the preview menu above to show its creation form.
+              The iframe never receives the key, answer keys or rubrics.
             </p>
             <div className="aihub-fieldset">
               <label className="aihub-fieldset-label" htmlFor="wp-api-key">
@@ -719,73 +721,75 @@ export function WritingPracticeDemo({
             </div>
 
             <div className="writing-practice-action-grid aihub-grid">
-              <section
-                className="writing-practice-action-card aihub-card"
-                aria-labelledby="wp-create-heading"
-              >
-                <h3 id="wp-create-heading" className="aihub-card-name">
-                  Create a Long Writing exercise
-                </h3>
-                <div className="aihub-fieldset">
-                  <label className="aihub-fieldset-label" htmlFor="wp-task">
-                    Writing task
-                  </label>
-                  <select
-                    id="wp-task"
-                    className="aihub-select"
-                    value={writingTask}
-                    onChange={(event) => {
-                      setWritingTask(event.target.value === "1" ? 1 : 2);
-                      setErrorCodes([]);
-                    }}
-                  >
-                    <option value={1}>Task 1</option>
-                    <option value={2}>Task 2</option>
-                  </select>
-                </div>
-                <fieldset className="aihub-fieldset">
-                  <legend className="aihub-fieldset-label">
-                    Errors to practise{" "}
-                    <span className="aihub-fieldset-hint">
-                      (choose {LONG_WRITING_ERROR_LIMITS.min} to{" "}
-                      {LONG_WRITING_ERROR_LIMITS.max})
-                    </span>
-                  </legend>
-                  <div className="writing-practice-checks">
-                    {longErrors.map((error) => (
-                      <label className="aihub-check" key={error.errorCode}>
-                        <input
-                          type="checkbox"
-                          checked={errorCodes.includes(error.errorCode)}
-                          onChange={(event) =>
-                            setErrorCodes(
-                              event.target.checked
-                                ? [...errorCodes, error.errorCode]
-                                : errorCodes.filter(
-                                    (code) => code !== error.errorCode
-                                  )
-                            )
-                          }
-                        />
-                        {error.label}
-                      </label>
-                    ))}
-                  </div>
-                </fieldset>
-                <button
-                  type="button"
-                  className="aihub-btn aihub-btn--accent"
-                  disabled={!canCreateLong}
-                  onClick={() =>
-                    create("long-writing-exercises", {
-                      writingTask,
-                      errorCodes,
-                    })
-                  }
+              {showLongWritingForm && (
+                <section
+                  className="writing-practice-action-card aihub-card"
+                  aria-labelledby="wp-create-heading"
                 >
-                  Create Long Writing exercise
-                </button>
-              </section>
+                  <h3 id="wp-create-heading" className="aihub-card-name">
+                    Create a Long Writing exercise
+                  </h3>
+                  <div className="aihub-fieldset">
+                    <label className="aihub-fieldset-label" htmlFor="wp-task">
+                      Writing task
+                    </label>
+                    <select
+                      id="wp-task"
+                      className="aihub-select"
+                      value={writingTask}
+                      onChange={(event) => {
+                        setWritingTask(event.target.value === "1" ? 1 : 2);
+                        setErrorCodes([]);
+                      }}
+                    >
+                      <option value={1}>Task 1</option>
+                      <option value={2}>Task 2</option>
+                    </select>
+                  </div>
+                  <fieldset className="aihub-fieldset">
+                    <legend className="aihub-fieldset-label">
+                      Errors to practise{" "}
+                      <span className="aihub-fieldset-hint">
+                        (choose {LONG_WRITING_ERROR_LIMITS.min} to{" "}
+                        {LONG_WRITING_ERROR_LIMITS.max})
+                      </span>
+                    </legend>
+                    <div className="writing-practice-checks">
+                      {longErrors.map((error) => (
+                        <label className="aihub-check" key={error.errorCode}>
+                          <input
+                            type="checkbox"
+                            checked={errorCodes.includes(error.errorCode)}
+                            onChange={(event) =>
+                              setErrorCodes(
+                                event.target.checked
+                                  ? [...errorCodes, error.errorCode]
+                                  : errorCodes.filter(
+                                      (code) => code !== error.errorCode
+                                    )
+                              )
+                            }
+                          />
+                          {error.label}
+                        </label>
+                      ))}
+                    </div>
+                  </fieldset>
+                  <button
+                    type="button"
+                    className="aihub-btn aihub-btn--accent"
+                    disabled={!canCreateLong}
+                    onClick={() =>
+                      create("long-writing-exercises", {
+                        writingTask,
+                        errorCodes,
+                      })
+                    }
+                  >
+                    Create Long Writing exercise
+                  </button>
+                </section>
+              )}
 
               <section
                 className="writing-practice-action-card aihub-card"
