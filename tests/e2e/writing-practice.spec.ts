@@ -278,10 +278,11 @@ test("a standalone Long Writing exercise is created, graded, submitted and reope
   await context.close();
 });
 
-test("an environment without an iframe says so and creates nothing", async ({
+test("an unavailable Production embed keeps live controls disabled", async ({
   page,
 }) => {
   await openDemo(page, secondAppUrl);
+  await page.getByLabel("Preview exercise type").selectOption("long_writing");
   const create = page.getByRole("button", {
     name: "Create Long Writing exercise",
   });
@@ -293,10 +294,10 @@ test("an environment without an iframe says so and creates nothing", async ({
   // The second instance has a Sandbox embed id only.
   const calls = watchPracticeRoutes(page);
   await page.getByLabel("API key").fill(productionKey);
-  await expect(
-    page.getByText("Writing practice is not open for Production API keys yet.")
-  ).toBeVisible();
-  await expect(page.locator("iframe")).toHaveCount(0);
+  await expect(page.locator("iframe")).toHaveAttribute(
+    "src",
+    /\/embed\/sandbox\//
+  );
   await expect(create).toBeDisabled();
   await expect(
     page.getByRole("button", { name: "Create or reopen" })
