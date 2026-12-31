@@ -1,43 +1,19 @@
-import {
-  expect,
-  test,
-  type APIRequestContext,
-  type Page,
-} from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 import { waitForHydration } from "./hydration";
+import {
+  apiKey,
+  exerciseId,
+  mockUrl,
+  openDemo,
+  practiceRequests,
+  productionKey,
+  watchPracticeRoutes,
+} from "./writing-practice";
 
-const mockUrl = "http://127.0.0.1:3101";
-const apiKey = "aihub_sandbox_" + "A".repeat(43);
 const appUrl = "http://127.0.0.1:3100";
 const secondAppUrl = "http://127.0.0.1:3105";
-const productionKey = "aihub_prod_e2e_production_key";
 const longExerciseId = "323e4567-e89b-42d3-a456-426614174000";
-const exerciseId = "123e4567-e89b-42d3-a456-426614174000";
-const declaredUser = "00000000-0000-4000-8000-000000000001";
-
-interface PracticeRequest {
-  method: string;
-  path: string;
-  sessionId: string | null;
-  exerciseId: string | null;
-  idempotencyKey: string | null;
-  body: Record<string, unknown> | null;
-}
-
-async function openDemo(page: Page, origin = "") {
-  await page.addInitScript((identity: string) => {
-    window.sessionStorage.setItem("writing-practice-identity", identity);
-  }, declaredUser);
-  await page.goto(`${origin}/app/demo/writing-practice`);
-  await waitForHydration(page);
-  await page.getByLabel("API key").fill(apiKey);
-}
-
-async function practiceRequests(request: APIRequestContext) {
-  const response = await request.get(`${mockUrl}/__test__/practice/requests`);
-  return ((await response.json()) as { requests: PracticeRequest[] }).requests;
-}
 
 /**
  * Records every URL the browser requests, the frame's included, and every BFF
@@ -268,6 +244,14 @@ test("a standalone Long Writing exercise is created, graded, submitted and reope
   });
   expect(sent[1]!.body).toEqual({ question_no: 1, user_answer: longAnswer });
 
+  // Replacing the iframe with a local sample leaves both stored attempts intact.
+  await page.getByLabel("Preview exercise type").selectOption("long_writing");
+  await page.getByRole("button", { name: "Open preview" }).click();
+  await expect(history).toContainText("No attempts yet.");
+  await frame.getByRole("button", { name: "Submit attempt" }).click();
+  await expect(frame.getByRole("status")).toContainText("Mock result");
+  await expect(history).toContainText("No attempts yet.");
+
   // Reload: the same exercise and its history come back, with no new dispatch.
   await page.reload();
   await waitForHydration(page);
@@ -306,11 +290,7 @@ test("an environment without an iframe says so and creates nothing", async ({
   await expect(create).toBeEnabled();
 
   // The second instance has a Sandbox embed id only.
-  const calls: string[] = [];
-  page.on("request", (item) => {
-    if (item.url().includes("/app/api/demo/writing-practice/"))
-      calls.push(item.url());
-  });
+  const calls = watchPracticeRoutes(page);
   await page.getByLabel("API key").fill(productionKey);
   await expect(
     page.getByText("Writing practice is not open for Production API keys yet.")

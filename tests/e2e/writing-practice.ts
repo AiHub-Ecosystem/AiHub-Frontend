@@ -1,0 +1,41 @@
+import type { APIRequestContext, Page } from "@playwright/test";
+
+import { waitForHydration } from "./hydration";
+
+export const mockUrl = "http://127.0.0.1:3101";
+export const apiKey = "aihub_sandbox_" + "A".repeat(43);
+export const productionKey = "aihub_prod_e2e_production_key";
+export const exerciseId = "123e4567-e89b-42d3-a456-426614174000";
+const declaredUser = "00000000-0000-4000-8000-000000000001";
+
+interface PracticeRequest {
+  method: string;
+  path: string;
+  sessionId: string | null;
+  exerciseId: string | null;
+  idempotencyKey: string | null;
+  body: Record<string, unknown> | null;
+}
+
+export async function openDemo(page: Page, origin = "") {
+  await page.addInitScript((identity: string) => {
+    window.sessionStorage.setItem("writing-practice-identity", identity);
+  }, declaredUser);
+  await page.goto(`${origin}/app/demo/writing-practice`);
+  await waitForHydration(page);
+  await page.getByLabel("API key").fill(apiKey);
+}
+
+export async function practiceRequests(request: APIRequestContext) {
+  const response = await request.get(`${mockUrl}/__test__/practice/requests`);
+  return ((await response.json()) as { requests: PracticeRequest[] }).requests;
+}
+
+export function watchPracticeRoutes(page: Page) {
+  const calls: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().includes("/app/api/demo/writing-practice/"))
+      calls.push(request.url());
+  });
+  return calls;
+}
