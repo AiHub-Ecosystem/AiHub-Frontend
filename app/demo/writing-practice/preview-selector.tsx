@@ -13,7 +13,7 @@ export function PreviewSelector({
     <>
       <div className="aihub-fieldset">
         <label className="aihub-fieldset-label" htmlFor="wp-preview">
-          Sample exercise type
+          Dạng bài mẫu
         </label>
         <select
           id="wp-preview"
@@ -29,7 +29,7 @@ export function PreviewSelector({
         >
           {!preview && (
             <option value="" disabled>
-              Choose a sample
+              Chọn bài mẫu
             </option>
           )}
           {PREVIEWS.map(({ type, label }) => (
@@ -41,11 +41,14 @@ export function PreviewSelector({
       </div>
       {preview && available && (
         <p className="aihub-sublabel writing-practice-intro">
-          Grade and Submit show a fixed Mock result here. Your answers stay in
-          this tab and are never saved.
+          Với bài mẫu, nút “Grade answer” (chấm điểm) và “Submit attempt” (nộp
+          bài) chỉ hiện kết quả minh họa cố định. Câu trả lời chỉ nằm trong tab
+          này và không được lưu.
         </p>
       )}
-      {!available && <p>Samples require the Sandbox iframe.</p>}
+      {!available && (
+        <p>Bài mẫu cần iframe Sandbox, hiện chưa được cấu hình.</p>
+      )}
     </>
   );
 }

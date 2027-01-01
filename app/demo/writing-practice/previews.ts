@@ -1,3 +1,4 @@
+import { EXERCISE_TYPE_LABELS } from "@/data/aiwriting";
 import type { ExerciseType } from "@/embed/writing-micro/src/types";
 
 // A data URL keeps the chart inside the relay's image policy without a session.
@@ -29,7 +30,7 @@ export interface Preview {
 export const PREVIEWS = [
   {
     type: "multiple_choice_single",
-    label: "Multiple choice (one answer)",
+    label: EXERCISE_TYPE_LABELS.multiple_choice_single,
     instruction: "Choose one answer to complete the sentence.",
     question: {
       question_text: "The number of cyclists ___ doubled since 2010.",
@@ -38,7 +39,7 @@ export const PREVIEWS = [
   },
   {
     type: "multiple_choice_multiple",
-    label: "Multiple choice (several answers)",
+    label: EXERCISE_TYPE_LABELS.multiple_choice_multiple,
     instruction: "Select all the phrases that fit the sentence.",
     question: {
       question_text: "Several cities ___ their cycle networks.",
@@ -52,7 +53,7 @@ export const PREVIEWS = [
   },
   {
     type: "choose_from_list",
-    label: "Choose from a list",
+    label: EXERCISE_TYPE_LABELS.choose_from_list,
     instruction: "Choose the phrase that best links the two ideas.",
     question: {
       question_text: "Bus fares fell. ___, passenger numbers rose.",
@@ -61,7 +62,7 @@ export const PREVIEWS = [
   },
   {
     type: "gap_filling",
-    label: "Gap filling",
+    label: EXERCISE_TYPE_LABELS.gap_filling,
     instruction: "Fill the gap with a preposition.",
     question: {
       question_text:
@@ -70,7 +71,7 @@ export const PREVIEWS = [
   },
   {
     type: "annotation",
-    label: "Annotation",
+    label: EXERCISE_TYPE_LABELS.annotation,
     instruction: "Highlight the words that need editing.",
     question: {
       question_text: "Find the subject–verb agreement errors.",
@@ -80,7 +81,7 @@ export const PREVIEWS = [
   },
   {
     type: "reorder",
-    label: "Reorder",
+    label: EXERCISE_TYPE_LABELS.reorder,
     instruction: "Arrange the sentences into a paragraph.",
     question: {
       question_text: "Start with the problem and finish with the outcome.",
@@ -93,7 +94,7 @@ export const PREVIEWS = [
   },
   {
     type: "short_writing",
-    label: "Short Writing",
+    label: EXERCISE_TYPE_LABELS.short_writing,
     instruction: "Write a topic sentence.",
     question: {
       question_text:
@@ -102,7 +103,7 @@ export const PREVIEWS = [
   },
   {
     type: "long_writing",
-    label: "Long Writing (Task 1)",
+    label: "Viết dài (Task 1)",
     instruction:
       "Writing Task 1: Summarise the bar chart in at least 150 words.",
     question: {

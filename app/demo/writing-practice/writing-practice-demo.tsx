@@ -253,8 +253,8 @@ function formatPracticeResult(
 function practiceFailureStatus(error: BffError): string {
   const code: string = error.code;
   return canRetryAutomatically(error)
-    ? `Failed: ${code}; you can try again.`
-    : `${code}: retrying will not help; change the answer or session.`;
+    ? `Không thành công: ${code}. Bạn có thể thử lại.`
+    : `${code}: thử lại sẽ không có tác dụng. Hãy đổi câu trả lời hoặc phiên luyện tập.`;
 }
 
 function StatusLine({ text }: { readonly text: string }) {
@@ -439,14 +439,14 @@ export function WritingPracticeDemo({
   const reopen = useCallback(
     async (exerciseId: string, requested = false) => {
       const version = ++loadVersion.current;
-      if (requested) setStatus("Opening…", "open");
+      if (requested) setStatus("Đang mở bài…", "open");
       const data = await callPractice(
         credentials.current,
         `exercises/${exerciseId}`
       ).catch((error: BffError) => {
         if (version === loadVersion.current)
           setStatus(
-            `Reopen failed: ${error.code}`,
+            `Không mở lại được bài: ${error.code}`,
             requested ? "open" : "exercise"
           );
       });
@@ -460,8 +460,8 @@ export function WritingPracticeDemo({
       });
       setStatus(
         exercise.meta.type === "long_writing"
-          ? `Reopened ${exerciseId} (${attempts.length} attempts).`
-          : `Reopened ${exerciseId}.`
+          ? `Đã mở lại bài ${exerciseId} (${attempts.length} lượt làm).`
+          : `Đã mở lại bài ${exerciseId}.`
       );
       // Session recovery runs while the visitor types a key; do not move them.
       if (requested) revealExercise();
@@ -508,7 +508,7 @@ export function WritingPracticeDemo({
           });
         }
         post(resultType, formatPracticeResult(isGrade, data), messageId);
-        setStatus(isGrade ? "Graded." : "Attempt stored.");
+        setStatus(isGrade ? "Đã chấm điểm." : "Đã lưu lượt làm bài.");
       } catch (error) {
         if (!isCurrent()) return;
         const failure = error as BffError;
@@ -612,21 +612,20 @@ export function WritingPracticeDemo({
     place: StatusPlace
   ) {
     const version = ++loadVersion.current;
-    setStatus("Creating…", place);
+    setStatus("Đang tạo bài…", place);
     setCreating(true);
     try {
       const data = await callPractice(credentials.current, path, body);
       if (version !== loadVersion.current) return;
       const exercise = data as unknown as StrippedExercise;
       setSelection({ generation: state.generation, exercise, attempts: [] });
-      setStatus(`Exercise ready: ${exercise.meta.exercise_id ?? "(none)"}`);
+      setStatus(
+        `Bài đã sẵn sàng. Mã bài tập: ${exercise.meta.exercise_id ?? "(không có)"}`
+      );
       revealExercise();
     } catch (error) {
       if (version === loadVersion.current)
-        setStatus(
-          `Exercise creation failed: ${(error as BffError).code}`,
-          place
-        );
+        setStatus(`Không tạo được bài: ${(error as BffError).code}`, place);
     } finally {
       setCreating(false);
     }
@@ -657,22 +656,22 @@ export function WritingPracticeDemo({
     selectedMicroError !== undefined;
   const liveTypeLabel =
     liveExerciseType === "long_writing"
-      ? "Long Writing"
+      ? "Viết dài"
       : (PREVIEWS.find(({ type }) => type === liveExerciseType)?.label ??
         liveExerciseType);
 
   // Why live exercises are unavailable, shown beside the disabled buttons.
   const blocked = !hasKey
-    ? "Enter an API key above first."
+    ? "Hãy nhập mã API ở trên trước."
     : !isOpen
-      ? `Writing practice is not open for ${demoEnvironmentName(environment)} API keys yet.`
+      ? `Phần luyện tập Writing chưa mở cho mã API ${demoEnvironmentName(environment)}.`
       : !canPractise
-        ? "Confirm the Production charges above first."
+        ? "Hãy xác nhận chi phí Production ở trên trước."
         : null;
   const createHint =
     blocked ??
     (liveExerciseType === "long_writing" && !creating && !canCreateLong
-      ? `Choose ${LONG_WRITING_ERROR_LIMITS.min} to ${LONG_WRITING_ERROR_LIMITS.max} errors above.`
+      ? `Hãy chọn từ ${LONG_WRITING_ERROR_LIMITS.min} đến ${LONG_WRITING_ERROR_LIMITS.max} lỗi ở trên.`
       : null);
 
   return (
@@ -681,13 +680,13 @@ export function WritingPracticeDemo({
         <nav className="aihub-crumbs-static">
           <Link href="/demo">Demo</Link>
           <span aria-hidden="true">/</span>
-          <span>Writing practice</span>
+          <span>Luyện tập Writing</span>
         </nav>
-        <h1 className="aihub-title">Writing practice</h1>
+        <h1 className="aihub-title">Luyện tập IELTS Writing</h1>
         <p className="aihub-sublabel writing-practice-intro">
-          Try the IELTS Writing exercises that EduAI creates from a
-          learner&apos;s mistakes, in the same iframe you can embed in your own
-          site. Start with a sample; no API key is needed.
+          Làm thử các bài luyện IELTS Writing mà EduAI tạo từ lỗi sai của học
+          viên, trong chính iframe bạn có thể nhúng vào trang của mình. Hãy bắt
+          đầu với bài mẫu, không cần mã API.
         </p>
         <div className="writing-practice-layout">
           <section
@@ -701,12 +700,12 @@ export function WritingPracticeDemo({
                 tabIndex={-1}
                 className="aihub-category-name"
               >
-                Exercise
+                Bài tập
               </h2>
-              {preview && <span className="aihub-badge">Sample</span>}
+              {preview && <span className="aihub-badge">Bài mẫu</span>}
               {opened && (
                 <span className="aihub-badge" data-status="stable">
-                  Live
+                  Bài thật
                 </span>
               )}
             </div>
@@ -728,20 +727,20 @@ export function WritingPracticeDemo({
               returnFocusRef={transitionTrigger}
               title={
                 pendingTransition?.kind === "create-live"
-                  ? "Replace the current exercise with a live exercise?"
-                  : "Replace the current exercise with a sample?"
+                  ? "Thay bài đang mở bằng bài thật mới?"
+                  : "Thay bài đang mở bằng bài mẫu?"
               }
-              body="You will lose unsaved answers. You can reopen the saved exercise and its attempts with your API key."
-              cancelLabel="Cancel"
+              body="Câu trả lời chưa lưu sẽ mất. Bạn vẫn có thể dùng mã API để mở lại bài đã lưu cùng các lượt làm."
+              cancelLabel="Hủy"
               confirmLabel={
                 pendingTransition?.kind === "create-live"
-                  ? "Create exercise"
-                  : "Open sample"
+                  ? "Tạo bài"
+                  : "Mở bài mẫu"
               }
               pendingLabel={
                 pendingTransition?.kind === "create-live"
-                  ? "Creating…"
-                  : "Opening…"
+                  ? "Đang tạo bài…"
+                  : "Đang mở bài…"
               }
               onConfirm={() => {
                 if (pendingTransition) applyTransition(pendingTransition);
@@ -750,8 +749,8 @@ export function WritingPracticeDemo({
             <StatusLine text={statusAt("exercise")} />
             {!preview && !opened && (
               <p className="writing-practice-empty">
-                No exercise is open. Choose a sample above, or create a live
-                exercise below.
+                Chưa mở bài nào. Hãy chọn một bài mẫu ở trên hoặc tạo bài thật ở
+                dưới.
               </p>
             )}
             {/* The bundle requires the browser's origin in `parent`. */}
@@ -759,7 +758,7 @@ export function WritingPracticeDemo({
               <iframe
                 key={preview ? "preview" : (opened?.generation ?? environment)}
                 ref={frame}
-                title="Writing practice exercise"
+                title="Bài luyện tập Writing"
                 src={`/app/embed/${frameEnvironment}/writing-micro/v1/index.html?parent=${encodeURIComponent(siteOrigin)}`}
                 // Without allow-same-origin the frame's origin is opaque and the
                 // exact-origin checks on both sides would refuse every message.
@@ -777,16 +776,16 @@ export function WritingPracticeDemo({
             aria-labelledby="wp-live-heading"
           >
             <h2 id="wp-live-heading" className="aihub-category-name">
-              Live exercises
+              Bài tập thật
             </h2>
             <p className="aihub-sublabel writing-practice-intro">
-              Use your API key to create a real exercise. It is saved, so you
-              can reopen it later. The iframe never receives the key, answer
-              keys or rubrics.
+              Dùng mã API của bạn để tạo bài thật. Bài được lưu nên bạn có thể
+              mở lại sau. Iframe không bao giờ nhận mã API, đáp án hay tiêu chí
+              chấm.
             </p>
             <div className="aihub-fieldset">
               <label className="aihub-fieldset-label" htmlFor="wp-api-key">
-                API key
+                Mã API
               </label>
               <input
                 id="wp-api-key"
@@ -809,15 +808,15 @@ export function WritingPracticeDemo({
                 }}
               />
               <p id="wp-api-key-hint" className="writing-practice-hint">
-                The key stays in this tab and is cleared when you reload.{" "}
-                <Link href="/docs#thiet-lap">How to get an API key</Link>
+                Mã chỉ nằm trong tab này và sẽ bị xóa khi bạn tải lại trang.{" "}
+                <Link href="/docs#thiet-lap">Cách lấy mã API</Link>
               </p>
             </div>
             {hasKey && isOpen && environment === "production" && (
               <div className="aihub-callout writing-practice-billing">
                 <p>
-                  This is a Production key. Creating and grading exercises can
-                  incur real charges for your organization.
+                  Đây là mã API Production. Việc tạo và chấm bài có thể phát
+                  sinh chi phí cho tổ chức của bạn.
                 </p>
                 <label className="aihub-check">
                   <input
@@ -826,13 +825,13 @@ export function WritingPracticeDemo({
                     disabled={state.productionAcknowledged}
                     onChange={acknowledgeProduction}
                   />
-                  I understand that these requests can incur real charges.
+                  Tôi hiểu các yêu cầu này có thể phát sinh chi phí.
                 </label>
               </div>
             )}
             <div className="aihub-fieldset">
               <label className="aihub-fieldset-label" htmlFor="wp-user-id">
-                Declared User ID
+                Mã người dùng (Declared User ID)
               </label>
               <input
                 id="wp-user-id"
@@ -847,8 +846,9 @@ export function WritingPracticeDemo({
                 }}
               />
               <p id="wp-user-id-hint" className="writing-practice-hint">
-                The learner these exercises belong to. This random ID is fine
-                for a trial; use the same ID to reopen an exercise later.
+                Cho biết bài tập thuộc về học viên nào. Bạn có thể dùng mã ngẫu
+                nhiên này để chạy thử; hãy giữ nguyên mã nếu muốn mở lại bài sau
+                này.
               </p>
             </div>
 
@@ -858,7 +858,7 @@ export function WritingPracticeDemo({
                 aria-labelledby="wp-create-heading"
               >
                 <h3 id="wp-create-heading" className="aihub-card-name">
-                  Create a live exercise
+                  Tạo bài thật
                 </h3>
                 <div className="writing-practice-fields">
                   <div className="aihub-fieldset">
@@ -866,7 +866,7 @@ export function WritingPracticeDemo({
                       className="aihub-fieldset-label"
                       htmlFor="wp-live-type"
                     >
-                      Live exercise type
+                      Dạng bài cần tạo
                     </label>
                     <select
                       id="wp-live-type"
@@ -878,14 +878,14 @@ export function WritingPracticeDemo({
                     >
                       {PREVIEWS.map(({ type, label }) => (
                         <option key={type} value={type}>
-                          {type === "long_writing" ? "Long Writing" : label}
+                          {type === "long_writing" ? "Viết dài" : label}
                         </option>
                       ))}
                     </select>
                   </div>
                   <div className="aihub-fieldset">
                     <label className="aihub-fieldset-label" htmlFor="wp-task">
-                      Writing task
+                      Task Writing
                     </label>
                     <select
                       id="wp-task"
@@ -907,10 +907,10 @@ export function WritingPracticeDemo({
                   {liveExerciseType === "long_writing" ? (
                     <fieldset className="aihub-fieldset">
                       <legend className="aihub-fieldset-label">
-                        Errors to practise{" "}
+                        Các lỗi cần luyện{" "}
                         <span className="aihub-fieldset-hint">
-                          (choose {LONG_WRITING_ERROR_LIMITS.min} to{" "}
-                          {LONG_WRITING_ERROR_LIMITS.max})
+                          (chọn từ {LONG_WRITING_ERROR_LIMITS.min} đến{" "}
+                          {LONG_WRITING_ERROR_LIMITS.max} lỗi)
                         </span>
                       </legend>
                       <div className="writing-practice-checks">
@@ -940,7 +940,7 @@ export function WritingPracticeDemo({
                         className="aihub-fieldset-label"
                         htmlFor="wp-error"
                       >
-                        Error pattern
+                        Lỗi cần luyện
                       </label>
                       <select
                         id="wp-error"
@@ -987,7 +987,7 @@ export function WritingPracticeDemo({
                         )
                   }
                 >
-                  Create {liveTypeLabel} exercise
+                  Tạo bài “{liveTypeLabel}”
                 </button>
                 {createHint && (
                   <p id="wp-create-hint" className="writing-practice-hint">
@@ -999,7 +999,7 @@ export function WritingPracticeDemo({
 
               <details className="writing-practice-action-card writing-practice-open">
                 <summary className="aihub-card-name">
-                  Open a practice session or saved exercise
+                  Mở phiên luyện tập hoặc bài đã lưu
                 </summary>
                 {blocked && <p className="writing-practice-hint">{blocked}</p>}
                 <div className="writing-practice-open-groups">
@@ -1011,15 +1011,14 @@ export function WritingPracticeDemo({
                       id="wp-session-heading"
                       className="aihub-category-name writing-practice-action-subheading"
                     >
-                      Practice session
+                      Phiên luyện tập
                     </h4>
                     <p className="writing-practice-hint">
-                      A session is a numbered series of exercises on one topic.
-                      Enter a number to create that exercise, or to reopen it if
-                      you already have it.
+                      Một phiên gồm nhiều bài được đánh số về cùng một chủ đề.
+                      Nhập số để tạo bài đó, hoặc mở lại nếu bạn đã có.
                     </p>
                     <label className="aihub-fieldset-label" htmlFor="wp-index">
-                      Exercise index
+                      Số thứ tự bài
                     </label>
                     <div className="writing-practice-row">
                       <input
@@ -1050,7 +1049,7 @@ export function WritingPracticeDemo({
                           )
                         }
                       >
-                        Create or reopen
+                        Tạo hoặc mở lại
                       </button>
                     </div>
                   </section>
@@ -1063,13 +1062,13 @@ export function WritingPracticeDemo({
                       id="wp-saved-heading"
                       className="aihub-category-name writing-practice-action-subheading"
                     >
-                      Saved exercise
+                      Bài đã lưu
                     </h4>
                     <p className="writing-practice-hint">
-                      Paste the exercise ID shown when the exercise was created.
+                      Dán mã bài tập đã hiện ra khi tạo bài.
                     </p>
                     <label className="aihub-fieldset-label" htmlFor="wp-reopen">
-                      Exercise ID
+                      Mã bài tập
                     </label>
                     <div className="writing-practice-row">
                       <input
@@ -1086,7 +1085,7 @@ export function WritingPracticeDemo({
                         disabled={!canPractise || creating || reopenId === ""}
                         onClick={() => reopen(reopenId, true)}
                       >
-                        Reopen by ID
+                        Mở lại theo mã
                       </button>
                     </div>
                   </section>

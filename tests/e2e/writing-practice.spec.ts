@@ -59,9 +59,9 @@ test("create, grade, submit, reload and reopen keep the BFF's own session and ke
   const readRequests = () => practiceRequests(request);
   const before = (await readRequests()).length;
 
-  await page.getByRole("button", { name: "Create or reopen" }).click();
+  await page.getByRole("button", { name: "Tạo hoặc mở lại" }).click();
   await expect(page.getByRole("status")).toContainText(
-    `Exercise ready: ${exerciseId}`
+    `Mã bài tập: ${exerciseId}`
   );
   const created = (await readRequests()).slice(before);
   expect(created).toHaveLength(1);
@@ -106,14 +106,14 @@ test("create, grade, submit, reload and reopen keep the BFF's own session and ke
   await page.reload();
   await waitForHydration(page);
   // The key is memory-only by design, so the visitor re-enters it.
-  await page.getByLabel("API key").fill(apiKey);
+  await page.getByLabel("Mã API").fill(apiKey);
   await expect(page.getByRole("status")).toContainText(
-    `Reopened ${exerciseId}`
+    `Đã mở lại bài ${exerciseId}`
   );
   await openSavedControls(page);
-  await page.getByRole("button", { name: "Create or reopen" }).click();
+  await page.getByRole("button", { name: "Tạo hoặc mở lại" }).click();
   await expect(page.getByRole("status")).toContainText(
-    `Exercise ready: ${exerciseId}`
+    `Mã bài tập: ${exerciseId}`
   );
   const afterReload = (await readRequests()).slice(before);
   // No POST dispatched a second time: the replay and the cached results kept
@@ -141,11 +141,9 @@ test("every session exercise type runs through this site's own origin", async ({
   // The mock's index order: short_writing, then the six objective types.
   for (let index = 1; index <= 7; index += 1) {
     const id = exerciseId.replace(/0$/, String(index - 1));
-    await page.getByLabel("Exercise index").fill(String(index));
-    await page.getByRole("button", { name: "Create or reopen" }).click();
-    await expect(page.getByRole("status")).toContainText(
-      `Exercise ready: ${id}`
-    );
+    await page.getByLabel("Số thứ tự bài").fill(String(index));
+    await page.getByRole("button", { name: "Tạo hoặc mở lại" }).click();
+    await expect(page.getByRole("status")).toContainText(`Mã bài tập: ${id}`);
     await expect(
       frame.getByRole("heading", { name: "Question 1", exact: true })
     ).toBeVisible();
@@ -176,46 +174,40 @@ test("live exercise types create retained micro exercises independently from pre
 }) => {
   const browser = watchBrowser(page);
   const samples = [
-    [
-      "multiple_choice_single",
-      "Multiple choice (one answer)",
-      "input[type=radio]",
-    ],
+    ["multiple_choice_single", "Trắc nghiệm một đáp án", "input[type=radio]"],
     [
       "multiple_choice_multiple",
-      "Multiple choice (several answers)",
+      "Trắc nghiệm nhiều đáp án",
       "input[type=checkbox]",
     ],
-    ["choose_from_list", "Choose from a list", "[role=combobox]"],
-    ["gap_filling", "Gap filling", "input[type=text]"],
-    ["annotation", "Annotation", ".annotation-text button"],
-    ["reorder", "Reorder", ".reorder-pool-source button"],
-    ["short_writing", "Short Writing", "textarea[maxlength='1500']"],
+    ["choose_from_list", "Chọn từ danh sách", "[role=combobox]"],
+    ["gap_filling", "Điền vào chỗ trống", "input[type=text]"],
+    ["annotation", "Đánh dấu trong câu", ".annotation-text button"],
+    ["reorder", "Sắp xếp lại thứ tự", ".reorder-pool-source button"],
+    ["short_writing", "Viết ngắn", "textarea[maxlength='1500']"],
   ] as const;
   await openDemo(page);
-  await page.getByLabel("Sample exercise type").selectOption("long_writing");
-  const liveType = page.getByLabel("Live exercise type");
+  await page.getByLabel("Dạng bài mẫu").selectOption("long_writing");
+  const liveType = page.getByLabel("Dạng bài cần tạo");
   await expect(liveType.locator("option:enabled")).toHaveCount(8);
-  await expect(page.getByText("Errors to practise")).toHaveCount(0);
+  await expect(page.getByText("Các lỗi cần luyện")).toHaveCount(0);
   await liveType.selectOption("long_writing");
-  await expect(page.getByText("Errors to practise")).toBeVisible();
+  await expect(page.getByText("Các lỗi cần luyện")).toBeVisible();
   await liveType.selectOption("multiple_choice_single");
-  await expect(page.getByLabel("Sample exercise type")).toHaveValue(
-    "long_writing"
-  );
+  await expect(page.getByLabel("Dạng bài mẫu")).toHaveValue("long_writing");
 
   const before = (await practiceRequests(request)).length;
   const frame = page.frameLocator("iframe");
   for (const [index, [type, label, control]] of samples.entries()) {
     await liveType.selectOption(type);
     const create = page.getByRole("button", {
-      name: `Create ${label} exercise`,
+      name: `Tạo bài “${label}”`,
     });
     await create.click();
     if (index > 0) {
       await page
         .getByRole("alertdialog")
-        .getByRole("button", { name: "Create exercise" })
+        .getByRole("button", { name: "Tạo bài" })
         .click();
     }
     await expect(page.getByRole("status")).toContainText(microExerciseId);
@@ -246,9 +238,9 @@ test("live exercise types create retained micro exercises independently from pre
 
   await page.reload();
   await waitForHydration(page);
-  await page.getByLabel("API key").fill(apiKey);
+  await page.getByLabel("Mã API").fill(apiKey);
   await expect(page.getByRole("status")).toContainText(
-    `Reopened ${microExerciseId}.`
+    `Đã mở lại bài ${microExerciseId}.`
   );
   await expect(
     frame.getByRole("region", { name: "Attempt history" })
@@ -272,13 +264,13 @@ test("a failed live create says so and keeps the open exercise", async ({
   await openDemo(page);
   const status = page.getByRole("status");
   const create = page.getByRole("button", {
-    name: "Create Multiple choice (one answer) exercise",
+    name: "Tạo bài “Trắc nghiệm một đáp án”",
   });
   const choice = page
     .frameLocator("iframe")
     .locator("input[type=radio]")
     .first();
-  const heading = page.getByRole("heading", { name: "Exercise", exact: true });
+  const heading = page.getByRole("heading", { name: "Bài tập", exact: true });
   await create.scrollIntoViewIfNeeded();
   await expect(heading).not.toBeInViewport();
   await create.click();
@@ -286,7 +278,7 @@ test("a failed live create says so and keeps the open exercise", async ({
   // The exercise opens above the controls, so the page moves to it.
   await expect(heading).toBeFocused();
   await expect(status).toBeInViewport({ ratio: 1 });
-  await expect(page.getByText("Live", { exact: true })).toBeVisible();
+  await expect(page.getByText("Bài thật", { exact: true })).toBeVisible();
   await choice.check();
 
   let fail = () => {};
@@ -305,15 +297,15 @@ test("a failed live create says so and keeps the open exercise", async ({
   await create.click();
   await page
     .getByRole("alertdialog")
-    .getByRole("button", { name: "Create exercise" })
+    .getByRole("button", { name: "Tạo bài" })
     .click();
-  await expect(status).toContainText("Creating…");
+  await expect(status).toContainText("Đang tạo bài…");
   await expect(status).toBeInViewport({ ratio: 1 });
   await expect(choice).toBeChecked();
 
   fail();
   await expect(status).toContainText(
-    "Exercise creation failed: AI_SERVICE_UNAVAILABLE"
+    "Không tạo được bài: AI_SERVICE_UNAVAILABLE"
   );
   // The message shows beside the button, where the visitor still is.
   await expect(status).toBeInViewport({ ratio: 1 });
@@ -329,19 +321,19 @@ test("a standalone Long Writing exercise is created, graded, submitted and reope
 }) => {
   const browser = watchBrowser(page);
   await openDemo(page);
-  await page.getByLabel("Live exercise type").selectOption("long_writing");
+  await page.getByLabel("Dạng bài cần tạo").selectOption("long_writing");
   const before = (await practiceRequests(request)).length;
 
-  await page.getByLabel("Writing task").selectOption("1");
+  await page.getByLabel("Task Writing").selectOption("1");
   const create = page.getByRole("button", {
-    name: "Create Long Writing exercise",
+    name: "Tạo bài “Viết dài”",
   });
-  await page.getByLabel("Word choice").check();
+  await page.getByLabel("Chọn từ chưa phù hợp").check();
   await expect(create).toBeDisabled();
-  await page.getByLabel("Subject-verb agreement").check();
+  await page.getByLabel("Chủ ngữ và động từ không hòa hợp").check();
   await create.click();
   await expect(page.getByRole("status")).toContainText(
-    `Exercise ready: ${longExerciseId}`
+    `Mã bài tập: ${longExerciseId}`
   );
 
   const frame = page.frameLocator("iframe");
@@ -401,8 +393,8 @@ test("a standalone Long Writing exercise is created, graded, submitted and reope
   expect(sent[1]!.body).toEqual({ question_no: 1, user_answer: longAnswer });
 
   // Replacing the iframe with a local sample leaves both stored attempts intact.
-  await page.getByLabel("Sample exercise type").selectOption("long_writing");
-  await page.getByRole("button", { name: "Open sample" }).click();
+  await page.getByLabel("Dạng bài mẫu").selectOption("long_writing");
+  await page.getByRole("button", { name: "Mở bài mẫu" }).click();
   await expect(history).toContainText("No attempts yet.");
   await frame.getByRole("button", { name: "Submit attempt" }).click();
   await expect(frame.getByRole("status")).toContainText("Mock result");
@@ -411,9 +403,9 @@ test("a standalone Long Writing exercise is created, graded, submitted and reope
   // Reload: the same exercise and its history come back, with no new dispatch.
   await page.reload();
   await waitForHydration(page);
-  await page.getByLabel("API key").fill(apiKey);
+  await page.getByLabel("Mã API").fill(apiKey);
   await expect(page.getByRole("status")).toContainText(
-    `Reopened ${longExerciseId} (2 attempts)`
+    `Đã mở lại bài ${longExerciseId} (2 lượt làm)`
   );
   await expect(history.getByRole("listitem")).toHaveText(bothAttempts);
   await browser.expectPrivate();
@@ -422,8 +414,8 @@ test("a standalone Long Writing exercise is created, graded, submitted and reope
   const context = await chromium.newContext({ baseURL: appUrl });
   const otherPage = await context.newPage();
   await openDemo(otherPage);
-  await otherPage.getByLabel("Exercise ID").fill(longExerciseId);
-  await otherPage.getByRole("button", { name: "Reopen by ID" }).click();
+  await otherPage.getByLabel("Mã bài tập").fill(longExerciseId);
+  await otherPage.getByRole("button", { name: "Mở lại theo mã" }).click();
   await expect(
     otherPage
       .frameLocator("iframe")
@@ -437,29 +429,29 @@ test("an unavailable Production embed keeps live controls disabled", async ({
   page,
 }) => {
   await openDemo(page, secondAppUrl);
-  await page.getByLabel("Sample exercise type").selectOption("long_writing");
-  await page.getByLabel("Live exercise type").selectOption("long_writing");
+  await page.getByLabel("Dạng bài mẫu").selectOption("long_writing");
+  await page.getByLabel("Dạng bài cần tạo").selectOption("long_writing");
   const create = page.getByRole("button", {
-    name: "Create Long Writing exercise",
+    name: "Tạo bài “Viết dài”",
   });
-  await page.getByLabel("Weak development and support").check();
-  await page.getByLabel("Word choice").check();
-  await page.getByLabel("Exercise ID").fill(longExerciseId);
+  await page.getByLabel("Triển khai ý và dẫn chứng còn yếu").check();
+  await page.getByLabel("Chọn từ chưa phù hợp").check();
+  await page.getByLabel("Mã bài tập").fill(longExerciseId);
   await expect(create).toBeEnabled();
 
   // The second instance has a Sandbox embed id only.
   const calls = watchPracticeRoutes(page);
-  await page.getByLabel("API key").fill(productionKey);
+  await page.getByLabel("Mã API").fill(productionKey);
   await expect(page.locator("iframe")).toHaveAttribute(
     "src",
     /\/embed\/sandbox\//
   );
   await expect(create).toBeDisabled();
   await expect(
-    page.getByRole("button", { name: "Create or reopen" })
+    page.getByRole("button", { name: "Tạo hoặc mở lại" })
   ).toBeDisabled();
   await expect(
-    page.getByRole("button", { name: "Reopen by ID" })
+    page.getByRole("button", { name: "Mở lại theo mã" })
   ).toBeDisabled();
   expect(calls).toEqual([]);
 });
@@ -468,8 +460,8 @@ test("a Production key sends nothing until its charges are confirmed", async ({
   page,
 }) => {
   await openDemo(page);
-  const create = page.getByRole("button", { name: "Create or reopen" });
-  const confirm = page.getByRole("checkbox", { name: /real charges/ });
+  const create = page.getByRole("button", { name: "Tạo hoặc mở lại" });
+  const confirm = page.getByRole("checkbox", { name: /phát sinh chi phí/ });
   const frame = page.frameLocator("iframe");
   await expect(confirm).toHaveCount(0);
   await create.click();
@@ -480,9 +472,9 @@ test("a Production key sends nothing until its charges are confirmed", async ({
     if (item.url().includes("/app/api/demo/writing-practice/"))
       environments.push(item.headers()["x-demo-environment"]);
   });
-  await page.getByLabel("API key").fill(productionKey);
+  await page.getByLabel("Mã API").fill(productionKey);
   await expect(
-    page.getByText("Confirm the Production charges").first()
+    page.getByText("Hãy xác nhận chi phí Production").first()
   ).toBeVisible();
   await expect(page.locator("iframe")).toHaveCount(0);
   await expect(create).toBeDisabled();
@@ -495,7 +487,7 @@ test("a Production key sends nothing until its charges are confirmed", async ({
   await expect(frame.getByRole("button", { name: /submit/i })).toBeVisible();
   expect(new Set(environments)).toEqual(new Set(["production"]));
 
-  await page.getByLabel("API key").fill(`${productionKey}_2`);
+  await page.getByLabel("Mã API").fill(`${productionKey}_2`);
   await expect(confirm).not.toBeChecked();
   await expect(create).toBeDisabled();
 });

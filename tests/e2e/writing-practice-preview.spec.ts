@@ -108,21 +108,19 @@ test("all eight local previews work without a key or practice requests", async (
   });
   await page.goto("/app/demo/writing-practice");
   await waitForHydration(page);
-  const selector = page.getByLabel("Sample exercise type");
+  const selector = page.getByLabel("Dạng bài mẫu");
   const frame = page.frameLocator("iframe");
   await expect(selector).toHaveValue("multiple_choice_single");
   await expect(selector.locator("option:enabled")).toHaveCount(samples.length);
   // A first visit says why live exercises are unavailable.
+  await expect(page.getByRole("button", { name: /^Tạo bài “/ })).toBeDisabled();
+  await expect(page.getByText("Hãy nhập mã API ở trên trước.")).toHaveCount(2);
   await expect(
-    page.getByRole("button", { name: /^Create .* exercise$/ })
-  ).toBeDisabled();
-  await expect(page.getByText("Enter an API key above first.")).toHaveCount(2);
-  await expect(
-    page.getByRole("button", { name: "Create or reopen" })
+    page.getByRole("button", { name: "Tạo hoặc mở lại" })
   ).toBeHidden();
   await openSavedControls(page);
   await expect(
-    page.getByRole("button", { name: "Create or reopen" })
+    page.getByRole("button", { name: "Tạo hoặc mở lại" })
   ).toBeDisabled();
 
   // One visit exercises switching between samples as well as a fresh Retry.
@@ -151,8 +149,8 @@ async function openProductionExerciseFromPreview(page: Page) {
   const calls = watchPracticeRoutes(page);
   await page.goto("/app/demo/writing-practice");
   await waitForHydration(page);
-  await page.getByLabel("API key").fill(productionKey);
-  await page.getByLabel("Sample exercise type").selectOption("annotation");
+  await page.getByLabel("Mã API").fill(productionKey);
+  await page.getByLabel("Dạng bài mẫu").selectOption("annotation");
   await expect(page.locator("iframe")).toHaveAttribute(
     "src",
     /\/embed\/sandbox\//
@@ -160,11 +158,11 @@ async function openProductionExerciseFromPreview(page: Page) {
   await expect(
     page.frameLocator("iframe").locator(".annotation-text")
   ).toBeVisible();
-  await page.getByRole("checkbox", { name: /real charges/ }).check();
+  await page.getByRole("checkbox", { name: /phát sinh chi phí/ }).check();
   await openSavedControls(page);
   expect(calls).toEqual([]);
 
-  await page.getByRole("button", { name: "Create or reopen" }).click();
+  await page.getByRole("button", { name: "Tạo hoặc mở lại" }).click();
   await expect(page.locator("iframe")).toHaveAttribute(
     "src",
     /\/embed\/production\//
@@ -179,16 +177,16 @@ test("Production can preview in Sandbox and cancel replacing a live exercise", a
   const answer = frame.getByRole("textbox");
   await answer.fill("Keep this draft.");
   const calls = watchPracticeRoutes(page);
-  const selector = page.getByLabel("Sample exercise type");
+  const selector = page.getByLabel("Dạng bài mẫu");
   const dialog = page.getByRole("alertdialog");
   await selector.selectOption("short_writing");
-  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await dialog.getByRole("button", { name: "Hủy" }).click();
   await expect(selector).toBeFocused();
   await expect(selector).toHaveValue("");
   await expect(answer).toHaveValue("Keep this draft.");
 
   await selector.selectOption("short_writing");
-  await dialog.getByRole("button", { name: "Open sample" }).click();
+  await dialog.getByRole("button", { name: "Mở bài mẫu" }).click();
   await expect(page.locator("iframe")).toHaveAttribute(
     "src",
     /\/embed\/sandbox\//
@@ -201,8 +199,8 @@ test("Production can preview in Sandbox and cancel replacing a live exercise", a
   await expect(answer).toHaveValue("");
   expect(calls).toEqual([]);
 
-  await page.getByLabel("Exercise ID").fill(exerciseId);
-  await page.getByRole("button", { name: "Reopen by ID" }).click();
+  await page.getByLabel("Mã bài tập").fill(exerciseId);
+  await page.getByRole("button", { name: "Mở lại theo mã" }).click();
   await expect(
     frame.getByRole("heading", { name: "Write a short answer." })
   ).toBeVisible();
@@ -216,19 +214,19 @@ test("Production can preview in Sandbox and cancel replacing a live exercise", a
 async function checkClearingKey(page: Page) {
   const frame = page.frameLocator("iframe");
   const answer = frame.getByRole("textbox");
-  const key = page.getByLabel("API key");
+  const key = page.getByLabel("Mã API");
   const dialog = page.getByRole("alertdialog");
   await answer.fill("Reopened draft.");
   const calls = watchPracticeRoutes(page);
   await key.clear();
-  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await dialog.getByRole("button", { name: "Hủy" }).click();
   await expect(key).toBeFocused();
   await expect(key).toHaveValue(productionKey);
   await expect(answer).toHaveValue("Reopened draft.");
   await key.clear();
-  await dialog.getByRole("button", { name: "Open sample" }).click();
+  await dialog.getByRole("button", { name: "Mở bài mẫu" }).click();
   await expect(key).toHaveValue("");
-  await expect(page.getByLabel("Sample exercise type")).toHaveValue(
+  await expect(page.getByLabel("Dạng bài mẫu")).toHaveValue(
     "multiple_choice_single"
   );
   await expect(frame.getByRole("radio").first()).toBeVisible();
@@ -239,21 +237,21 @@ test("a delayed saved exercise cannot replace the selected preview", async ({
   page,
 }) => {
   await openDemo(page);
-  await page.getByRole("button", { name: "Create or reopen" }).click();
+  await page.getByRole("button", { name: "Tạo hoặc mở lại" }).click();
   await expect(page.getByRole("status")).toContainText(
-    `Exercise ready: ${exerciseId}`
+    `Mã bài tập: ${exerciseId}`
   );
   await page.reload();
   await waitForHydration(page);
   const saved = `**/app/api/demo/writing-practice/exercises/${exerciseId}`;
-  const selector = page.getByLabel("Sample exercise type");
+  const selector = page.getByLabel("Dạng bài mẫu");
   await page.route(saved, async (route) => {
     const response = await route.fetch();
     await selector.selectOption("gap_filling");
     await route.fulfill({ response });
   });
   const recovered = page.waitForResponse(saved);
-  await page.getByLabel("API key").fill(apiKey);
+  await page.getByLabel("Mã API").fill(apiKey);
   const response = await recovered;
   expect(response.ok()).toBe(true);
   await response.finished();
