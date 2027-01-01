@@ -320,3 +320,17 @@ test("a delayed saved exercise cannot replace the selected preview", async ({
   await expect(selector).toHaveValue("gap_filling");
   expect(calls).toEqual([]);
 });
+
+test("the demo catalog links to the Writing practice page", async ({
+  page,
+}) => {
+  await page.goto("/app/demo");
+  await page
+    .getByRole("listitem")
+    .filter({ has: page.getByRole("heading", { name: "Luyện tập Writing" }) })
+    .getByRole("link", { name: "Mở demo" })
+    .click();
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Luyện tập IELTS Writing" })
+  ).toBeVisible();
+});

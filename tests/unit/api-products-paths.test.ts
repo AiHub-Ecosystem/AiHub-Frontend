@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import openapiV2 from "@/data/aihub-contract/openapi-v2.json";
 import { API_CATEGORIES } from "@/data/api-products";
 
 /** EduAI phục vụ các endpoint công khai dưới tiền tố này; provider khác có tiền tố riêng. */
@@ -39,5 +40,15 @@ describe("Async grading catalog", () => {
       Object.keys(PRODUCT_DOCS["async-grading"].reference).sort()
     );
     for (const endpoint of endpoints) expect(endpoint.path).toMatch(/^\/v2\//);
+  });
+});
+
+describe("Writing practice catalog", () => {
+  it("lists only operations of the pinned v2 contract", () => {
+    const paths: Record<string, object> = openapiV2.paths;
+    const endpoints = endpointsFor("writing-practice");
+    expect(endpoints.length).toBeGreaterThan(0);
+    for (const { method, path } of endpoints)
+      expect(paths[path], path).toHaveProperty(method.toLowerCase());
   });
 });
