@@ -133,6 +133,16 @@ test("all eight local previews work without a key or practice requests", async (
         /\/embed\/sandbox\//
       );
       await expectSample(frame, sample);
+      // The frame is exactly as tall as its content, so it never scrolls.
+      await expect
+        .poll(() =>
+          page.locator("iframe").evaluate((element) => {
+            const { clientHeight, contentDocument } =
+              element as HTMLIFrameElement;
+            return contentDocument!.documentElement.scrollHeight - clientHeight;
+          })
+        )
+        .toBe(0);
       for (const text of ["First try", "Different answer"]) {
         await answerSample(frame, sample, text);
         await submitAndRetry(frame);
