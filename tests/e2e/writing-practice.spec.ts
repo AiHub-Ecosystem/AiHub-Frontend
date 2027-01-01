@@ -3,6 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { waitForHydration } from "./hydration";
 import {
   apiKey,
+  confirmLeaving,
   exerciseId,
   mockUrl,
   openDemo,
@@ -112,6 +113,7 @@ test("create, grade, submit, reload and reopen keep the BFF's own session and ke
   );
   await openSavedControls(page);
   await page.getByRole("button", { name: "Tạo hoặc mở lại" }).click();
+  await confirmLeaving(page, "Tạo bài");
   await expect(page.getByRole("status")).toContainText(
     `Mã bài tập: ${exerciseId}`
   );
@@ -143,6 +145,7 @@ test("every session exercise type runs through this site's own origin", async ({
     const id = exerciseId.replace(/0$/, String(index - 1));
     await page.getByLabel("Số thứ tự bài").fill(String(index));
     await page.getByRole("button", { name: "Tạo hoặc mở lại" }).click();
+    if (index > 1) await confirmLeaving(page, "Tạo bài");
     await expect(page.getByRole("status")).toContainText(`Mã bài tập: ${id}`);
     await expect(
       frame.getByRole("heading", { name: "Question 1", exact: true })
@@ -205,10 +208,7 @@ test("live exercise types create retained micro exercises independently from pre
     });
     await create.click();
     if (index > 0) {
-      await page
-        .getByRole("alertdialog")
-        .getByRole("button", { name: "Tạo bài" })
-        .click();
+      await confirmLeaving(page, "Tạo bài");
     }
     await expect(page.getByRole("status")).toContainText(microExerciseId);
     await expect(frame.locator(control).first()).toBeVisible();
@@ -282,6 +282,11 @@ test("a failed live create says so and keeps the open exercise", async ({
   await expect(heading).toBeFocused();
   await expect(status).toBeInViewport({ ratio: 1 });
   await expect(page.getByText("Bài thật", { exact: true })).toBeVisible();
+  // The sample list has no choice now, so the page names the open exercise.
+  await expect(heading.locator("..")).toContainText("Trắc nghiệm một đáp án");
+  await expect(
+    page.getByLabel("Dạng bài mẫu").locator("option:checked")
+  ).toHaveText("Chọn để chuyển sang bài mẫu");
   await choice.check();
 
   let fail = () => {};
@@ -298,23 +303,129 @@ test("a failed live create says so and keeps the open exercise", async ({
   );
   const before = calls.length;
   await create.click();
-  await page
-    .getByRole("alertdialog")
-    .getByRole("button", { name: "Tạo bài" })
-    .click();
+  await confirmLeaving(page, "Tạo bài");
   await expect(status).toContainText("Đang tạo bài…");
   await expect(status).toBeInViewport({ ratio: 1 });
   await expect(choice).toBeChecked();
 
   fail();
   await expect(status).toContainText(
-    "Không tạo được bài: AI_SERVICE_UNAVAILABLE"
+    "Không tạo được bài: Dịch vụ đang bận hoặc tạm gián đoạn. (AI_SERVICE_UNAVAILABLE)"
   );
   // The message shows beside the button, where the visitor still is.
   await expect(status).toBeInViewport({ ratio: 1 });
   await expect(choice).toBeChecked();
   // No recovery runs behind the message, so nothing can replace it.
   expect(calls.slice(before)).toHaveLength(1);
+});
+
+test("nothing closes a live exercise without asking", async ({ page }) => {
+  await openDemo(page);
+  await page.getByLabel("Dạng bài cần tạo").selectOption("short_writing");
+  await page.getByRole("button", { name: "Tạo bài “Viết ngắn”" }).click();
+  const answer = page.frameLocator("iframe").getByRole("textbox");
+  await answer.fill("Keep this draft.");
+  const user = page.getByLabel("Mã người dùng");
+  const userIdentity = await user.inputValue();
+  const dialog = page.getByRole("alertdialog");
+  await page.getByLabel("Mã bài tập").fill(exerciseId);
+
+  const calls = watchPracticeRoutes(page);
+  for (const leave of [
+    () => page.getByLabel("Mã API").press("x"),
+    () => user.press("x"),
+    () => page.getByRole("button", { name: "Tạo hoặc mở lại" }).click(),
+    () => page.getByRole("button", { name: "Mở lại theo mã" }).click(),
+  ]) {
+    await leave();
+    await dialog.getByRole("button", { name: "Hủy" }).click();
+    await expect(dialog).toBeHidden();
+    await expect(answer).toHaveValue("Keep this draft.");
+  }
+  await expect(page.getByLabel("Mã API")).toHaveValue(apiKey);
+  await expect(user).toHaveValue(userIdentity);
+  expect(calls).toEqual([]);
+
+  await user.press("x");
+  await confirmLeaving(page, "Đổi mã người dùng");
+  await expect(user).not.toHaveValue(userIdentity);
+  await expect(page.getByText("Bài mẫu", { exact: true })).toBeVisible();
+});
+
+test("an exercise being created cannot be dropped by another choice", async ({
+  page,
+}) => {
+  await openDemo(page);
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route(
+    "**/demo/writing-practice/micro-exercises",
+    async (route) => {
+      const response = await route.fetch();
+      await held;
+      await route.fulfill({ response });
+    }
+  );
+  await page.getByRole("button", { name: /^Tạo bài “/ }).click();
+  const choices = ["Dạng bài mẫu", "Mã API", "Mã người dùng"];
+  for (const label of choices)
+    await expect(page.getByLabel(label)).toBeDisabled();
+  release();
+  await expect(page.getByRole("status")).toContainText(microExerciseId);
+  for (const label of choices)
+    await expect(page.getByLabel(label)).toBeEnabled();
+});
+
+test("entering a key keeps the sample and asks for its session once", async ({
+  page,
+}) => {
+  await page.goto("/app/demo/writing-practice");
+  await waitForHydration(page);
+  const choice = page
+    .frameLocator("iframe")
+    .locator("input[type=radio]")
+    .nth(1);
+  await choice.check();
+  await expect(page.getByText("“Grade answer”")).toHaveCount(0);
+  const calls = watchPracticeRoutes(page);
+  await page.getByLabel("Mã API").pressSequentially(apiKey);
+  await expect.poll(() => calls.length).toBe(1);
+  await expect(choice).toBeChecked();
+  await page.getByLabel("Dạng bài mẫu").selectOption("short_writing");
+  await expect(page.getByText("“Grade answer”")).toBeVisible();
+});
+
+test("missing details and a lost connection are explained", async ({
+  page,
+}) => {
+  await openDemo(page);
+  const session = page.getByRole("button", { name: "Tạo hoặc mở lại" });
+  const create = page.getByRole("button", { name: /^Tạo bài “/ });
+  // The session has its own fixed plan, whatever the form above says.
+  await expect(
+    page.getByText(/Phiên này luôn dùng Task 2, chủ đề Environment/)
+  ).toBeVisible();
+  for (const index of ["", "0", "1.5"]) {
+    await page.getByLabel("Số thứ tự bài").fill(index);
+    await expect(session).toBeDisabled();
+  }
+  await page.getByLabel("Số thứ tự bài").fill("2");
+  await expect(session).toBeEnabled();
+
+  const user = page.getByLabel("Mã người dùng");
+  for (const identity of ["", "học viên"]) {
+    await user.fill(identity);
+    await expect(create).toBeDisabled();
+    await expect(create).toHaveAccessibleDescription(/Hãy nhập mã người dùng/);
+  }
+  await user.fill("learner-1");
+  await page.route("**/demo/writing-practice/micro-exercises", (route) =>
+    route.abort()
+  );
+  await create.click();
+  await expect(page.getByRole("status")).toHaveText(
+    "Không tạo được bài: Không gửi được yêu cầu. Hãy kiểm tra kết nối mạng. (NETWORK_ERROR) Bạn có thể thử lại."
+  );
 });
 
 test("a standalone Long Writing exercise is created, graded, submitted and reopened", async ({
@@ -476,21 +587,26 @@ test("a Production key sends nothing until its charges are confirmed", async ({
       environments.push(item.headers()["x-demo-environment"]);
   });
   await page.getByLabel("Mã API").fill(productionKey);
+  await confirmLeaving(page, "Đổi mã API");
   await expect(
     page.getByText("Hãy xác nhận chi phí Production").first()
   ).toBeVisible();
-  await expect(page.locator("iframe")).toHaveCount(0);
+  // The Sandbox exercise closes, and a local sample takes its place.
+  await expect(frame.locator("input[type=radio]").first()).toBeVisible();
   await expect(create).toBeDisabled();
   expect(environments).toEqual([]);
 
   await confirm.check();
   // The Sandbox exercise must not come back under the Production key.
-  await expect(frame.getByText("Waiting for the practice item")).toBeVisible();
+  await expect.poll(() => environments.length).toBe(1);
+  await expect(frame.locator("input[type=radio]").first()).toBeVisible();
   await create.click();
+  await expect(page.getByText("Bài thật", { exact: true })).toBeVisible();
   await expect(frame.getByRole("button", { name: /submit/i })).toBeVisible();
   expect(new Set(environments)).toEqual(new Set(["production"]));
 
   await page.getByLabel("Mã API").fill(`${productionKey}_2`);
+  await confirmLeaving(page, "Đổi mã API");
   await expect(confirm).not.toBeChecked();
   await expect(create).toBeDisabled();
 });

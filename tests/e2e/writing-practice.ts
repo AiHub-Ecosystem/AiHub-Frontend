@@ -32,6 +32,14 @@ export async function openSavedControls(page: Page) {
   await page.getByText("Mở phiên luyện tập hoặc bài đã lưu").click();
 }
 
+/** Leaving an open live exercise always asks first. */
+export async function confirmLeaving(page: Page, button: string) {
+  await page
+    .getByRole("alertdialog")
+    .getByRole("button", { name: button, exact: true })
+    .click();
+}
+
 export async function practiceRequests(request: APIRequestContext) {
   const response = await request.get(`${mockUrl}/__test__/practice/requests`);
   return ((await response.json()) as { requests: PracticeRequest[] }).requests;
