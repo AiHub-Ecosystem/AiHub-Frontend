@@ -93,6 +93,57 @@ async function submitAndRetry(frame: FrameLocator) {
   await expect(frame.locator(".feedback")).toHaveCount(0);
 }
 
+function frameSize(page: Page) {
+  return page.locator("iframe").evaluate((element) => {
+    const { clientHeight, contentDocument } = element as HTMLIFrameElement;
+    const { scrollHeight, scrollTop } = contentDocument!.documentElement;
+    return {
+      height: clientHeight,
+      hidden: scrollHeight - clientHeight,
+      scrollTop,
+      atLimit: Math.abs(clientHeight - window.innerHeight * 0.8) <= 1,
+    };
+  });
+}
+
+test("a long exercise scrolls inside its frame, and on a phone with the page", async ({
+  page,
+}) => {
+  await page.goto("/app/demo/writing-practice");
+  await waitForHydration(page);
+  const selector = page.getByLabel("Dạng bài mẫu");
+  const frame = page.frameLocator("iframe");
+  const answer = frame.locator("textarea[maxlength='4000']");
+  const submit = frame.getByRole("button", { name: "Submit attempt" });
+  await selector.selectOption("long_writing");
+  await expect(answer).toBeVisible();
+  await expect.poll(async () => (await frameSize(page)).atLimit).toBe(true);
+  expect((await frameSize(page)).hidden).toBeGreaterThan(0);
+
+  // The result shows at the top of the exercise, far from the button.
+  await submit.scrollIntoViewIfNeeded();
+  expect((await frameSize(page)).scrollTop).toBeGreaterThan(0);
+  await submit.click();
+  await expect.soft(frame.getByRole("status")).toBeInViewport();
+
+  // The next exercise starts at its top, in a frame that fits it again.
+  await frame.getByRole("button", { name: "Retry" }).scrollIntoViewIfNeeded();
+  await selector.selectOption("gap_filling");
+  await expect(frame.locator("input[type=text]")).toBeVisible();
+  await expect.soft
+    .poll(async () => {
+      const { hidden, scrollTop, atLimit } = await frameSize(page);
+      return { hidden, scrollTop, atLimit };
+    })
+    .toEqual({ hidden: 0, scrollTop: 0, atLimit: false });
+
+  await page.setViewportSize({ width: 390, height: 720 });
+  await selector.selectOption("long_writing");
+  await expect(answer).toBeVisible();
+  await expect.poll(async () => (await frameSize(page)).hidden).toBe(0);
+  expect((await frameSize(page)).height).toBeGreaterThan(720);
+});
+
 test("all eight local previews work without a key or practice requests", async ({
   page,
   request,
@@ -133,16 +184,13 @@ test("all eight local previews work without a key or practice requests", async (
         /\/embed\/sandbox\//
       );
       await expectSample(frame, sample);
-      // The frame is exactly as tall as its content, so it never scrolls.
+      // The frame is as tall as its content, and scrolls only at its limit.
       await expect
-        .poll(() =>
-          page.locator("iframe").evaluate((element) => {
-            const { clientHeight, contentDocument } =
-              element as HTMLIFrameElement;
-            return contentDocument!.documentElement.scrollHeight - clientHeight;
-          })
-        )
-        .toBe(0);
+        .poll(async () => {
+          const { hidden, atLimit } = await frameSize(page);
+          return hidden === 0 || atLimit;
+        })
+        .toBe(true);
       for (const text of ["First try", "Different answer"]) {
         await answerSample(frame, sample, text);
         await submitAndRetry(frame);

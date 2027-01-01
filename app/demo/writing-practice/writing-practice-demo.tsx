@@ -265,6 +265,13 @@ function StatusLine({ text }: { readonly text: string }) {
   );
 }
 
+const FRAME_START_HEIGHT = 480;
+
+/** A long exercise scrolls inside its frame, which shares this origin. */
+function scrollFrameToTop(element: HTMLIFrameElement | null) {
+  element?.contentWindow?.scrollTo(0, 0);
+}
+
 function resizeFrame(
   element: HTMLIFrameElement | null,
   payload: Record<string, unknown>
@@ -404,6 +411,9 @@ export function WritingPracticeDemo({
       : opened && initPayload(opened);
     if (!payload) return;
     revision.current += 1;
+    // The frame never reports less than its own height, so reset it first.
+    resizeFrame(frame.current, { height: FRAME_START_HEIGHT });
+    scrollFrameToTop(frame.current);
     post("init", payload);
   });
 
@@ -508,6 +518,8 @@ export function WritingPracticeDemo({
           });
         }
         post(resultType, formatPracticeResult(isGrade, data), messageId);
+        // The attempt result shows above the first question.
+        if (!isGrade) scrollFrameToTop(frame.current);
         setStatus(isGrade ? "Đã chấm điểm." : "Đã lưu lượt làm bài.");
       } catch (error) {
         if (!isCurrent()) return;
@@ -524,6 +536,7 @@ export function WritingPracticeDemo({
         isGrade ? MOCK_GRADE : MOCK_SUBMISSION,
         messageId
       );
+      if (!isGrade) scrollFrameToTop(frame.current);
     }
 
     function onMessage(event: MessageEvent) {
@@ -766,7 +779,7 @@ export function WritingPracticeDemo({
                 // bundle is trusted like the site's own scripts (ADR-0028).
                 sandbox="allow-scripts allow-same-origin"
                 className="writing-practice-frame"
-                style={{ height: 480 }}
+                style={{ height: FRAME_START_HEIGHT }}
               />
             )}
           </section>
