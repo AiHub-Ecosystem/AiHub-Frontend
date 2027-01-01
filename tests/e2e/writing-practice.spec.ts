@@ -14,6 +14,7 @@ import {
 const appUrl = "http://127.0.0.1:3100";
 const secondAppUrl = "http://127.0.0.1:3105";
 const longExerciseId = "323e4567-e89b-42d3-a456-426614174000";
+const microExerciseId = "423e4567-e89b-42d3-a456-426614174000";
 
 /**
  * Records every URL the browser requests, the frame's included, and every BFF
@@ -167,6 +168,101 @@ test("every session exercise type runs through this site's own origin", async ({
   await browser.expectPrivate();
 });
 
+test("live exercise types create retained micro exercises independently from preview", async ({
+  page,
+  request,
+}) => {
+  const browser = watchBrowser(page);
+  const samples = [
+    [
+      "multiple_choice_single",
+      "Multiple choice (one answer)",
+      "input[type=radio]",
+    ],
+    [
+      "multiple_choice_multiple",
+      "Multiple choice (several answers)",
+      "input[type=checkbox]",
+    ],
+    ["choose_from_list", "Choose from a list", "[role=combobox]"],
+    ["gap_filling", "Gap filling", "input[type=text]"],
+    ["annotation", "Annotation", ".annotation-text button"],
+    ["reorder", "Reorder", ".reorder-pool-source button"],
+    ["short_writing", "Short Writing", "textarea[maxlength='1500']"],
+  ] as const;
+  await openDemo(page);
+  await page.getByLabel("Preview exercise type").selectOption("long_writing");
+  const liveType = page.getByLabel("Live exercise type");
+  await expect(liveType.locator("option:enabled")).toHaveCount(8);
+  await expect(page.getByText("Errors to practise")).toHaveCount(0);
+  await liveType.selectOption("long_writing");
+  await expect(page.getByText("Errors to practise")).toBeVisible();
+  await liveType.selectOption("multiple_choice_single");
+  await expect(page.getByLabel("Preview exercise type")).toHaveValue(
+    "long_writing"
+  );
+
+  const before = (await practiceRequests(request)).length;
+  const frame = page.frameLocator("iframe");
+  for (const [index, [type, label, control]] of samples.entries()) {
+    await liveType.selectOption(type);
+    const create = page.getByRole("button", {
+      name: `Create ${label} exercise`,
+    });
+    await create.click();
+    if (index > 0) {
+      await page
+        .getByRole("alertdialog")
+        .getByRole("button", { name: "Create exercise" })
+        .click();
+    }
+    await expect(page.getByRole("status")).toContainText(microExerciseId);
+    await expect(frame.locator(control).first()).toBeVisible();
+  }
+
+  const sent = (await practiceRequests(request)).slice(before);
+  const creates = sent.filter(
+    (item) =>
+      item.method === "POST" && item.path.endsWith("/micro-exercises/retained")
+  );
+  expect(creates).toHaveLength(samples.length);
+  expect(creates.map((item) => item.body?.exercise_type)).toEqual(
+    samples.map(([type]) => type)
+  );
+  expect(new Set(creates.map((item) => item.idempotencyKey)).size).toBe(
+    samples.length
+  );
+
+  const answer = frame.getByRole("textbox", { name: "Answer for question 1" });
+  await answer.fill("A concise practice answer.");
+  await frame.getByRole("button", { name: "Grade answer" }).click();
+  await expect(frame.getByRole("status")).toContainText("Score: 9");
+  await frame.getByRole("button", { name: "Submit attempt" }).click();
+  await expect(frame.getByRole("status")).toContainText(
+    "Your writing scored 9/10"
+  );
+
+  await page.reload();
+  await waitForHydration(page);
+  await page.getByLabel("API key").fill(apiKey);
+  await expect(page.getByRole("status")).toContainText(
+    `Reopened ${microExerciseId}.`
+  );
+  await expect(
+    frame.getByRole("region", { name: "Attempt history" })
+  ).toHaveCount(0);
+  const reopenedPaths = (await practiceRequests(request)).map(
+    (item) => item.path
+  );
+  expect(reopenedPaths).toContain(
+    `/v2/ielts/writing/micro-exercises/${microExerciseId}`
+  );
+  expect(reopenedPaths).toContain(
+    `/v2/ielts/writing/practice-exercises/${microExerciseId}/attempts`
+  );
+  await browser.expectPrivate();
+});
+
 test("a standalone Long Writing exercise is created, graded, submitted and reopened", async ({
   page,
   request,
@@ -174,7 +270,7 @@ test("a standalone Long Writing exercise is created, graded, submitted and reope
 }) => {
   const browser = watchBrowser(page);
   await openDemo(page);
-  await page.getByLabel("Preview exercise type").selectOption("long_writing");
+  await page.getByLabel("Live exercise type").selectOption("long_writing");
   const before = (await practiceRequests(request)).length;
 
   await page.getByLabel("Writing task").selectOption("1");
@@ -283,6 +379,7 @@ test("an unavailable Production embed keeps live controls disabled", async ({
 }) => {
   await openDemo(page, secondAppUrl);
   await page.getByLabel("Preview exercise type").selectOption("long_writing");
+  await page.getByLabel("Live exercise type").selectOption("long_writing");
   const create = page.getByRole("button", {
     name: "Create Long Writing exercise",
   });

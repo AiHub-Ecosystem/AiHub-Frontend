@@ -39,6 +39,7 @@ import {
   previewPayload,
   type Preview,
 } from "./previews";
+import type { ExerciseType } from "@/embed/writing-micro/src/types";
 
 interface StrippedExercise {
   readonly meta: {
@@ -72,7 +73,12 @@ interface OpenExercise {
 
 type LeaveExerciseTransition =
   | { readonly kind: "select-preview"; readonly preview: Preview }
-  | { readonly kind: "clear-key" };
+  | { readonly kind: "clear-key" }
+  | {
+      readonly kind: "create-live";
+      readonly path: string;
+      readonly body: Record<string, unknown>;
+    };
 type PracticeRequestType = "grade.request" | "attempt.submit.request";
 
 interface PracticeRequest {
@@ -285,7 +291,6 @@ export function WritingPracticeDemo({
   // An explicit preview stays local even when the visitor enters a Production key.
   const defaultPreview = hasKey ? null : PREVIEWS[0];
   const preview = selection && "type" in selection ? selection : defaultPreview;
-  const showLongWritingForm = preview?.type === "long_writing";
   const opened =
     selection &&
     "exercise" in selection &&
@@ -309,6 +314,12 @@ export function WritingPracticeDemo({
   );
   const [exerciseIndex, setExerciseIndex] = useState(1);
   const [writingTask, setWritingTask] = useState<WritingTask>(2);
+  const [liveExerciseType, setLiveExerciseType] = useState<ExerciseType>(
+    "multiple_choice_single"
+  );
+  const [microErrorCode, setMicroErrorCode] = useState(
+    LONG_WRITING_EXERCISES[2].errors[0]!.errorCode
+  );
   const [errorCodes, setErrorCodes] = useState<readonly string[]>([]);
   const [reopenId, setReopenId] = useState("");
   const [creating, setCreating] = useState(false);
@@ -375,8 +386,11 @@ export function WritingPracticeDemo({
     if (transition.kind === "clear-key") {
       setApiKey("");
       setSelection(null);
-    } else {
+    } else if (transition.kind === "select-preview") {
       setSelection(transition.preview);
+    } else {
+      setSelection(null);
+      void create(transition.path, transition.body);
     }
     setStatus("");
     setPendingTransition(null);
@@ -403,12 +417,17 @@ export function WritingPracticeDemo({
       });
       if (!data || version !== loadVersion.current) return;
       const attempts = Array.isArray(data["attempts"]) ? data["attempts"] : [];
+      const exercise = data["exercise"] as StrippedExercise;
       setSelection({
         generation: state.generation,
-        exercise: data["exercise"] as StrippedExercise,
+        exercise,
         attempts: attempts.map(summarizeAttempt),
       });
-      setStatus(`Reopened ${exerciseId} (${attempts.length} attempts).`);
+      setStatus(
+        exercise.meta.type === "long_writing"
+          ? `Reopened ${exerciseId} (${attempts.length} attempts).`
+          : `Reopened ${exerciseId}.`
+      );
     },
     [state.generation]
   );
@@ -523,7 +542,7 @@ export function WritingPracticeDemo({
   // Reload recovery: replay pending operations, then reopen the stored
   // exercise; the session UUID and keys live on the BFF, not here.
   useEffect(() => {
-    if (!canPractise || preview || opened || !userIdentity) return;
+    if (!canPractise || preview || opened || creating || !userIdentity) return;
     const version = loadVersion.current;
     let cancelled = false;
     (async () => {
@@ -548,7 +567,7 @@ export function WritingPracticeDemo({
     return () => {
       cancelled = true;
     };
-  }, [canPractise, preview, opened, apiKey, userIdentity, reopen]);
+  }, [canPractise, preview, opened, creating, apiKey, userIdentity, reopen]);
 
   async function create(path: string, body: Record<string, unknown>) {
     const version = ++loadVersion.current;
@@ -568,12 +587,34 @@ export function WritingPracticeDemo({
     }
   }
 
+  function requestLiveCreate(
+    path: string,
+    body: Record<string, unknown>,
+    trigger: HTMLElement
+  ) {
+    requestTransition({ kind: "create-live", path, body }, trigger);
+  }
+
   const longErrors = LONG_WRITING_EXERCISES[writingTask].errors;
+  const selectedMicroError = longErrors.find(
+    (error) => error.errorCode === microErrorCode
+  );
   const canCreateLong =
     canPractise &&
     !creating &&
+    liveExerciseType === "long_writing" &&
     errorCodes.length >= LONG_WRITING_ERROR_LIMITS.min &&
     errorCodes.length <= LONG_WRITING_ERROR_LIMITS.max;
+  const canCreateMicro =
+    canPractise &&
+    !creating &&
+    liveExerciseType !== "long_writing" &&
+    selectedMicroError !== undefined;
+  const liveTypeLabel =
+    liveExerciseType === "long_writing"
+      ? "Long Writing"
+      : (PREVIEWS.find(({ type }) => type === liveExerciseType)?.label ??
+        liveExerciseType);
 
   return (
     <div className="aihub">
@@ -612,11 +653,23 @@ export function WritingPracticeDemo({
                 if (!open) setPendingTransition(null);
               }}
               returnFocusRef={transitionTrigger}
-              title="Replace the current exercise with a preview?"
+              title={
+                pendingTransition?.kind === "create-live"
+                  ? "Replace the current exercise with a live exercise?"
+                  : "Replace the current exercise with a preview?"
+              }
               body="You will lose unsaved answers. You can reopen the saved exercise and its attempts with your API key."
               cancelLabel="Cancel"
-              confirmLabel="Open preview"
-              pendingLabel="Opening…"
+              confirmLabel={
+                pendingTransition?.kind === "create-live"
+                  ? "Create exercise"
+                  : "Open preview"
+              }
+              pendingLabel={
+                pendingTransition?.kind === "create-live"
+                  ? "Creating…"
+                  : "Opening…"
+              }
               onConfirm={() => {
                 if (pendingTransition) applyTransition(pendingTransition);
               }}
@@ -659,9 +712,9 @@ export function WritingPracticeDemo({
               Live exercises
             </h2>
             <p className="aihub-sublabel writing-practice-intro">
-              Use an API key to create, open, or resume live exercises. Select
-              Long Writing in the preview menu above to show its creation form.
-              The iframe never receives the key, answer keys or rubrics.
+              Choose a live exercise type here, independently from the sample
+              preview. The iframe never receives the key, answer keys or
+              rubrics.
             </p>
             <div className="aihub-fieldset">
               <label className="aihub-fieldset-label" htmlFor="wp-api-key">
@@ -721,31 +774,57 @@ export function WritingPracticeDemo({
             </div>
 
             <div className="writing-practice-action-grid aihub-grid">
-              {showLongWritingForm && (
-                <section
-                  className="writing-practice-action-card aihub-card"
-                  aria-labelledby="wp-create-heading"
-                >
-                  <h3 id="wp-create-heading" className="aihub-card-name">
-                    Create a Long Writing exercise
-                  </h3>
-                  <div className="aihub-fieldset">
-                    <label className="aihub-fieldset-label" htmlFor="wp-task">
-                      Writing task
-                    </label>
-                    <select
-                      id="wp-task"
-                      className="aihub-select"
-                      value={writingTask}
-                      onChange={(event) => {
-                        setWritingTask(event.target.value === "1" ? 1 : 2);
-                        setErrorCodes([]);
-                      }}
-                    >
-                      <option value={1}>Task 1</option>
-                      <option value={2}>Task 2</option>
-                    </select>
-                  </div>
+              <section
+                className="writing-practice-action-card aihub-card"
+                aria-labelledby="wp-create-heading"
+              >
+                <h3 id="wp-create-heading" className="aihub-card-name">
+                  Create a live exercise
+                </h3>
+                <div className="aihub-fieldset">
+                  <label
+                    className="aihub-fieldset-label"
+                    htmlFor="wp-live-type"
+                  >
+                    Live exercise type
+                  </label>
+                  <select
+                    id="wp-live-type"
+                    className="aihub-select"
+                    value={liveExerciseType}
+                    onChange={(event) =>
+                      setLiveExerciseType(event.target.value as ExerciseType)
+                    }
+                  >
+                    {PREVIEWS.map(({ type, label }) => (
+                      <option key={type} value={type}>
+                        {type === "long_writing" ? "Long Writing" : label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="aihub-fieldset">
+                  <label className="aihub-fieldset-label" htmlFor="wp-task">
+                    Writing task
+                  </label>
+                  <select
+                    id="wp-task"
+                    className="aihub-select"
+                    value={writingTask}
+                    onChange={(event) => {
+                      const task = event.target.value === "1" ? 1 : 2;
+                      setWritingTask(task);
+                      setErrorCodes([]);
+                      setMicroErrorCode(
+                        LONG_WRITING_EXERCISES[task].errors[0]!.errorCode
+                      );
+                    }}
+                  >
+                    <option value={1}>Task 1</option>
+                    <option value={2}>Task 2</option>
+                  </select>
+                </div>
+                {liveExerciseType === "long_writing" ? (
                   <fieldset className="aihub-fieldset">
                     <legend className="aihub-fieldset-label">
                       Errors to practise{" "}
@@ -775,21 +854,57 @@ export function WritingPracticeDemo({
                       ))}
                     </div>
                   </fieldset>
-                  <button
-                    type="button"
-                    className="aihub-btn aihub-btn--accent"
-                    disabled={!canCreateLong}
-                    onClick={() =>
-                      create("long-writing-exercises", {
-                        writingTask,
-                        errorCodes,
-                      })
-                    }
-                  >
-                    Create Long Writing exercise
-                  </button>
-                </section>
-              )}
+                ) : (
+                  <div className="aihub-fieldset">
+                    <label className="aihub-fieldset-label" htmlFor="wp-error">
+                      Error pattern
+                    </label>
+                    <select
+                      id="wp-error"
+                      className="aihub-select"
+                      value={selectedMicroError?.errorCode ?? ""}
+                      onChange={(event) =>
+                        setMicroErrorCode(event.target.value)
+                      }
+                    >
+                      {longErrors.map((error) => (
+                        <option key={error.errorCode} value={error.errorCode}>
+                          {error.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+                <button
+                  type="button"
+                  className="aihub-btn aihub-btn--accent"
+                  disabled={
+                    liveExerciseType === "long_writing"
+                      ? !canCreateLong
+                      : !canCreateMicro
+                  }
+                  onClick={(event) =>
+                    liveExerciseType === "long_writing"
+                      ? requestLiveCreate(
+                          "long-writing-exercises",
+                          { writingTask, errorCodes },
+                          event.currentTarget
+                        )
+                      : selectedMicroError &&
+                        requestLiveCreate(
+                          "micro-exercises",
+                          {
+                            exerciseType: liveExerciseType,
+                            writingTask,
+                            errorCode: selectedMicroError.errorCode,
+                          },
+                          event.currentTarget
+                        )
+                  }
+                >
+                  Create {liveTypeLabel} exercise
+                </button>
+              </section>
 
               <section
                 className="writing-practice-action-card aihub-card"

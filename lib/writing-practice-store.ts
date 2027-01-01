@@ -14,7 +14,8 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 
 export const WRITING_PRACTICE_COOKIE = "__Secure-aihub_writing_practice";
 
-export type PendingKind = "create" | "create_long" | "grade" | "attempt";
+export type PendingKind =
+  "create" | "create_long" | "create_micro" | "grade" | "attempt";
 
 export interface PendingOperation {
   readonly kind: PendingKind;

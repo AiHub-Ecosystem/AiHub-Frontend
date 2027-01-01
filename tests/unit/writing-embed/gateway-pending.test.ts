@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   createLongWritingExercise,
   createOrReopenPracticeExercise,
+  createStandaloneMicroExercise,
   gradePracticeQuestion,
   parseGradeQuestionBody,
   parseSubmitAttemptBody,
@@ -230,6 +231,130 @@ describe("create retry", () => {
     // Same index, different content: a second dispatch, not a stale replay.
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(listPending(session)).toHaveLength(2);
+  });
+});
+
+describe("retained standalone micro creation", () => {
+  const microId = "423e4567-e89b-42d3-a456-426614174000";
+  const body = {
+    exerciseType: "gap_filling",
+    writingTask: 1,
+    errorCode: "LR03",
+  };
+  const response = {
+    meta: {
+      id: "provider-1",
+      type: "gap_filling",
+      exercise_id: microId,
+      instruction: "Fill the gap.",
+      topic: "Telecommunications",
+    },
+    exercise: [
+      {
+        questions_no: 1,
+        question_text: "Mobile calls grew ___ 2010.",
+        question_image: null,
+        correct: "in",
+        explanation: "HIDDEN",
+      },
+    ],
+  };
+
+  it("sends one selected micro type and returns only learner-facing fields", async () => {
+    fetchMock.mockImplementation(async () =>
+      jsonResponse(200, { data: response })
+    );
+    const created = await createStandaloneMicroExercise(
+      request(),
+      session,
+      body
+    );
+    const [, url, init] = fetchMock.mock.calls[0]!;
+    expect(String(url)).toBe(
+      "https://sandbox.aihubproduction.com/v2/ielts/writing/micro-exercises/retained"
+    );
+    expect(JSON.parse(String((init as RequestInit).body))).toMatchObject({
+      topic: "Telecommunications",
+      writing_task: 1,
+      error_code: "LR03",
+      exercise_type: "gap_filling",
+      question_type: "bar_chart",
+      comments: [
+        {
+          quote: "Mobile calls did a dramatic growth.",
+          explanation: "The collocation is 'experienced dramatic growth'.",
+        },
+      ],
+    });
+    expect(created.meta).toMatchObject({
+      type: "gap_filling",
+      exercise_id: microId,
+    });
+    expect(JSON.stringify(created)).not.toContain("HIDDEN");
+    expect(session.exerciseType).toBe("gap_filling");
+    expect(
+      new Headers((init as RequestInit).headers).get("Idempotency-Key")
+    ).toBeTruthy();
+  });
+
+  it.each([
+    [
+      "the provider-selected long type",
+      { ...body, exerciseType: "long_writing" },
+    ],
+    ["an unknown type", { ...body, exerciseType: "unknown" }],
+    ["a Task 2 error in Task 1", { ...body, errorCode: "TR05" }],
+  ])("rejects %s without dispatch", async (_label, invalid) => {
+    await expect(
+      createStandaloneMicroExercise(request(), session, invalid)
+    ).rejects.toMatchObject({ code: "INVALID_REQUEST" });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("replays an unfinished create on the retained route with the same key", async () => {
+    fetchMock.mockImplementationOnce(async () =>
+      jsonResponse(502, { error: { code: "AI_SERVICE_ERROR" } })
+    );
+    await expect(
+      createStandaloneMicroExercise(request(), session, body)
+    ).rejects.toMatchObject({ code: "AI_SERVICE_ERROR" });
+    const firstKey = new Headers(fetchMock.mock.calls[0]![2]?.headers).get(
+      "Idempotency-Key"
+    );
+    fetchMock.mockImplementation(async () =>
+      jsonResponse(200, { data: response })
+    );
+    const replayed = await replayPendingOperations(request(), session);
+    expect(replayed).toMatchObject([{ kind: "create_micro", ok: true }]);
+    expect(String(fetchMock.mock.calls[1]![1])).toContain(
+      "/v2/ielts/writing/micro-exercises/retained"
+    );
+    expect(
+      new Headers(fetchMock.mock.calls[1]![2]?.headers).get("Idempotency-Key")
+    ).toBe(firstKey);
+  });
+
+  it("reopens through the dedicated reader after the session reader returns 404", async () => {
+    fetchMock.mockImplementation(async (_headers, input) => {
+      const url = String(input);
+      if (url.endsWith(`/micro-exercises/${microId}`))
+        return jsonResponse(200, { data: response });
+      if (url.includes(`/practice-exercises/${microId}/attempts`))
+        return jsonResponse(200, {
+          data: { attempts: [], next_cursor: null },
+        });
+      return jsonResponse(404, { error: { code: "NOT_FOUND" } });
+    });
+    const reopened = await reopenPracticeExercise(request(), session, microId);
+    expect(reopened.exercise.meta).toMatchObject({
+      type: "gap_filling",
+      exercise_id: microId,
+    });
+    expect(fetchMock.mock.calls.map(([, url]) => String(url))).toEqual([
+      `https://sandbox.aihubproduction.com/v2/ielts/writing/practice-exercises/${microId}`,
+      `https://sandbox.aihubproduction.com/v2/ielts/writing/micro-exercises/${microId}`,
+      `https://sandbox.aihubproduction.com/v2/ielts/writing/practice-exercises/${microId}/attempts?limit=200`,
+    ]);
   });
 });
 

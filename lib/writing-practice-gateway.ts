@@ -15,6 +15,7 @@ import {
   LONG_WRITING_ERROR_LIMITS,
   LONG_WRITING_EXERCISES,
 } from "@/data/writing-long-exercise";
+import type { ExerciseType } from "@/embed/writing-micro/src/types";
 import {
   isProxiedImageUrl,
   practiceImagePath,
@@ -58,6 +59,15 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** The create operation's own budget leaves time to relay its answer. */
 const CREATE_DEADLINE_MS = 45_000;
 const RETRY_BACKOFF_MS = 1_000;
+const MICRO_EXERCISE_TYPES = [
+  "multiple_choice_single",
+  "multiple_choice_multiple",
+  "choose_from_list",
+  "gap_filling",
+  "annotation",
+  "reorder",
+  "short_writing",
+] as const satisfies readonly Exclude<ExerciseType, "long_writing">[];
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -334,6 +344,8 @@ function operationPath(session: PracticeSession, operation: PendingOperation) {
       return `/v2/ielts/writing/practice-sessions/${session.sessionId}/micro-exercises`;
     case "create_long":
       return "/v2/ielts/writing/long-writing-exercises";
+    case "create_micro":
+      return "/v2/ielts/writing/micro-exercises/retained";
     case "grade":
       return `${exercise}/grades`;
     case "attempt":
@@ -458,16 +470,79 @@ export async function createLongWritingExercise(
   return dispatchCreate(request, session, operation);
 }
 
+export function parseCreateStandaloneMicroExerciseBody(input: unknown) {
+  const exerciseType = isRecord(input) ? input["exerciseType"] : undefined;
+  const writingTask = isRecord(input) ? input["writingTask"] : undefined;
+  const errorCode = isRecord(input) ? input["errorCode"] : undefined;
+  if (
+    typeof exerciseType !== "string" ||
+    !MICRO_EXERCISE_TYPES.some((type) => type === exerciseType) ||
+    (writingTask !== 1 && writingTask !== 2) ||
+    typeof errorCode !== "string"
+  ) {
+    throw new PracticeBoundaryError("INVALID_REQUEST");
+  }
+  const source = LONG_WRITING_EXERCISES[writingTask];
+  const error = source.errors.find(
+    (candidate) => candidate.errorCode === errorCode
+  );
+  if (!error) throw new PracticeBoundaryError("INVALID_REQUEST");
+  return {
+    topic: source.topic,
+    writing_task: writingTask,
+    criterion: error.criterion,
+    error_code: error.errorCode,
+    exercise_type: exerciseType as Exclude<ExerciseType, "long_writing">,
+    prompt: source.prompt,
+    question_type: source.questionType,
+    ...(source.imageUrl === null ? {} : { image_url: source.imageUrl }),
+    comments: [{ quote: error.quote, explanation: error.explanation }],
+  };
+}
+
+export async function createStandaloneMicroExercise(
+  request: Request,
+  session: PracticeSession,
+  rawBody: unknown
+) {
+  const body = parseCreateStandaloneMicroExerciseBody(rawBody);
+  const slot = `create_micro:${bodyDigest(body)}`;
+  if (listPending(session).some((item) => item.slot === slot && item.result)) {
+    forgetPending(session, slot);
+  }
+  const operation = reservePending(session, {
+    kind: "create_micro",
+    slot,
+    key: randomUUID(),
+    exerciseId: "",
+    body,
+  });
+  return dispatchCreate(request, session, operation);
+}
+
 async function readPracticeExercise(request: Request, exerciseId: string) {
   const { apiKey, userIdentity, baseUrl } = credentials(request);
-  return upstream(
-    request,
-    baseUrl,
-    apiKey,
-    userIdentity,
-    `/v2/ielts/writing/practice-exercises/${exerciseId.toLowerCase()}`,
-    { method: "GET" }
-  );
+  try {
+    return await upstream(
+      request,
+      baseUrl,
+      apiKey,
+      userIdentity,
+      `/v2/ielts/writing/practice-exercises/${exerciseId.toLowerCase()}`,
+      { method: "GET" }
+    );
+  } catch (error) {
+    if (!(error instanceof PracticeUpstreamError) || error.status !== 404)
+      throw error;
+    return upstream(
+      request,
+      baseUrl,
+      apiKey,
+      userIdentity,
+      `/v2/ielts/writing/micro-exercises/${exerciseId.toLowerCase()}`,
+      { method: "GET" }
+    );
+  }
 }
 
 /** Reopens one stored exercise with its attempt history (ADR-0254 d10, d21). */
@@ -563,7 +638,11 @@ export async function replayPendingOperations(
         }
       );
       settlePending(session, operation.slot, data);
-      if (operation.kind === "create" || operation.kind === "create_long") {
+      if (
+        operation.kind === "create" ||
+        operation.kind === "create_long" ||
+        operation.kind === "create_micro"
+      ) {
         openExercise(session, data);
       }
       outcomes.push({ slot: operation.slot, kind: operation.kind, ok: true });
