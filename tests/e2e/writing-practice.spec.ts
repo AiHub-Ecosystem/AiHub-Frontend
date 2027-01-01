@@ -263,6 +263,53 @@ test("live exercise types create retained micro exercises independently from pre
   await browser.expectPrivate();
 });
 
+test("a failed live create says so and keeps the open exercise", async ({
+  page,
+}) => {
+  const calls = watchPracticeRoutes(page);
+  await openDemo(page);
+  const status = page.getByRole("status");
+  const create = page.getByRole("button", {
+    name: "Create Multiple choice (one answer) exercise",
+  });
+  const choice = page
+    .frameLocator("iframe")
+    .locator("input[type=radio]")
+    .first();
+  await create.click();
+  await expect(status).toContainText(microExerciseId);
+  await choice.check();
+
+  let fail = () => {};
+  const held = new Promise<void>((resolve) => (fail = resolve));
+  await page.route(
+    "**/demo/writing-practice/micro-exercises",
+    async (route) => {
+      await held;
+      await route.fulfill({
+        status: 503,
+        json: { error: { code: "AI_SERVICE_UNAVAILABLE", retryable: true } },
+      });
+    }
+  );
+  const before = calls.length;
+  await create.click();
+  await page
+    .getByRole("alertdialog")
+    .getByRole("button", { name: "Create exercise" })
+    .click();
+  await expect(status).toContainText("Creating…");
+  await expect(choice).toBeChecked();
+
+  fail();
+  await expect(status).toContainText(
+    "Exercise creation failed: AI_SERVICE_UNAVAILABLE"
+  );
+  await expect(choice).toBeChecked();
+  // No recovery runs behind the message, so nothing can replace it.
+  expect(calls.slice(before)).toHaveLength(1);
+});
+
 test("a standalone Long Writing exercise is created, graded, submitted and reopened", async ({
   page,
   request,

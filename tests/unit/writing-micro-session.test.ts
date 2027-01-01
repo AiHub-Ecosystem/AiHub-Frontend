@@ -265,6 +265,10 @@ describe("standalone Long Writing", () => {
     ["no exercise id", { exercise_id: undefined }],
     ["a malformed history", { attempts: [{ status: "verified" }] }],
     ["a history that is not a list", { attempts: {} }],
+    [
+      "a session exercise type",
+      { meta: { type: "short_writing", instruction: "Write." } },
+    ],
   ])("drops an init with %s", (_label, change) => {
     const { session, histories } = open({ ...init, ...change });
     expect(session.currentRevision).toBe(0);

@@ -383,17 +383,17 @@ export function WritingPracticeDemo({
 
   function applyTransition(transition: LeaveExerciseTransition) {
     loadVersion.current += 1;
+    setStatus("");
+    setPendingTransition(null);
     if (transition.kind === "clear-key") {
       setApiKey("");
       setSelection(null);
     } else if (transition.kind === "select-preview") {
       setSelection(transition.preview);
     } else {
-      setSelection(null);
+      // The open exercise stays until its replacement exists.
       void create(transition.path, transition.body);
     }
-    setStatus("");
-    setPendingTransition(null);
   }
 
   function requestTransition(
@@ -542,7 +542,7 @@ export function WritingPracticeDemo({
   // Reload recovery: replay pending operations, then reopen the stored
   // exercise; the session UUID and keys live on the BFF, not here.
   useEffect(() => {
-    if (!canPractise || preview || opened || creating || !userIdentity) return;
+    if (!canPractise || preview || opened || !userIdentity) return;
     const version = loadVersion.current;
     let cancelled = false;
     (async () => {
@@ -567,7 +567,7 @@ export function WritingPracticeDemo({
     return () => {
       cancelled = true;
     };
-  }, [canPractise, preview, opened, creating, apiKey, userIdentity, reopen]);
+  }, [canPractise, preview, opened, apiKey, userIdentity, reopen]);
 
   async function create(path: string, body: Record<string, unknown>) {
     const version = ++loadVersion.current;
