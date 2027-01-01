@@ -37,14 +37,14 @@ export const LONG_WRITING_EXERCISES: Record<
       {
         criterion: "lexical_resource",
         errorCode: "LR03",
-        label: "Word choice",
+        label: "Chọn từ chưa phù hợp",
         quote: "Mobile calls did a dramatic growth.",
         explanation: "The collocation is 'experienced dramatic growth'.",
       },
       {
         criterion: "lexical_resource",
         errorCode: "LR07",
-        label: "Redundancy and wordiness",
+        label: "Dùng từ thừa, lặp ý",
         quote: "throughout the entire whole period",
         explanation:
           "The words repeat one idea; 'throughout the period' is enough.",
@@ -52,7 +52,7 @@ export const LONG_WRITING_EXERCISES: Record<
       {
         criterion: "grammar_range_accuracy",
         errorCode: "GRA02",
-        label: "Subject-verb agreement",
+        label: "Chủ ngữ và động từ không hòa hợp",
         quote: "The number of local calls were falling after 1999.",
         explanation: "The singular subject phrase requires a singular verb.",
       },
@@ -67,14 +67,14 @@ export const LONG_WRITING_EXERCISES: Record<
       {
         criterion: "task_response",
         errorCode: "TR05",
-        label: "Weak development and support",
+        label: "Triển khai ý và dẫn chứng còn yếu",
         quote: "Vocational training is useful for many people.",
         explanation: "The claim has no example or reason to support it.",
       },
       {
         criterion: "coherence_cohesion",
         errorCode: "CC03",
-        label: "Several central topics in one paragraph",
+        label: "Nhiều ý chính trong một đoạn",
         quote:
           "Universities teach theory. Tuition fees are high. Many jobs need skills.",
         explanation: "The paragraph moves between unrelated central ideas.",
@@ -82,14 +82,14 @@ export const LONG_WRITING_EXERCISES: Record<
       {
         criterion: "lexical_resource",
         errorCode: "LR03",
-        label: "Word choice",
+        label: "Chọn từ chưa phù hợp",
         quote: "Students can learn many knowledges.",
         explanation: "'Gain knowledge' is the natural, uncountable form.",
       },
       {
         criterion: "grammar_range_accuracy",
         errorCode: "GRA02",
-        label: "Subject-verb agreement",
+        label: "Chủ ngữ và động từ không hòa hợp",
         quote: "The number of vocational courses are increasing.",
         explanation: "The singular subject phrase requires a singular verb.",
       },

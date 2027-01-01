@@ -23,13 +23,13 @@ export async function openDemo(page: Page, origin = "") {
   }, declaredUser);
   await page.goto(`${origin}/app/demo/writing-practice`);
   await waitForHydration(page);
-  await page.getByLabel("API key").fill(apiKey);
+  await page.getByLabel("Mã API").fill(apiKey);
   await openSavedControls(page);
 }
 
 /** The practice-session and reopen controls start collapsed. */
 export async function openSavedControls(page: Page) {
-  await page.getByText("Open a practice session or saved exercise").click();
+  await page.getByText("Mở phiên luyện tập hoặc bài đã lưu").click();
 }
 
 export async function practiceRequests(request: APIRequestContext) {
