@@ -685,7 +685,7 @@ export function WritingPracticeDemo({
     blocked ??
     (liveExerciseType === "long_writing" && !creating && !canCreateLong
       ? `Hãy chọn từ ${LONG_WRITING_ERROR_LIMITS.min} đến ${LONG_WRITING_ERROR_LIMITS.max} lỗi ở trên.`
-      : null);
+      : "Bài mới sẽ mở trong khung Bài tập ở đầu trang.");
 
   return (
     <div className="aihub">
@@ -975,7 +975,7 @@ export function WritingPracticeDemo({
                 <button
                   type="button"
                   className="aihub-btn aihub-btn--accent writing-practice-create"
-                  aria-describedby={createHint ? "wp-create-hint" : undefined}
+                  aria-describedby="wp-create-hint"
                   disabled={
                     liveExerciseType === "long_writing"
                       ? !canCreateLong
@@ -1002,11 +1002,9 @@ export function WritingPracticeDemo({
                 >
                   Tạo bài “{liveTypeLabel}”
                 </button>
-                {createHint && (
-                  <p id="wp-create-hint" className="writing-practice-hint">
-                    {createHint}
-                  </p>
-                )}
+                <p id="wp-create-hint" className="writing-practice-hint">
+                  {createHint}
+                </p>
                 <StatusLine text={statusAt("create")} />
               </section>
 

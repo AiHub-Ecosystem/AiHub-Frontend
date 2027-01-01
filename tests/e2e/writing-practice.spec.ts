@@ -273,6 +273,9 @@ test("a failed live create says so and keeps the open exercise", async ({
   const heading = page.getByRole("heading", { name: "Bài tập", exact: true });
   await create.scrollIntoViewIfNeeded();
   await expect(heading).not.toBeInViewport();
+  await expect(create).toHaveAccessibleDescription(
+    "Bài mới sẽ mở trong khung Bài tập ở đầu trang."
+  );
   await create.click();
   await expect(status).toContainText(microExerciseId);
   // The exercise opens above the controls, so the page moves to it.
