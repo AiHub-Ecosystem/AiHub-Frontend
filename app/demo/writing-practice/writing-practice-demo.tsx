@@ -39,6 +39,7 @@ import {
   previewPayload,
   type Preview,
 } from "./previews";
+import type { ExerciseType } from "@/embed/writing-micro/src/types";
 
 interface StrippedExercise {
   readonly meta: {
@@ -72,7 +73,14 @@ interface OpenExercise {
 
 type LeaveExerciseTransition =
   | { readonly kind: "select-preview"; readonly preview: Preview }
-  | { readonly kind: "clear-key" };
+  | { readonly kind: "clear-key" }
+  | {
+      readonly kind: "create-live";
+      readonly path: string;
+      readonly body: Record<string, unknown>;
+    };
+/** Where a message shows: beside the control that caused it, or the exercise. */
+type StatusPlace = "create" | "open" | "exercise";
 type PracticeRequestType = "grade.request" | "attempt.submit.request";
 
 interface PracticeRequest {
@@ -249,6 +257,14 @@ function practiceFailureStatus(error: BffError): string {
     : `${code}: retrying will not help; change the answer or session.`;
 }
 
+function StatusLine({ text }: { readonly text: string }) {
+  return (
+    <p role="status" className="aihub-callout writing-practice-status">
+      {text}
+    </p>
+  );
+}
+
 function resizeFrame(
   element: HTMLIFrameElement | null,
   payload: Record<string, unknown>
@@ -308,10 +324,27 @@ export function WritingPracticeDemo({
   );
   const [exerciseIndex, setExerciseIndex] = useState(1);
   const [writingTask, setWritingTask] = useState<WritingTask>(2);
+  const [liveExerciseType, setLiveExerciseType] = useState<ExerciseType>(
+    "multiple_choice_single"
+  );
+  const [microErrorCode, setMicroErrorCode] = useState(
+    LONG_WRITING_EXERCISES[2].errors[0]!.errorCode
+  );
   const [errorCodes, setErrorCodes] = useState<readonly string[]>([]);
   const [reopenId, setReopenId] = useState("");
   const [creating, setCreating] = useState(false);
-  const [status, setStatus] = useState("");
+  const [status, setStatusMessage] = useState<{
+    readonly text: string;
+    readonly place: StatusPlace;
+  }>({ text: "", place: "exercise" });
+  const setStatus = useCallback(
+    (text: string, place: StatusPlace = "exercise") =>
+      setStatusMessage({ text, place }),
+    []
+  );
+  const statusAt = (place: StatusPlace) =>
+    status.place === place ? status.text : "";
+  const exerciseHeading = useRef<HTMLHeadingElement>(null);
   const frame = useRef<HTMLIFrameElement | null>(null);
   const readyFrame = useRef<Window | null>(null);
   const revision = useRef(0);
@@ -338,6 +371,16 @@ export function WritingPracticeDemo({
     () => window.location.origin,
     () => ""
   );
+
+  /** The exercise opens above the controls, often outside the viewport. */
+  const revealExercise = useCallback(() => {
+    exerciseHeading.current?.focus({ preventScroll: true });
+    // Instant: during a smooth scroll a click lands on whatever moved under it.
+    exerciseHeading.current?.scrollIntoView({
+      block: "start",
+      behavior: "instant",
+    });
+  }, []);
 
   const post = useCallback(
     (
@@ -371,14 +414,17 @@ export function WritingPracticeDemo({
 
   function applyTransition(transition: LeaveExerciseTransition) {
     loadVersion.current += 1;
+    setStatus("");
+    setPendingTransition(null);
     if (transition.kind === "clear-key") {
       setApiKey("");
       setSelection(null);
-    } else {
+    } else if (transition.kind === "select-preview") {
       setSelection(transition.preview);
+    } else {
+      // The open exercise stays until its replacement exists.
+      void create(transition.path, transition.body, "create");
     }
-    setStatus("");
-    setPendingTransition(null);
   }
 
   function requestTransition(
@@ -391,25 +437,36 @@ export function WritingPracticeDemo({
   }
 
   const reopen = useCallback(
-    async (exerciseId: string) => {
+    async (exerciseId: string, requested = false) => {
       const version = ++loadVersion.current;
+      if (requested) setStatus("Opening…", "open");
       const data = await callPractice(
         credentials.current,
         `exercises/${exerciseId}`
       ).catch((error: BffError) => {
         if (version === loadVersion.current)
-          setStatus(`Reopen failed: ${error.code}`);
+          setStatus(
+            `Reopen failed: ${error.code}`,
+            requested ? "open" : "exercise"
+          );
       });
       if (!data || version !== loadVersion.current) return;
       const attempts = Array.isArray(data["attempts"]) ? data["attempts"] : [];
+      const exercise = data["exercise"] as StrippedExercise;
       setSelection({
         generation: state.generation,
-        exercise: data["exercise"] as StrippedExercise,
+        exercise,
         attempts: attempts.map(summarizeAttempt),
       });
-      setStatus(`Reopened ${exerciseId} (${attempts.length} attempts).`);
+      setStatus(
+        exercise.meta.type === "long_writing"
+          ? `Reopened ${exerciseId} (${attempts.length} attempts).`
+          : `Reopened ${exerciseId}.`
+      );
+      // Session recovery runs while the visitor types a key; do not move them.
+      if (requested) revealExercise();
     },
-    [state.generation]
+    [state.generation, setStatus, revealExercise]
   );
 
   useEffect(() => {
@@ -517,7 +574,7 @@ export function WritingPracticeDemo({
 
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, [siteOrigin, post, preview, opened]);
+  }, [siteOrigin, post, preview, opened, setStatus]);
 
   // Reload recovery: replay pending operations, then reopen the stored
   // exercise; the session UUID and keys live on the BFF, not here.
@@ -549,9 +606,13 @@ export function WritingPracticeDemo({
     };
   }, [canPractise, preview, opened, apiKey, userIdentity, reopen]);
 
-  async function create(path: string, body: Record<string, unknown>) {
+  async function create(
+    path: string,
+    body: Record<string, unknown>,
+    place: StatusPlace
+  ) {
     const version = ++loadVersion.current;
-    setStatus("Creating…");
+    setStatus("Creating…", place);
     setCreating(true);
     try {
       const data = await callPractice(credentials.current, path, body);
@@ -559,38 +620,170 @@ export function WritingPracticeDemo({
       const exercise = data as unknown as StrippedExercise;
       setSelection({ generation: state.generation, exercise, attempts: [] });
       setStatus(`Exercise ready: ${exercise.meta.exercise_id ?? "(none)"}`);
+      revealExercise();
     } catch (error) {
       if (version === loadVersion.current)
-        setStatus(`Exercise creation failed: ${(error as BffError).code}`);
+        setStatus(
+          `Exercise creation failed: ${(error as BffError).code}`,
+          place
+        );
     } finally {
       setCreating(false);
     }
   }
 
+  function requestLiveCreate(
+    path: string,
+    body: Record<string, unknown>,
+    trigger: HTMLElement
+  ) {
+    requestTransition({ kind: "create-live", path, body }, trigger);
+  }
+
   const longErrors = LONG_WRITING_EXERCISES[writingTask].errors;
+  const selectedMicroError = longErrors.find(
+    (error) => error.errorCode === microErrorCode
+  );
   const canCreateLong =
     canPractise &&
     !creating &&
+    liveExerciseType === "long_writing" &&
     errorCodes.length >= LONG_WRITING_ERROR_LIMITS.min &&
     errorCodes.length <= LONG_WRITING_ERROR_LIMITS.max;
+  const canCreateMicro =
+    canPractise &&
+    !creating &&
+    liveExerciseType !== "long_writing" &&
+    selectedMicroError !== undefined;
+  const liveTypeLabel =
+    liveExerciseType === "long_writing"
+      ? "Long Writing"
+      : (PREVIEWS.find(({ type }) => type === liveExerciseType)?.label ??
+        liveExerciseType);
+
+  // Why live exercises are unavailable, shown beside the disabled buttons.
+  const blocked = !hasKey
+    ? "Enter an API key above first."
+    : !isOpen
+      ? `Writing practice is not open for ${demoEnvironmentName(environment)} API keys yet.`
+      : !canPractise
+        ? "Confirm the Production charges above first."
+        : null;
+  const createHint =
+    blocked ??
+    (liveExerciseType === "long_writing" && !creating && !canCreateLong
+      ? `Choose ${LONG_WRITING_ERROR_LIMITS.min} to ${LONG_WRITING_ERROR_LIMITS.max} errors above.`
+      : null);
 
   return (
     <div className="aihub">
-      <main className="aihub-shell">
+      <main className="aihub-shell writing-practice-page">
         <nav className="aihub-crumbs-static">
           <Link href="/demo">Demo</Link>
           <span aria-hidden="true">/</span>
           <span>Writing practice</span>
         </nav>
-        <div className="aihub-split">
-          <div className="aihub-split-left">
-            <h1 className="aihub-title">Writing practice</h1>
-            <p className="aihub-sublabel writing-practice-intro">
-              Try a sample without an API key, or enter a key to create or
-              reopen an exercise. The iframe never receives the key, answer keys
-              or rubrics.
-            </p>
+        <h1 className="aihub-title">Writing practice</h1>
+        <p className="aihub-sublabel writing-practice-intro">
+          Try the IELTS Writing exercises that EduAI creates from a
+          learner&apos;s mistakes, in the same iframe you can embed in your own
+          site. Start with a sample; no API key is needed.
+        </p>
+        <div className="writing-practice-layout">
+          <section
+            className="writing-practice-panel"
+            aria-labelledby="wp-exercise-heading"
+          >
+            <div className="writing-practice-heading">
+              <h2
+                id="wp-exercise-heading"
+                ref={exerciseHeading}
+                tabIndex={-1}
+                className="aihub-category-name"
+              >
+                Exercise
+              </h2>
+              {preview && <span className="aihub-badge">Sample</span>}
+              {opened && (
+                <span className="aihub-badge" data-status="stable">
+                  Live
+                </span>
+              )}
+            </div>
+            <PreviewSelector
+              available={canPreview}
+              preview={preview}
+              onSelect={(sample, trigger) =>
+                requestTransition(
+                  { kind: "select-preview", preview: sample },
+                  trigger
+                )
+              }
+            />
+            <ConfirmationDialog
+              open={pendingTransition !== null}
+              onOpenChange={(open) => {
+                if (!open) setPendingTransition(null);
+              }}
+              returnFocusRef={transitionTrigger}
+              title={
+                pendingTransition?.kind === "create-live"
+                  ? "Replace the current exercise with a live exercise?"
+                  : "Replace the current exercise with a sample?"
+              }
+              body="You will lose unsaved answers. You can reopen the saved exercise and its attempts with your API key."
+              cancelLabel="Cancel"
+              confirmLabel={
+                pendingTransition?.kind === "create-live"
+                  ? "Create exercise"
+                  : "Open sample"
+              }
+              pendingLabel={
+                pendingTransition?.kind === "create-live"
+                  ? "Creating…"
+                  : "Opening…"
+              }
+              onConfirm={() => {
+                if (pendingTransition) applyTransition(pendingTransition);
+              }}
+            />
+            <StatusLine text={statusAt("exercise")} />
+            {!preview && !opened && (
+              <p className="writing-practice-empty">
+                No exercise is open. Choose a sample above, or create a live
+                exercise below.
+              </p>
+            )}
+            {/* The bundle requires the browser's origin in `parent`. */}
+            {siteOrigin && canLoadFrame && (
+              <iframe
+                key={preview ? "preview" : (opened?.generation ?? environment)}
+                ref={frame}
+                title="Writing practice exercise"
+                src={`/app/embed/${frameEnvironment}/writing-micro/v1/index.html?parent=${encodeURIComponent(siteOrigin)}`}
+                // Without allow-same-origin the frame's origin is opaque and the
+                // exact-origin checks on both sides would refuse every message.
+                // Served from this origin the sandbox does not isolate it, so the
+                // bundle is trusted like the site's own scripts (ADR-0028).
+                sandbox="allow-scripts allow-same-origin"
+                className="writing-practice-frame"
+                style={{ height: 480 }}
+              />
+            )}
+          </section>
 
+          <section
+            className="writing-practice-panel"
+            aria-labelledby="wp-live-heading"
+          >
+            <h2 id="wp-live-heading" className="aihub-category-name">
+              Live exercises
+            </h2>
+            <p className="aihub-sublabel writing-practice-intro">
+              Use your API key to create a real exercise. It is saved, so you
+              can reopen it later. The iframe never receives the key, answer
+              keys or rubrics.
+            </p>
             <div className="aihub-fieldset">
               <label className="aihub-fieldset-label" htmlFor="wp-api-key">
                 API key
@@ -600,6 +793,7 @@ export function WritingPracticeDemo({
                 className="aihub-select"
                 type="password"
                 autoComplete="off"
+                aria-describedby="wp-api-key-hint"
                 value={apiKey}
                 onChange={(event) => {
                   const key = event.target.value;
@@ -614,6 +808,10 @@ export function WritingPracticeDemo({
                   setApiKey(key);
                 }}
               />
+              <p id="wp-api-key-hint" className="writing-practice-hint">
+                The key stays in this tab and is cleared when you reload.{" "}
+                <Link href="/docs#thiet-lap">How to get an API key</Link>
+              </p>
             </div>
             {hasKey && isOpen && environment === "production" && (
               <div className="aihub-callout writing-practice-billing">
@@ -639,6 +837,8 @@ export function WritingPracticeDemo({
               <input
                 id="wp-user-id"
                 className="aihub-select"
+                spellCheck={false}
+                aria-describedby="wp-user-id-hint"
                 value={userIdentity}
                 onChange={(event) => {
                   if (opened) setSelection(null);
@@ -646,182 +846,255 @@ export function WritingPracticeDemo({
                   setUserIdentity(event.target.value);
                 }}
               />
+              <p id="wp-user-id-hint" className="writing-practice-hint">
+                The learner these exercises belong to. This random ID is fine
+                for a trial; use the same ID to reopen an exercise later.
+              </p>
             </div>
 
-            <section className="writing-practice-group">
-              <h2 className="aihub-category-name">Long Writing</h2>
-              <div className="aihub-fieldset">
-                <label className="aihub-fieldset-label" htmlFor="wp-task">
-                  Writing task
-                </label>
-                <select
-                  id="wp-task"
-                  className="aihub-select"
-                  value={writingTask}
-                  onChange={(event) => {
-                    setWritingTask(event.target.value === "1" ? 1 : 2);
-                    setErrorCodes([]);
-                  }}
-                >
-                  <option value={1}>Task 1</option>
-                  <option value={2}>Task 2</option>
-                </select>
-              </div>
-              <fieldset className="aihub-fieldset">
-                <legend className="aihub-fieldset-label">
-                  Errors to practise{" "}
-                  <span className="aihub-fieldset-hint">
-                    (choose {LONG_WRITING_ERROR_LIMITS.min} to{" "}
-                    {LONG_WRITING_ERROR_LIMITS.max})
-                  </span>
-                </legend>
-                <div className="writing-practice-checks">
-                  {longErrors.map((error) => (
-                    <label className="aihub-check" key={error.errorCode}>
-                      <input
-                        type="checkbox"
-                        checked={errorCodes.includes(error.errorCode)}
-                        onChange={(event) =>
-                          setErrorCodes(
-                            event.target.checked
-                              ? [...errorCodes, error.errorCode]
-                              : errorCodes.filter(
-                                  (code) => code !== error.errorCode
+            <div className="writing-practice-actions">
+              <section
+                className="writing-practice-action-card aihub-card"
+                aria-labelledby="wp-create-heading"
+              >
+                <h3 id="wp-create-heading" className="aihub-card-name">
+                  Create a live exercise
+                </h3>
+                <div className="writing-practice-fields">
+                  <div className="aihub-fieldset">
+                    <label
+                      className="aihub-fieldset-label"
+                      htmlFor="wp-live-type"
+                    >
+                      Live exercise type
+                    </label>
+                    <select
+                      id="wp-live-type"
+                      className="aihub-select"
+                      value={liveExerciseType}
+                      onChange={(event) =>
+                        setLiveExerciseType(event.target.value as ExerciseType)
+                      }
+                    >
+                      {PREVIEWS.map(({ type, label }) => (
+                        <option key={type} value={type}>
+                          {type === "long_writing" ? "Long Writing" : label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="aihub-fieldset">
+                    <label className="aihub-fieldset-label" htmlFor="wp-task">
+                      Writing task
+                    </label>
+                    <select
+                      id="wp-task"
+                      className="aihub-select"
+                      value={writingTask}
+                      onChange={(event) => {
+                        const task = event.target.value === "1" ? 1 : 2;
+                        setWritingTask(task);
+                        setErrorCodes([]);
+                        setMicroErrorCode(
+                          LONG_WRITING_EXERCISES[task].errors[0]!.errorCode
+                        );
+                      }}
+                    >
+                      <option value={1}>Task 1</option>
+                      <option value={2}>Task 2</option>
+                    </select>
+                  </div>
+                  {liveExerciseType === "long_writing" ? (
+                    <fieldset className="aihub-fieldset">
+                      <legend className="aihub-fieldset-label">
+                        Errors to practise{" "}
+                        <span className="aihub-fieldset-hint">
+                          (choose {LONG_WRITING_ERROR_LIMITS.min} to{" "}
+                          {LONG_WRITING_ERROR_LIMITS.max})
+                        </span>
+                      </legend>
+                      <div className="writing-practice-checks">
+                        {longErrors.map((error) => (
+                          <label className="aihub-check" key={error.errorCode}>
+                            <input
+                              type="checkbox"
+                              checked={errorCodes.includes(error.errorCode)}
+                              onChange={(event) =>
+                                setErrorCodes(
+                                  event.target.checked
+                                    ? [...errorCodes, error.errorCode]
+                                    : errorCodes.filter(
+                                        (code) => code !== error.errorCode
+                                      )
                                 )
-                          )
+                              }
+                            />
+                            {error.label}
+                          </label>
+                        ))}
+                      </div>
+                    </fieldset>
+                  ) : (
+                    <div className="aihub-fieldset">
+                      <label
+                        className="aihub-fieldset-label"
+                        htmlFor="wp-error"
+                      >
+                        Error pattern
+                      </label>
+                      <select
+                        id="wp-error"
+                        className="aihub-select"
+                        value={selectedMicroError?.errorCode ?? ""}
+                        onChange={(event) =>
+                          setMicroErrorCode(event.target.value)
+                        }
+                      >
+                        {longErrors.map((error) => (
+                          <option key={error.errorCode} value={error.errorCode}>
+                            {error.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  className="aihub-btn aihub-btn--accent writing-practice-create"
+                  aria-describedby={createHint ? "wp-create-hint" : undefined}
+                  disabled={
+                    liveExerciseType === "long_writing"
+                      ? !canCreateLong
+                      : !canCreateMicro
+                  }
+                  onClick={(event) =>
+                    liveExerciseType === "long_writing"
+                      ? requestLiveCreate(
+                          "long-writing-exercises",
+                          { writingTask, errorCodes },
+                          event.currentTarget
+                        )
+                      : selectedMicroError &&
+                        requestLiveCreate(
+                          "micro-exercises",
+                          {
+                            exerciseType: liveExerciseType,
+                            writingTask,
+                            errorCode: selectedMicroError.errorCode,
+                          },
+                          event.currentTarget
+                        )
+                  }
+                >
+                  Create {liveTypeLabel} exercise
+                </button>
+                {createHint && (
+                  <p id="wp-create-hint" className="writing-practice-hint">
+                    {createHint}
+                  </p>
+                )}
+                <StatusLine text={statusAt("create")} />
+              </section>
+
+              <details className="writing-practice-action-card writing-practice-open">
+                <summary className="aihub-card-name">
+                  Open a practice session or saved exercise
+                </summary>
+                {blocked && <p className="writing-practice-hint">{blocked}</p>}
+                <div className="writing-practice-open-groups">
+                  <section
+                    className="writing-practice-open-group"
+                    aria-labelledby="wp-session-heading"
+                  >
+                    <h4
+                      id="wp-session-heading"
+                      className="aihub-category-name writing-practice-action-subheading"
+                    >
+                      Practice session
+                    </h4>
+                    <p className="writing-practice-hint">
+                      A session is a numbered series of exercises on one topic.
+                      Enter a number to create that exercise, or to reopen it if
+                      you already have it.
+                    </p>
+                    <label className="aihub-fieldset-label" htmlFor="wp-index">
+                      Exercise index
+                    </label>
+                    <div className="writing-practice-row">
+                      <input
+                        id="wp-index"
+                        className="aihub-select"
+                        type="number"
+                        min={1}
+                        value={exerciseIndex}
+                        onChange={(event) =>
+                          setExerciseIndex(Number(event.target.value))
                         }
                       />
-                      {error.label}
+                      <button
+                        type="button"
+                        className="aihub-btn aihub-btn--ghost"
+                        disabled={!canPractise || creating}
+                        onClick={() =>
+                          create(
+                            "exercises",
+                            {
+                              exerciseIndex,
+                              topic: "Environment",
+                              writingTask: 2,
+                              criterion: "coherence_cohesion",
+                              errorCode: "CC03",
+                            },
+                            "open"
+                          )
+                        }
+                      >
+                        Create or reopen
+                      </button>
+                    </div>
+                  </section>
+
+                  <section
+                    className="writing-practice-open-group"
+                    aria-labelledby="wp-saved-heading"
+                  >
+                    <h4
+                      id="wp-saved-heading"
+                      className="aihub-category-name writing-practice-action-subheading"
+                    >
+                      Saved exercise
+                    </h4>
+                    <p className="writing-practice-hint">
+                      Paste the exercise ID shown when the exercise was created.
+                    </p>
+                    <label className="aihub-fieldset-label" htmlFor="wp-reopen">
+                      Exercise ID
                     </label>
-                  ))}
+                    <div className="writing-practice-row">
+                      <input
+                        id="wp-reopen"
+                        className="aihub-select"
+                        value={reopenId}
+                        onChange={(event) =>
+                          setReopenId(event.target.value.trim())
+                        }
+                      />
+                      <button
+                        type="button"
+                        className="aihub-btn aihub-btn--ghost"
+                        disabled={!canPractise || creating || reopenId === ""}
+                        onClick={() => reopen(reopenId, true)}
+                      >
+                        Reopen by ID
+                      </button>
+                    </div>
+                  </section>
                 </div>
-              </fieldset>
-              <button
-                type="button"
-                className="aihub-btn aihub-btn--accent"
-                disabled={!canCreateLong}
-                onClick={() =>
-                  create("long-writing-exercises", { writingTask, errorCodes })
-                }
-              >
-                Create Long Writing exercise
-              </button>
-            </section>
-
-            <section className="writing-practice-group">
-              <h2 className="aihub-category-name">Practice session</h2>
-              <label className="aihub-fieldset-label" htmlFor="wp-index">
-                Exercise index
-              </label>
-              <div className="writing-practice-row">
-                <input
-                  id="wp-index"
-                  className="aihub-select"
-                  type="number"
-                  min={1}
-                  value={exerciseIndex}
-                  onChange={(event) =>
-                    setExerciseIndex(Number(event.target.value))
-                  }
-                />
-                <button
-                  type="button"
-                  className="aihub-btn aihub-btn--ghost"
-                  disabled={!canPractise || creating}
-                  onClick={() =>
-                    create("exercises", {
-                      exerciseIndex,
-                      topic: "Environment",
-                      writingTask: 2,
-                      criterion: "coherence_cohesion",
-                      errorCode: "CC03",
-                    })
-                  }
-                >
-                  Create or reopen
-                </button>
-              </div>
-            </section>
-
-            <section className="writing-practice-group">
-              <h2 className="aihub-category-name">Saved exercise</h2>
-              <label className="aihub-fieldset-label" htmlFor="wp-reopen">
-                Exercise ID
-              </label>
-              <div className="writing-practice-row">
-                <input
-                  id="wp-reopen"
-                  className="aihub-select"
-                  value={reopenId}
-                  onChange={(event) => setReopenId(event.target.value.trim())}
-                />
-                <button
-                  type="button"
-                  className="aihub-btn aihub-btn--ghost"
-                  disabled={!canPractise || creating || reopenId === ""}
-                  onClick={() => reopen(reopenId)}
-                >
-                  Reopen by ID
-                </button>
-              </div>
-            </section>
-          </div>
-
-          <div className="aihub-split-right">
-            <PreviewSelector
-              available={canPreview}
-              preview={preview}
-              onSelect={(sample, trigger) =>
-                requestTransition(
-                  { kind: "select-preview", preview: sample },
-                  trigger
-                )
-              }
-            />
-            <ConfirmationDialog
-              open={pendingTransition !== null}
-              onOpenChange={(open) => {
-                if (!open) setPendingTransition(null);
-              }}
-              returnFocusRef={transitionTrigger}
-              title="Replace the current exercise with a preview?"
-              body="You will lose unsaved answers. You can reopen the saved exercise and its attempts with your API key."
-              cancelLabel="Cancel"
-              confirmLabel="Open preview"
-              pendingLabel="Opening…"
-              onConfirm={() => {
-                if (pendingTransition) applyTransition(pendingTransition);
-              }}
-            />
-            <p role="status" className="aihub-callout writing-practice-status">
-              {status}
-            </p>
-            {!preview && !isOpen && (
-              <p>
-                Writing practice is not open for{" "}
-                {demoEnvironmentName(environment)} API keys yet.
-              </p>
-            )}
-            {!preview && isOpen && !canPractise && (
-              <p>Confirm the Production charges to start practising.</p>
-            )}
-            {/* The bundle requires the browser's origin in `parent`. */}
-            {siteOrigin && canLoadFrame && (
-              <iframe
-                key={preview ? "preview" : (opened?.generation ?? environment)}
-                ref={frame}
-                title="Writing practice exercise"
-                src={`/app/embed/${frameEnvironment}/writing-micro/v1/index.html?parent=${encodeURIComponent(siteOrigin)}`}
-                // Without allow-same-origin the frame's origin is opaque and the
-                // exact-origin checks on both sides would refuse every message.
-                // Served from this origin the sandbox does not isolate it, so the
-                // bundle is trusted like the site's own scripts (ADR-0028).
-                sandbox="allow-scripts allow-same-origin"
-                className="writing-practice-frame"
-                style={{ height: 480 }}
-              />
-            )}
-          </div>
+                <StatusLine text={statusAt("open")} />
+              </details>
+            </div>
+          </section>
         </div>
       </main>
     </div>

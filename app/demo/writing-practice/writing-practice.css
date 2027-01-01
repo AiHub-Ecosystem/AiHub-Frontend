@@ -1,19 +1,99 @@
 /* Only what aihub.css does not already provide for this page. */
-.writing-practice-group {
-  margin-top: 28px;
-  padding-top: 24px;
-  border-top: 1px solid var(--aihub-line);
-}
-
-.aihub .writing-practice-group .aihub-category-name {
-  margin-bottom: 16px;
-  font-size: 18px;
-}
-
-.writing-practice-group fieldset {
+.writing-practice-action-card fieldset {
   min-width: 0;
   padding: 0;
   border: 0;
+}
+
+.writing-practice-actions {
+  display: grid;
+  gap: 16px;
+  margin-top: 28px;
+}
+
+.writing-practice-fields {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  margin: 6px 0;
+}
+
+.writing-practice-fields > .aihub-fieldset {
+  margin-bottom: 0;
+}
+
+.writing-practice-create {
+  align-self: flex-start;
+}
+
+.writing-practice-open {
+  padding: 18px 24px;
+  border: 1px solid var(--aihub-line);
+  border-radius: var(--aihub-radius);
+}
+
+.writing-practice-open > summary {
+  cursor: pointer;
+  font-size: 16px;
+}
+
+.writing-practice-open[open] > summary {
+  margin-bottom: 16px;
+}
+
+.writing-practice-hint {
+  max-width: 68ch;
+  margin: 8px 0 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--aihub-soft);
+}
+
+.writing-practice-open .writing-practice-hint {
+  margin: 0 0 12px;
+}
+
+.writing-practice-hint a {
+  color: var(--aihub-brand);
+  text-decoration: underline;
+}
+
+.writing-practice-heading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.aihub .writing-practice-heading .aihub-category-name {
+  margin: 0;
+  /* Clears the fixed site header when the page scrolls to the exercise. */
+  scroll-margin-top: 104px;
+}
+
+.writing-practice-empty {
+  margin: 0 0 16px;
+  color: var(--aihub-body);
+}
+
+.writing-practice-action-card {
+  min-width: 0;
+  background: var(--aihub-surface);
+}
+
+.writing-practice-open-groups {
+  display: grid;
+  gap: 20px;
+}
+
+.writing-practice-open-group + .writing-practice-open-group {
+  padding-top: 20px;
+  border-top: 1px solid var(--aihub-line);
+}
+
+.aihub .writing-practice-action-subheading {
+  margin-bottom: 6px;
+  font-size: 15px;
 }
 
 .writing-practice-checks {
@@ -38,6 +118,14 @@
   overflow-wrap: anywhere;
 }
 
+.writing-practice-action-card > .writing-practice-status {
+  margin: 4px 0 0;
+}
+
+.writing-practice-open > .writing-practice-status {
+  margin-top: 16px;
+}
+
 .writing-practice-billing {
   display: grid;
   gap: 12px;
@@ -57,6 +145,39 @@
 }
 
 .aihub .writing-practice-intro {
+  max-width: 68ch;
   margin-bottom: 24px;
   line-height: 1.5;
+}
+
+.writing-practice-page {
+  max-width: 1180px;
+}
+
+.writing-practice-page .aihub-title {
+  font-size: clamp(24px, 2.6vw, 32px);
+}
+
+.writing-practice-layout {
+  display: grid;
+  gap: 24px;
+}
+
+.writing-practice-panel {
+  min-width: 0;
+  padding: 32px;
+  border: 1px solid var(--aihub-line);
+  border-radius: var(--aihub-radius);
+  background: #fff;
+  box-shadow: 0 4px 20px -2px rgb(29 40 56 / 5%);
+}
+
+.writing-practice-panel > .aihub-category-name {
+  margin-bottom: 16px;
+}
+
+@media (max-width: 720px) {
+  .writing-practice-panel {
+    padding: 22px;
+  }
 }

@@ -286,6 +286,7 @@ function sendJson(response, status, body, headers = {}) {
 
 const PRACTICE_EXERCISE_ID = "123e4567-e89b-42d3-a456-426614174000";
 const LONG_EXERCISE_ID = "323e4567-e89b-42d3-a456-426614174000";
+const STANDALONE_MICRO_ID = "423e4567-e89b-42d3-a456-426614174000";
 const PRACTICE_VECTORS = JSON.parse(
   readFileSync(
     new URL(
@@ -363,6 +364,16 @@ const storedExercises = new Map(
 /** Exercise id to its attempts, newest first, and its latest graded answers. */
 const storedAttempts = new Map();
 const gradedAnswers = new Map();
+const standaloneMicroIds = new Set();
+
+function standaloneMicroExercise(type) {
+  const source = PRACTICE_EXERCISES.find((item) => item.meta.type === type);
+  if (!source) throw new Error(`Missing E2E micro exercise fixture: ${type}`);
+  return {
+    meta: { ...source.meta, exercise_id: STANDALONE_MICRO_ID },
+    exercise: source.exercise,
+  };
+}
 
 /** Writing exercises verify only when every question's exact answer is graded. */
 function verifyAttempt(exercise, answers) {
@@ -2081,7 +2092,7 @@ const server = createServer(async (request, response) => {
   );
 
   const practiceMatch = pathname.match(
-    /^\/v2\/ielts\/writing\/(long-writing-exercises|practice-sessions\/([^/]+)\/micro-exercises|practice-exercises\/([^/]+)(?:\/(attempts|grades))?)$/
+    /^\/v2\/ielts\/writing\/(long-writing-exercises|micro-exercises\/retained|practice-sessions\/([^/]+)\/micro-exercises|practice-exercises\/([^/]+)(?:\/(attempts|grades))?)$/
   );
   if (practiceMatch) {
     if (!hasTrustedDemoBffHeaders(request)) {
@@ -2105,7 +2116,13 @@ const server = createServer(async (request, response) => {
       body: body ?? null,
     });
     const isLongCreate = practiceMatch[1] === "long-writing-exercises";
-    if (isLongCreate || practiceMatch[2] !== undefined) {
+    const isStandaloneMicroCreate =
+      practiceMatch[1] === "micro-exercises/retained";
+    if (
+      isLongCreate ||
+      isStandaloneMicroCreate ||
+      practiceMatch[2] !== undefined
+    ) {
       if (!idempotencyKey) {
         sendJson(response, 400, {
           error: {
@@ -2115,10 +2132,19 @@ const server = createServer(async (request, response) => {
         });
         return;
       }
+      const data = isLongCreate
+        ? LONG_EXERCISE
+        : isStandaloneMicroCreate
+          ? standaloneMicroExercise(body.exercise_type)
+          : PRACTICE_EXERCISES[body.exercise_index - 1];
+      if (isLongCreate || isStandaloneMicroCreate) {
+        storedExercises.set(data.meta.exercise_id, data);
+      }
+      if (isStandaloneMicroCreate) {
+        standaloneMicroIds.add(data.meta.exercise_id);
+      }
       sendJson(response, 200, {
-        data: isLongCreate
-          ? LONG_EXERCISE
-          : PRACTICE_EXERCISES[body.exercise_index - 1],
+        data,
         meta: { request_id: "req_practice_create" },
       });
       return;
@@ -2129,6 +2155,10 @@ const server = createServer(async (request, response) => {
       return;
     }
     if (request.method === "GET" && practiceMatch[4] === undefined) {
+      if (standaloneMicroIds.has(practiceMatch[3])) {
+        sendJson(response, 404, { error: { code: "NOT_FOUND" } });
+        return;
+      }
       sendJson(response, 200, {
         data: stored,
         meta: { request_id: "req_practice_get" },
@@ -2184,6 +2214,29 @@ const server = createServer(async (request, response) => {
       });
       return;
     }
+  }
+  const standaloneMicroRead = pathname.match(
+    /^\/v2\/ielts\/writing\/micro-exercises\/([^/]+)$/
+  );
+  if (request.method === "GET" && standaloneMicroRead) {
+    const id = standaloneMicroRead[1];
+    practiceRequests.push({
+      method: request.method,
+      path: pathname,
+      sessionId: null,
+      exerciseId: id,
+      idempotencyKey: null,
+      body: null,
+    });
+    if (!standaloneMicroIds.has(id)) {
+      sendJson(response, 404, { error: { code: "NOT_FOUND" } });
+      return;
+    }
+    sendJson(response, 200, {
+      data: storedExercises.get(id),
+      meta: { request_id: "req_practice_micro_get" },
+    });
+    return;
   }
   if (request.method === "POST" && scoringGradingMatch) {
     const task = scoringGradingMatch[1];

@@ -6,6 +6,7 @@ import {
   exerciseId,
   mockUrl,
   openDemo,
+  openSavedControls,
   practiceRequests,
   productionKey,
   watchPracticeRoutes,
@@ -14,6 +15,7 @@ import {
 const appUrl = "http://127.0.0.1:3100";
 const secondAppUrl = "http://127.0.0.1:3105";
 const longExerciseId = "323e4567-e89b-42d3-a456-426614174000";
+const microExerciseId = "423e4567-e89b-42d3-a456-426614174000";
 
 /**
  * Records every URL the browser requests, the frame's included, and every BFF
@@ -108,6 +110,7 @@ test("create, grade, submit, reload and reopen keep the BFF's own session and ke
   await expect(page.getByRole("status")).toContainText(
     `Reopened ${exerciseId}`
   );
+  await openSavedControls(page);
   await page.getByRole("button", { name: "Create or reopen" }).click();
   await expect(page.getByRole("status")).toContainText(
     `Exercise ready: ${exerciseId}`
@@ -167,6 +170,158 @@ test("every session exercise type runs through this site's own origin", async ({
   await browser.expectPrivate();
 });
 
+test("live exercise types create retained micro exercises independently from preview", async ({
+  page,
+  request,
+}) => {
+  const browser = watchBrowser(page);
+  const samples = [
+    [
+      "multiple_choice_single",
+      "Multiple choice (one answer)",
+      "input[type=radio]",
+    ],
+    [
+      "multiple_choice_multiple",
+      "Multiple choice (several answers)",
+      "input[type=checkbox]",
+    ],
+    ["choose_from_list", "Choose from a list", "[role=combobox]"],
+    ["gap_filling", "Gap filling", "input[type=text]"],
+    ["annotation", "Annotation", ".annotation-text button"],
+    ["reorder", "Reorder", ".reorder-pool-source button"],
+    ["short_writing", "Short Writing", "textarea[maxlength='1500']"],
+  ] as const;
+  await openDemo(page);
+  await page.getByLabel("Sample exercise type").selectOption("long_writing");
+  const liveType = page.getByLabel("Live exercise type");
+  await expect(liveType.locator("option:enabled")).toHaveCount(8);
+  await expect(page.getByText("Errors to practise")).toHaveCount(0);
+  await liveType.selectOption("long_writing");
+  await expect(page.getByText("Errors to practise")).toBeVisible();
+  await liveType.selectOption("multiple_choice_single");
+  await expect(page.getByLabel("Sample exercise type")).toHaveValue(
+    "long_writing"
+  );
+
+  const before = (await practiceRequests(request)).length;
+  const frame = page.frameLocator("iframe");
+  for (const [index, [type, label, control]] of samples.entries()) {
+    await liveType.selectOption(type);
+    const create = page.getByRole("button", {
+      name: `Create ${label} exercise`,
+    });
+    await create.click();
+    if (index > 0) {
+      await page
+        .getByRole("alertdialog")
+        .getByRole("button", { name: "Create exercise" })
+        .click();
+    }
+    await expect(page.getByRole("status")).toContainText(microExerciseId);
+    await expect(frame.locator(control).first()).toBeVisible();
+  }
+
+  const sent = (await practiceRequests(request)).slice(before);
+  const creates = sent.filter(
+    (item) =>
+      item.method === "POST" && item.path.endsWith("/micro-exercises/retained")
+  );
+  expect(creates).toHaveLength(samples.length);
+  expect(creates.map((item) => item.body?.exercise_type)).toEqual(
+    samples.map(([type]) => type)
+  );
+  expect(new Set(creates.map((item) => item.idempotencyKey)).size).toBe(
+    samples.length
+  );
+
+  const answer = frame.getByRole("textbox", { name: "Answer for question 1" });
+  await answer.fill("A concise practice answer.");
+  await frame.getByRole("button", { name: "Grade answer" }).click();
+  await expect(frame.getByRole("status")).toContainText("Score: 9");
+  await frame.getByRole("button", { name: "Submit attempt" }).click();
+  await expect(frame.getByRole("status")).toContainText(
+    "Your writing scored 9/10"
+  );
+
+  await page.reload();
+  await waitForHydration(page);
+  await page.getByLabel("API key").fill(apiKey);
+  await expect(page.getByRole("status")).toContainText(
+    `Reopened ${microExerciseId}.`
+  );
+  await expect(
+    frame.getByRole("region", { name: "Attempt history" })
+  ).toHaveCount(0);
+  const reopenedPaths = (await practiceRequests(request)).map(
+    (item) => item.path
+  );
+  expect(reopenedPaths).toContain(
+    `/v2/ielts/writing/micro-exercises/${microExerciseId}`
+  );
+  expect(reopenedPaths).toContain(
+    `/v2/ielts/writing/practice-exercises/${microExerciseId}/attempts`
+  );
+  await browser.expectPrivate();
+});
+
+test("a failed live create says so and keeps the open exercise", async ({
+  page,
+}) => {
+  const calls = watchPracticeRoutes(page);
+  await openDemo(page);
+  const status = page.getByRole("status");
+  const create = page.getByRole("button", {
+    name: "Create Multiple choice (one answer) exercise",
+  });
+  const choice = page
+    .frameLocator("iframe")
+    .locator("input[type=radio]")
+    .first();
+  const heading = page.getByRole("heading", { name: "Exercise", exact: true });
+  await create.scrollIntoViewIfNeeded();
+  await expect(heading).not.toBeInViewport();
+  await create.click();
+  await expect(status).toContainText(microExerciseId);
+  // The exercise opens above the controls, so the page moves to it.
+  await expect(heading).toBeFocused();
+  await expect(status).toBeInViewport({ ratio: 1 });
+  await expect(page.getByText("Live", { exact: true })).toBeVisible();
+  await choice.check();
+
+  let fail = () => {};
+  const held = new Promise<void>((resolve) => (fail = resolve));
+  await page.route(
+    "**/demo/writing-practice/micro-exercises",
+    async (route) => {
+      await held;
+      await route.fulfill({
+        status: 503,
+        json: { error: { code: "AI_SERVICE_UNAVAILABLE", retryable: true } },
+      });
+    }
+  );
+  const before = calls.length;
+  await create.click();
+  await page
+    .getByRole("alertdialog")
+    .getByRole("button", { name: "Create exercise" })
+    .click();
+  await expect(status).toContainText("Creating…");
+  await expect(status).toBeInViewport({ ratio: 1 });
+  await expect(choice).toBeChecked();
+
+  fail();
+  await expect(status).toContainText(
+    "Exercise creation failed: AI_SERVICE_UNAVAILABLE"
+  );
+  // The message shows beside the button, where the visitor still is.
+  await expect(status).toBeInViewport({ ratio: 1 });
+  await expect(choice).toBeChecked();
+  // No recovery runs behind the message, so nothing can replace it.
+  expect(calls.slice(before)).toHaveLength(1);
+});
+
 test("a standalone Long Writing exercise is created, graded, submitted and reopened", async ({
   page,
   request,
@@ -174,6 +329,7 @@ test("a standalone Long Writing exercise is created, graded, submitted and reope
 }) => {
   const browser = watchBrowser(page);
   await openDemo(page);
+  await page.getByLabel("Live exercise type").selectOption("long_writing");
   const before = (await practiceRequests(request)).length;
 
   await page.getByLabel("Writing task").selectOption("1");
@@ -245,8 +401,8 @@ test("a standalone Long Writing exercise is created, graded, submitted and reope
   expect(sent[1]!.body).toEqual({ question_no: 1, user_answer: longAnswer });
 
   // Replacing the iframe with a local sample leaves both stored attempts intact.
-  await page.getByLabel("Preview exercise type").selectOption("long_writing");
-  await page.getByRole("button", { name: "Open preview" }).click();
+  await page.getByLabel("Sample exercise type").selectOption("long_writing");
+  await page.getByRole("button", { name: "Open sample" }).click();
   await expect(history).toContainText("No attempts yet.");
   await frame.getByRole("button", { name: "Submit attempt" }).click();
   await expect(frame.getByRole("status")).toContainText("Mock result");
@@ -277,10 +433,12 @@ test("a standalone Long Writing exercise is created, graded, submitted and reope
   await context.close();
 });
 
-test("an environment without an iframe says so and creates nothing", async ({
+test("an unavailable Production embed keeps live controls disabled", async ({
   page,
 }) => {
   await openDemo(page, secondAppUrl);
+  await page.getByLabel("Sample exercise type").selectOption("long_writing");
+  await page.getByLabel("Live exercise type").selectOption("long_writing");
   const create = page.getByRole("button", {
     name: "Create Long Writing exercise",
   });
@@ -292,10 +450,10 @@ test("an environment without an iframe says so and creates nothing", async ({
   // The second instance has a Sandbox embed id only.
   const calls = watchPracticeRoutes(page);
   await page.getByLabel("API key").fill(productionKey);
-  await expect(
-    page.getByText("Writing practice is not open for Production API keys yet.")
-  ).toBeVisible();
-  await expect(page.locator("iframe")).toHaveCount(0);
+  await expect(page.locator("iframe")).toHaveAttribute(
+    "src",
+    /\/embed\/sandbox\//
+  );
   await expect(create).toBeDisabled();
   await expect(
     page.getByRole("button", { name: "Create or reopen" })
@@ -323,7 +481,9 @@ test("a Production key sends nothing until its charges are confirmed", async ({
       environments.push(item.headers()["x-demo-environment"]);
   });
   await page.getByLabel("API key").fill(productionKey);
-  await expect(page.getByText("Confirm the Production charges")).toBeVisible();
+  await expect(
+    page.getByText("Confirm the Production charges").first()
+  ).toBeVisible();
   await expect(page.locator("iframe")).toHaveCount(0);
   await expect(create).toBeDisabled();
   expect(environments).toEqual([]);
