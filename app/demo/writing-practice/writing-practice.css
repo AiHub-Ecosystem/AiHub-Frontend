@@ -53,6 +53,10 @@
   margin: 0 0 12px;
 }
 
+.writing-practice-heading .writing-practice-hint {
+  margin: 0;
+}
+
 .writing-practice-hint a {
   color: var(--aihub-brand);
   text-decoration: underline;
@@ -60,6 +64,7 @@
 
 .writing-practice-heading {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
   margin-bottom: 16px;

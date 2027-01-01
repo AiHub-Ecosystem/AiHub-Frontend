@@ -282,7 +282,7 @@ async function checkClearingKey(page: Page) {
   await expect(key).toHaveValue(productionKey);
   await expect(answer).toHaveValue("Reopened draft.");
   await key.clear();
-  await dialog.getByRole("button", { name: "Mở bài mẫu" }).click();
+  await dialog.getByRole("button", { name: "Đổi mã API" }).click();
   await expect(key).toHaveValue("");
   await expect(page.getByLabel("Dạng bài mẫu")).toHaveValue(
     "multiple_choice_single"
