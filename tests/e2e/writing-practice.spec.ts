@@ -6,6 +6,7 @@ import {
   exerciseId,
   mockUrl,
   openDemo,
+  openSavedControls,
   practiceRequests,
   productionKey,
   watchPracticeRoutes,
@@ -109,6 +110,7 @@ test("create, grade, submit, reload and reopen keep the BFF's own session and ke
   await expect(page.getByRole("status")).toContainText(
     `Reopened ${exerciseId}`
   );
+  await openSavedControls(page);
   await page.getByRole("button", { name: "Create or reopen" }).click();
   await expect(page.getByRole("status")).toContainText(
     `Exercise ready: ${exerciseId}`
@@ -191,14 +193,14 @@ test("live exercise types create retained micro exercises independently from pre
     ["short_writing", "Short Writing", "textarea[maxlength='1500']"],
   ] as const;
   await openDemo(page);
-  await page.getByLabel("Preview exercise type").selectOption("long_writing");
+  await page.getByLabel("Sample exercise type").selectOption("long_writing");
   const liveType = page.getByLabel("Live exercise type");
   await expect(liveType.locator("option:enabled")).toHaveCount(8);
   await expect(page.getByText("Errors to practise")).toHaveCount(0);
   await liveType.selectOption("long_writing");
   await expect(page.getByText("Errors to practise")).toBeVisible();
   await liveType.selectOption("multiple_choice_single");
-  await expect(page.getByLabel("Preview exercise type")).toHaveValue(
+  await expect(page.getByLabel("Sample exercise type")).toHaveValue(
     "long_writing"
   );
 
@@ -276,8 +278,15 @@ test("a failed live create says so and keeps the open exercise", async ({
     .frameLocator("iframe")
     .locator("input[type=radio]")
     .first();
+  const heading = page.getByRole("heading", { name: "Exercise", exact: true });
+  await create.scrollIntoViewIfNeeded();
+  await expect(heading).not.toBeInViewport();
   await create.click();
   await expect(status).toContainText(microExerciseId);
+  // The exercise opens above the controls, so the page moves to it.
+  await expect(heading).toBeFocused();
+  await expect(status).toBeInViewport({ ratio: 1 });
+  await expect(page.getByText("Live", { exact: true })).toBeVisible();
   await choice.check();
 
   let fail = () => {};
@@ -299,12 +308,15 @@ test("a failed live create says so and keeps the open exercise", async ({
     .getByRole("button", { name: "Create exercise" })
     .click();
   await expect(status).toContainText("Creating…");
+  await expect(status).toBeInViewport({ ratio: 1 });
   await expect(choice).toBeChecked();
 
   fail();
   await expect(status).toContainText(
     "Exercise creation failed: AI_SERVICE_UNAVAILABLE"
   );
+  // The message shows beside the button, where the visitor still is.
+  await expect(status).toBeInViewport({ ratio: 1 });
   await expect(choice).toBeChecked();
   // No recovery runs behind the message, so nothing can replace it.
   expect(calls.slice(before)).toHaveLength(1);
@@ -389,8 +401,8 @@ test("a standalone Long Writing exercise is created, graded, submitted and reope
   expect(sent[1]!.body).toEqual({ question_no: 1, user_answer: longAnswer });
 
   // Replacing the iframe with a local sample leaves both stored attempts intact.
-  await page.getByLabel("Preview exercise type").selectOption("long_writing");
-  await page.getByRole("button", { name: "Open preview" }).click();
+  await page.getByLabel("Sample exercise type").selectOption("long_writing");
+  await page.getByRole("button", { name: "Open sample" }).click();
   await expect(history).toContainText("No attempts yet.");
   await frame.getByRole("button", { name: "Submit attempt" }).click();
   await expect(frame.getByRole("status")).toContainText("Mock result");
@@ -425,7 +437,7 @@ test("an unavailable Production embed keeps live controls disabled", async ({
   page,
 }) => {
   await openDemo(page, secondAppUrl);
-  await page.getByLabel("Preview exercise type").selectOption("long_writing");
+  await page.getByLabel("Sample exercise type").selectOption("long_writing");
   await page.getByLabel("Live exercise type").selectOption("long_writing");
   const create = page.getByRole("button", {
     name: "Create Long Writing exercise",
@@ -469,7 +481,9 @@ test("a Production key sends nothing until its charges are confirmed", async ({
       environments.push(item.headers()["x-demo-environment"]);
   });
   await page.getByLabel("API key").fill(productionKey);
-  await expect(page.getByText("Confirm the Production charges")).toBeVisible();
+  await expect(
+    page.getByText("Confirm the Production charges").first()
+  ).toBeVisible();
   await expect(page.locator("iframe")).toHaveCount(0);
   await expect(create).toBeDisabled();
   expect(environments).toEqual([]);

@@ -5,18 +5,80 @@
   border: 0;
 }
 
-.writing-practice-action-grid {
+.writing-practice-actions {
+  display: grid;
+  gap: 16px;
   margin-top: 28px;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+}
+
+.writing-practice-fields {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  margin: 6px 0;
+}
+
+.writing-practice-fields > .aihub-fieldset {
+  margin-bottom: 0;
+}
+
+.writing-practice-create {
+  align-self: flex-start;
+}
+
+.writing-practice-open {
+  padding: 18px 24px;
+  border: 1px solid var(--aihub-line);
+  border-radius: var(--aihub-radius);
+}
+
+.writing-practice-open > summary {
+  cursor: pointer;
+  font-size: 16px;
+}
+
+.writing-practice-open[open] > summary {
+  margin-bottom: 16px;
+}
+
+.writing-practice-hint {
+  max-width: 68ch;
+  margin: 8px 0 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--aihub-soft);
+}
+
+.writing-practice-open .writing-practice-hint {
+  margin: 0 0 12px;
+}
+
+.writing-practice-hint a {
+  color: var(--aihub-brand);
+  text-decoration: underline;
+}
+
+.writing-practice-heading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.aihub .writing-practice-heading .aihub-category-name {
+  margin: 0;
+  /* Clears the fixed site header when the page scrolls to the exercise. */
+  scroll-margin-top: 104px;
+}
+
+.writing-practice-empty {
+  margin: 0 0 16px;
+  color: var(--aihub-body);
 }
 
 .writing-practice-action-card {
   min-width: 0;
   background: var(--aihub-surface);
-}
-
-.writing-practice-action-card > .aihub-fieldset {
-  margin-bottom: 0;
 }
 
 .writing-practice-open-groups {
@@ -30,8 +92,8 @@
 }
 
 .aihub .writing-practice-action-subheading {
-  margin-bottom: 16px;
-  font-size: 18px;
+  margin-bottom: 6px;
+  font-size: 15px;
 }
 
 .writing-practice-checks {
@@ -54,6 +116,14 @@
 .writing-practice-status {
   margin: 0 0 16px;
   overflow-wrap: anywhere;
+}
+
+.writing-practice-action-card > .writing-practice-status {
+  margin: 4px 0 0;
+}
+
+.writing-practice-open > .writing-practice-status {
+  margin-top: 16px;
 }
 
 .writing-practice-billing {

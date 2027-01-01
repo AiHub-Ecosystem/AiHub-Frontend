@@ -5,6 +5,7 @@ import {
   apiKey,
   exerciseId,
   openDemo,
+  openSavedControls,
   practiceRequests,
   productionKey,
   watchPracticeRoutes,
@@ -107,10 +108,19 @@ test("all eight local previews work without a key or practice requests", async (
   });
   await page.goto("/app/demo/writing-practice");
   await waitForHydration(page);
-  const selector = page.getByLabel("Preview exercise type");
+  const selector = page.getByLabel("Sample exercise type");
   const frame = page.frameLocator("iframe");
   await expect(selector).toHaveValue("multiple_choice_single");
   await expect(selector.locator("option:enabled")).toHaveCount(samples.length);
+  // A first visit says why live exercises are unavailable.
+  await expect(
+    page.getByRole("button", { name: /^Create .* exercise$/ })
+  ).toBeDisabled();
+  await expect(page.getByText("Enter an API key above first.")).toHaveCount(2);
+  await expect(
+    page.getByRole("button", { name: "Create or reopen" })
+  ).toBeHidden();
+  await openSavedControls(page);
   await expect(
     page.getByRole("button", { name: "Create or reopen" })
   ).toBeDisabled();
@@ -142,7 +152,7 @@ async function openProductionExerciseFromPreview(page: Page) {
   await page.goto("/app/demo/writing-practice");
   await waitForHydration(page);
   await page.getByLabel("API key").fill(productionKey);
-  await page.getByLabel("Preview exercise type").selectOption("annotation");
+  await page.getByLabel("Sample exercise type").selectOption("annotation");
   await expect(page.locator("iframe")).toHaveAttribute(
     "src",
     /\/embed\/sandbox\//
@@ -151,6 +161,7 @@ async function openProductionExerciseFromPreview(page: Page) {
     page.frameLocator("iframe").locator(".annotation-text")
   ).toBeVisible();
   await page.getByRole("checkbox", { name: /real charges/ }).check();
+  await openSavedControls(page);
   expect(calls).toEqual([]);
 
   await page.getByRole("button", { name: "Create or reopen" }).click();
@@ -168,7 +179,7 @@ test("Production can preview in Sandbox and cancel replacing a live exercise", a
   const answer = frame.getByRole("textbox");
   await answer.fill("Keep this draft.");
   const calls = watchPracticeRoutes(page);
-  const selector = page.getByLabel("Preview exercise type");
+  const selector = page.getByLabel("Sample exercise type");
   const dialog = page.getByRole("alertdialog");
   await selector.selectOption("short_writing");
   await dialog.getByRole("button", { name: "Cancel" }).click();
@@ -177,7 +188,7 @@ test("Production can preview in Sandbox and cancel replacing a live exercise", a
   await expect(answer).toHaveValue("Keep this draft.");
 
   await selector.selectOption("short_writing");
-  await dialog.getByRole("button", { name: "Open preview" }).click();
+  await dialog.getByRole("button", { name: "Open sample" }).click();
   await expect(page.locator("iframe")).toHaveAttribute(
     "src",
     /\/embed\/sandbox\//
@@ -215,9 +226,9 @@ async function checkClearingKey(page: Page) {
   await expect(key).toHaveValue(productionKey);
   await expect(answer).toHaveValue("Reopened draft.");
   await key.clear();
-  await dialog.getByRole("button", { name: "Open preview" }).click();
+  await dialog.getByRole("button", { name: "Open sample" }).click();
   await expect(key).toHaveValue("");
-  await expect(page.getByLabel("Preview exercise type")).toHaveValue(
+  await expect(page.getByLabel("Sample exercise type")).toHaveValue(
     "multiple_choice_single"
   );
   await expect(frame.getByRole("radio").first()).toBeVisible();
@@ -235,7 +246,7 @@ test("a delayed saved exercise cannot replace the selected preview", async ({
   await page.reload();
   await waitForHydration(page);
   const saved = `**/app/api/demo/writing-practice/exercises/${exerciseId}`;
-  const selector = page.getByLabel("Preview exercise type");
+  const selector = page.getByLabel("Sample exercise type");
   await page.route(saved, async (route) => {
     const response = await route.fetch();
     await selector.selectOption("gap_filling");

@@ -13,7 +13,7 @@ export function PreviewSelector({
     <>
       <div className="aihub-fieldset">
         <label className="aihub-fieldset-label" htmlFor="wp-preview">
-          Preview exercise type
+          Sample exercise type
         </label>
         <select
           id="wp-preview"
@@ -41,11 +41,11 @@ export function PreviewSelector({
       </div>
       {preview && available && (
         <p className="aihub-sublabel writing-practice-intro">
-          Local preview · Grade and Submit show a fixed Mock result. Your
-          answers stay in this tab and are never saved.
+          Grade and Submit show a fixed Mock result here. Your answers stay in
+          this tab and are never saved.
         </p>
       )}
-      {!available && <p>Previews require the Sandbox iframe.</p>}
+      {!available && <p>Samples require the Sandbox iframe.</p>}
     </>
   );
 }
