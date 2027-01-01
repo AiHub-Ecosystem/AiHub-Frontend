@@ -178,6 +178,14 @@
   margin-bottom: 16px;
 }
 
+/* A long exercise scrolls inside its frame, so the controls below stay near.
+   On a phone the page scrolls instead: nested scrolling traps the finger. */
+@media (min-width: 721px) {
+  .writing-practice-frame {
+    max-height: 80vh;
+  }
+}
+
 @media (max-width: 720px) {
   .writing-practice-panel {
     padding: 22px;
