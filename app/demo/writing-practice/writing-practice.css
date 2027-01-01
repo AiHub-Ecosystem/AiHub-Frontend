@@ -138,7 +138,9 @@
 
 .writing-practice-frame {
   display: block;
-  width: 100%;
+  /* The height is the content's own, so the 1px borders must add to it. */
+  box-sizing: content-box;
+  width: calc(100% - 2px);
   border: 1px solid var(--aihub-line);
   border-radius: 12px;
   background: #fff;
