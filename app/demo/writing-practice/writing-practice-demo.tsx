@@ -21,8 +21,8 @@ import {
   demoEnvironmentName,
   type DemoEnvironment,
 } from "@/lib/demo-environments";
+import { isDemoUserIdentity } from "@/lib/demo-identity";
 import {
-  canRetryAutomatically,
   errorPayload,
   frameForEvent,
   parseFrameMessage,
@@ -31,6 +31,7 @@ import {
 } from "@/lib/writing-practice-relay";
 
 import { useDemoSession } from "../demo-session";
+import { practiceErrorText } from "./practice-errors";
 import { PreviewSelector } from "./preview-selector";
 import {
   MOCK_GRADE,
@@ -71,14 +72,53 @@ interface OpenExercise {
   readonly attempts: readonly AttemptSummary[];
 }
 
+/** Everything that closes the open exercise, and with it unsaved answers. */
 type LeaveExerciseTransition =
   | { readonly kind: "select-preview"; readonly preview: Preview }
-  | { readonly kind: "clear-key" }
+  | { readonly kind: "set-key"; readonly apiKey: string }
+  | { readonly kind: "set-user"; readonly userIdentity: string }
+  | { readonly kind: "reopen"; readonly exerciseId: string }
   | {
-      readonly kind: "create-live";
+      readonly kind: "create";
       readonly path: string;
       readonly body: Record<string, unknown>;
+      readonly place: StatusPlace;
     };
+
+const LEAVE_TEXT: Record<
+  LeaveExerciseTransition["kind"],
+  { readonly title: string; readonly confirm: string }
+> = {
+  "select-preview": {
+    title: "Thay bài đang mở bằng bài mẫu?",
+    confirm: "Mở bài mẫu",
+  },
+  "set-key": {
+    title: "Đóng bài đang mở để đổi mã API?",
+    confirm: "Đổi mã API",
+  },
+  "set-user": {
+    title: "Đóng bài đang mở để đổi mã người dùng?",
+    confirm: "Đổi mã người dùng",
+  },
+  reopen: { title: "Thay bài đang mở bằng bài đã lưu?", confirm: "Mở bài" },
+  create: { title: "Thay bài đang mở bằng bài khác?", confirm: "Tạo bài" },
+};
+
+/** The demo's practice session is one fixed plan. */
+const PRACTICE_SESSION = {
+  topic: "Environment",
+  writingTask: 2,
+  criterion: "coherence_cohesion",
+  errorCode: "CC03",
+} as const;
+const PRACTICE_SESSION_ERROR = LONG_WRITING_EXERCISES[
+  PRACTICE_SESSION.writingTask
+].errors.find(({ errorCode }) => errorCode === PRACTICE_SESSION.errorCode)!;
+
+/** Long enough that typing a key does not ask for its session at every letter. */
+const RECOVERY_DELAY_MS = 400;
+
 /** Where a message shows: beside the control that caused it, or the exercise. */
 type StatusPlace = "create" | "open" | "exercise";
 type PracticeRequestType = "grade.request" | "attempt.submit.request";
@@ -169,6 +209,9 @@ async function callPractice(
           body: JSON.stringify(body),
         }),
     cache: "no-store",
+  }).catch((): never => {
+    const failure: BffError = { code: "NETWORK_ERROR", retryable: true };
+    throw failure;
   });
   const payload: unknown = await response.json().catch(() => null);
   const record =
@@ -250,11 +293,10 @@ function formatPracticeResult(
   };
 }
 
-function practiceFailureStatus(error: BffError): string {
-  const code: string = error.code;
-  return canRetryAutomatically(error)
-    ? `Không thành công: ${code}. Bạn có thể thử lại.`
-    : `${code}: thử lại sẽ không có tác dụng. Hãy đổi câu trả lời hoặc phiên luyện tập.`;
+function liveExerciseLabel(type: string): string {
+  return type === "long_writing"
+    ? "Viết dài"
+    : (PREVIEWS.find((sample) => sample.type === type)?.label ?? type);
 }
 
 function StatusLine({ text }: { readonly text: string }) {
@@ -305,9 +347,8 @@ export function WritingPracticeDemo({
   const [selection, setSelection] = useState<Preview | OpenExercise | null>(
     null
   );
-  // An explicit preview stays local even when the visitor enters a Production key.
-  const defaultPreview = hasKey ? null : PREVIEWS[0];
-  const preview = selection && "type" in selection ? selection : defaultPreview;
+  // A chosen sample stays local even when the visitor enters a Production key.
+  const chosenPreview = selection && "type" in selection ? selection : null;
   const opened =
     selection &&
     "exercise" in selection &&
@@ -315,11 +356,12 @@ export function WritingPracticeDemo({
     canPractise
       ? selection
       : null;
+  // Entering a key keeps the sample until a live exercise replaces it.
+  const preview = chosenPreview ?? (canPreview && !opened ? PREVIEWS[0] : null);
   const [pendingTransition, setPendingTransition] =
     useState<LeaveExerciseTransition | null>(null);
   const transitionTrigger = useRef<HTMLElement>(null);
   const frameEnvironment = preview ? "sandbox" : environment;
-  const canLoadFrame = preview ? canPreview : canPractise;
   // The Declared User ID is not a credential: it survives a reload in this
   // tab so the reopened exercise is the same learner's, and a new tab gets a
   // new one. The API key stays memory-only (ADR-0018).
@@ -329,7 +371,7 @@ export function WritingPracticeDemo({
       : (window.sessionStorage.getItem("writing-practice-identity") ??
         window.crypto.randomUUID())
   );
-  const [exerciseIndex, setExerciseIndex] = useState(1);
+  const [exerciseIndex, setExerciseIndex] = useState("1");
   const [writingTask, setWritingTask] = useState<WritingTask>(2);
   const [liveExerciseType, setLiveExerciseType] = useState<ExerciseType>(
     "multiple_choice_single"
@@ -426,14 +468,20 @@ export function WritingPracticeDemo({
     loadVersion.current += 1;
     setStatus("");
     setPendingTransition(null);
-    if (transition.kind === "clear-key") {
-      setApiKey("");
-      setSelection(null);
-    } else if (transition.kind === "select-preview") {
-      setSelection(transition.preview);
-    } else {
+    switch (transition.kind) {
+      case "select-preview":
+        return setSelection(transition.preview);
+      case "set-key":
+        if (opened) setSelection(null);
+        return setApiKey(transition.apiKey);
+      case "set-user":
+        if (opened) setSelection(null);
+        return setUserIdentity(transition.userIdentity);
       // The open exercise stays until its replacement exists.
-      void create(transition.path, transition.body, "create");
+      case "reopen":
+        return void reopen(transition.exerciseId, true);
+      case "create":
+        return void create(transition.path, transition.body, transition.place);
     }
   }
 
@@ -456,7 +504,7 @@ export function WritingPracticeDemo({
       ).catch((error: BffError) => {
         if (version === loadVersion.current)
           setStatus(
-            `Không mở lại được bài: ${error.code}`,
+            `Không mở lại được bài: ${practiceErrorText(error)}`,
             requested ? "open" : "exercise"
           );
       });
@@ -525,7 +573,7 @@ export function WritingPracticeDemo({
         if (!isCurrent()) return;
         const failure = error as BffError;
         post("error", errorPayload(failure), messageId);
-        setStatus(practiceFailureStatus(failure));
+        setStatus(`Không thành công: ${practiceErrorText(failure)}`);
       }
     }
 
@@ -591,11 +639,19 @@ export function WritingPracticeDemo({
 
   // Reload recovery: replay pending operations, then reopen the stored
   // exercise; the session UUID and keys live on the BFF, not here.
+  const canRecover =
+    canPractise &&
+    !chosenPreview &&
+    !opened &&
+    isDemoUserIdentity(userIdentity);
   useEffect(() => {
-    if (!canPractise || preview || opened || !userIdentity) return;
+    if (!canRecover) return;
     const version = loadVersion.current;
     let cancelled = false;
-    (async () => {
+    // A create that already started owns the session's pending operations.
+    const isCurrent = () => !cancelled && version === loadVersion.current;
+    const timer = setTimeout(async () => {
+      if (!isCurrent()) return;
       try {
         const recovered = await callPractice(
           credentials.current,
@@ -603,21 +659,18 @@ export function WritingPracticeDemo({
           {}
         );
         const exerciseId = recovered["exercise_id"];
-        if (
-          !cancelled &&
-          version === loadVersion.current &&
-          typeof exerciseId === "string"
-        ) {
+        if (isCurrent() && typeof exerciseId === "string") {
           await reopen(exerciseId);
         }
       } catch {
         // No session yet is the normal first visit.
       }
-    })();
+    }, RECOVERY_DELAY_MS);
     return () => {
       cancelled = true;
+      clearTimeout(timer);
     };
-  }, [canPractise, preview, opened, apiKey, userIdentity, reopen]);
+  }, [canRecover, apiKey, userIdentity, reopen]);
 
   async function create(
     path: string,
@@ -638,40 +691,20 @@ export function WritingPracticeDemo({
       revealExercise();
     } catch (error) {
       if (version === loadVersion.current)
-        setStatus(`Không tạo được bài: ${(error as BffError).code}`, place);
+        setStatus(
+          `Không tạo được bài: ${practiceErrorText(error as BffError)}`,
+          place
+        );
     } finally {
       setCreating(false);
     }
-  }
-
-  function requestLiveCreate(
-    path: string,
-    body: Record<string, unknown>,
-    trigger: HTMLElement
-  ) {
-    requestTransition({ kind: "create-live", path, body }, trigger);
   }
 
   const longErrors = LONG_WRITING_EXERCISES[writingTask].errors;
   const selectedMicroError = longErrors.find(
     (error) => error.errorCode === microErrorCode
   );
-  const canCreateLong =
-    canPractise &&
-    !creating &&
-    liveExerciseType === "long_writing" &&
-    errorCodes.length >= LONG_WRITING_ERROR_LIMITS.min &&
-    errorCodes.length <= LONG_WRITING_ERROR_LIMITS.max;
-  const canCreateMicro =
-    canPractise &&
-    !creating &&
-    liveExerciseType !== "long_writing" &&
-    selectedMicroError !== undefined;
-  const liveTypeLabel =
-    liveExerciseType === "long_writing"
-      ? "Viết dài"
-      : (PREVIEWS.find(({ type }) => type === liveExerciseType)?.label ??
-        liveExerciseType);
+  const liveTypeLabel = liveExerciseLabel(liveExerciseType);
 
   // Why live exercises are unavailable, shown beside the disabled buttons.
   const blocked = !hasKey
@@ -680,7 +713,19 @@ export function WritingPracticeDemo({
       ? `Phần luyện tập Writing chưa mở cho mã API ${demoEnvironmentName(environment)}.`
       : !canPractise
         ? "Hãy xác nhận chi phí Production ở trên trước."
-        : null;
+        : !isDemoUserIdentity(userIdentity)
+          ? "Hãy nhập mã người dùng ở trên: viết liền, không dấu."
+          : null;
+  const canCreate = blocked === null && !creating;
+  const canCreateLong =
+    canCreate &&
+    liveExerciseType === "long_writing" &&
+    errorCodes.length >= LONG_WRITING_ERROR_LIMITS.min &&
+    errorCodes.length <= LONG_WRITING_ERROR_LIMITS.max;
+  const canCreateMicro =
+    canCreate &&
+    liveExerciseType !== "long_writing" &&
+    selectedMicroError !== undefined;
   const createHint =
     blocked ??
     (liveExerciseType === "long_writing" && !creating && !canCreateLong
@@ -721,9 +766,15 @@ export function WritingPracticeDemo({
                   Bài thật
                 </span>
               )}
+              {opened?.exercise.meta.type && (
+                <span className="writing-practice-hint">
+                  {liveExerciseLabel(opened.exercise.meta.type)}
+                </span>
+              )}
             </div>
             <PreviewSelector
               available={canPreview}
+              disabled={creating}
               preview={preview}
               onSelect={(sample, trigger) =>
                 requestTransition(
@@ -739,22 +790,18 @@ export function WritingPracticeDemo({
               }}
               returnFocusRef={transitionTrigger}
               title={
-                pendingTransition?.kind === "create-live"
-                  ? "Thay bài đang mở bằng bài thật mới?"
-                  : "Thay bài đang mở bằng bài mẫu?"
+                pendingTransition
+                  ? LEAVE_TEXT[pendingTransition.kind].title
+                  : ""
               }
-              body="Câu trả lời chưa lưu sẽ mất. Bạn vẫn có thể dùng mã API để mở lại bài đã lưu cùng các lượt làm."
+              body="Câu trả lời chưa nộp sẽ mất. Bài đã lưu vẫn mở lại được bằng mã API và mã người dùng đang dùng."
               cancelLabel="Hủy"
               confirmLabel={
-                pendingTransition?.kind === "create-live"
-                  ? "Tạo bài"
-                  : "Mở bài mẫu"
+                pendingTransition
+                  ? LEAVE_TEXT[pendingTransition.kind].confirm
+                  : ""
               }
-              pendingLabel={
-                pendingTransition?.kind === "create-live"
-                  ? "Đang tạo bài…"
-                  : "Đang mở bài…"
-              }
+              pendingLabel="Đang xử lý…"
               onConfirm={() => {
                 if (pendingTransition) applyTransition(pendingTransition);
               }}
@@ -762,14 +809,13 @@ export function WritingPracticeDemo({
             <StatusLine text={statusAt("exercise")} />
             {!preview && !opened && (
               <p className="writing-practice-empty">
-                Chưa mở bài nào. Hãy chọn một bài mẫu ở trên hoặc tạo bài thật ở
-                dưới.
+                Chưa mở bài nào. Hãy tạo bài thật ở dưới.
               </p>
             )}
             {/* The bundle requires the browser's origin in `parent`. */}
-            {siteOrigin && canLoadFrame && (
+            {siteOrigin && (preview || opened) && (
               <iframe
-                key={preview ? "preview" : (opened?.generation ?? environment)}
+                key={preview ? "preview" : opened?.generation}
                 ref={frame}
                 title="Bài luyện tập Writing"
                 src={`/app/embed/${frameEnvironment}/writing-micro/v1/index.html?parent=${encodeURIComponent(siteOrigin)}`}
@@ -807,18 +853,13 @@ export function WritingPracticeDemo({
                 autoComplete="off"
                 aria-describedby="wp-api-key-hint"
                 value={apiKey}
-                onChange={(event) => {
-                  const key = event.target.value;
-                  if (key.trim() === "" && canPreview) {
-                    return requestTransition(
-                      { kind: "clear-key" },
-                      event.currentTarget
-                    );
-                  }
-                  if (opened) setSelection(null);
-                  setStatus("");
-                  setApiKey(key);
-                }}
+                disabled={creating}
+                onChange={({ currentTarget }) =>
+                  requestTransition(
+                    { kind: "set-key", apiKey: currentTarget.value },
+                    currentTarget
+                  )
+                }
               />
               <p id="wp-api-key-hint" className="writing-practice-hint">
                 Mã chỉ nằm trong tab này và sẽ bị xóa khi bạn tải lại trang.{" "}
@@ -852,11 +893,13 @@ export function WritingPracticeDemo({
                 spellCheck={false}
                 aria-describedby="wp-user-id-hint"
                 value={userIdentity}
-                onChange={(event) => {
-                  if (opened) setSelection(null);
-                  setStatus("");
-                  setUserIdentity(event.target.value);
-                }}
+                disabled={creating}
+                onChange={({ currentTarget }) =>
+                  requestTransition(
+                    { kind: "set-user", userIdentity: currentTarget.value },
+                    currentTarget
+                  )
+                }
               />
               <p id="wp-user-id-hint" className="writing-practice-hint">
                 Cho biết bài tập thuộc về học viên nào. Bạn có thể dùng mã ngẫu
@@ -889,9 +932,9 @@ export function WritingPracticeDemo({
                         setLiveExerciseType(event.target.value as ExerciseType)
                       }
                     >
-                      {PREVIEWS.map(({ type, label }) => (
+                      {PREVIEWS.map(({ type }) => (
                         <option key={type} value={type}>
-                          {type === "long_writing" ? "Viết dài" : label}
+                          {liveExerciseLabel(type)}
                         </option>
                       ))}
                     </select>
@@ -981,23 +1024,27 @@ export function WritingPracticeDemo({
                       ? !canCreateLong
                       : !canCreateMicro
                   }
-                  onClick={(event) =>
-                    liveExerciseType === "long_writing"
-                      ? requestLiveCreate(
-                          "long-writing-exercises",
-                          { writingTask, errorCodes },
-                          event.currentTarget
-                        )
-                      : selectedMicroError &&
-                        requestLiveCreate(
-                          "micro-exercises",
-                          {
-                            exerciseType: liveExerciseType,
-                            writingTask,
-                            errorCode: selectedMicroError.errorCode,
-                          },
-                          event.currentTarget
-                        )
+                  onClick={({ currentTarget }) =>
+                    requestTransition(
+                      {
+                        kind: "create",
+                        place: "create",
+                        ...(liveExerciseType === "long_writing"
+                          ? {
+                              path: "long-writing-exercises",
+                              body: { writingTask, errorCodes },
+                            }
+                          : {
+                              path: "micro-exercises",
+                              body: {
+                                exerciseType: liveExerciseType,
+                                writingTask,
+                                errorCode: microErrorCode,
+                              },
+                            }),
+                      },
+                      currentTarget
+                    )
                   }
                 >
                   Tạo bài “{liveTypeLabel}”
@@ -1025,8 +1072,12 @@ export function WritingPracticeDemo({
                       Phiên luyện tập
                     </h4>
                     <p className="writing-practice-hint">
-                      Một phiên gồm nhiều bài được đánh số về cùng một chủ đề.
-                      Nhập số để tạo bài đó, hoặc mở lại nếu bạn đã có.
+                      Một phiên gồm nhiều bài được đánh số. Nhập số từ 1 trở lên
+                      để tạo bài đó, hoặc mở lại nếu bạn đã có. Phiên này luôn
+                      dùng Task {PRACTICE_SESSION.writingTask}, chủ đề{" "}
+                      {PRACTICE_SESSION.topic} và lỗi “
+                      {PRACTICE_SESSION_ERROR.label}”, không theo các lựa chọn ở
+                      phần Tạo bài thật.
                     </p>
                     <label className="aihub-fieldset-label" htmlFor="wp-index">
                       Số thứ tự bài
@@ -1039,24 +1090,27 @@ export function WritingPracticeDemo({
                         min={1}
                         value={exerciseIndex}
                         onChange={(event) =>
-                          setExerciseIndex(Number(event.target.value))
+                          setExerciseIndex(event.target.value)
                         }
                       />
                       <button
                         type="button"
                         className="aihub-btn aihub-btn--ghost"
-                        disabled={!canPractise || creating}
-                        onClick={() =>
-                          create(
-                            "exercises",
+                        disabled={
+                          !canCreate || !/^[1-9]\d{0,8}$/.test(exerciseIndex)
+                        }
+                        onClick={({ currentTarget }) =>
+                          requestTransition(
                             {
-                              exerciseIndex,
-                              topic: "Environment",
-                              writingTask: 2,
-                              criterion: "coherence_cohesion",
-                              errorCode: "CC03",
+                              kind: "create",
+                              place: "open",
+                              path: "exercises",
+                              body: {
+                                exerciseIndex: Number(exerciseIndex),
+                                ...PRACTICE_SESSION,
+                              },
                             },
-                            "open"
+                            currentTarget
                           )
                         }
                       >
@@ -1093,8 +1147,13 @@ export function WritingPracticeDemo({
                       <button
                         type="button"
                         className="aihub-btn aihub-btn--ghost"
-                        disabled={!canPractise || creating || reopenId === ""}
-                        onClick={() => reopen(reopenId, true)}
+                        disabled={!canCreate || reopenId === ""}
+                        onClick={({ currentTarget }) =>
+                          requestTransition(
+                            { kind: "reopen", exerciseId: reopenId },
+                            currentTarget
+                          )
+                        }
                       >
                         Mở lại theo mã
                       </button>
